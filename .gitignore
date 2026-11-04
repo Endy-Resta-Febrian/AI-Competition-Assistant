@@ -1,0 +1,63 @@
+﻿.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+data/raw/*
+data/interim/*
+data/processed/*
+data/external/*
+data/quarantine/*
+
+artifacts/*
+logs/*
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+
+# Model weights and checkpoints
+*.gguf
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.onnx
+
+# Experiment outputs
+wandb/
+mlruns/
+.DS_Store
+Thumbs.db
+
+# Local backups and temporary files
+backups/
+*.backup*
+*.broken*
+*_probe.txt
+
+# Local development configuration
+opencode.json
+
+# Temporary experiment outputs
+*_result.txt
+end_to_end_reference.json
+
+# Local experiment datasets
+experiments/**/multiple_linear_regression_dataset.csv
+experiments/**/end_to_end_qwen_report.txt
+
+# Unknown empty file
+/D
+
+# Generated EDA reports and visualizations
+/reports/*.json
+/reports/eda/*.json
+/reports/eda/*.png

@@ -1,0 +1,13 @@
+{
+    "app_name": "AI Competition Assistant",
+    "environment": "local",
+    "llm": {
+        "provider": "lm_studio",
+        "base_url": "http://localhost:1235/v1",
+        "model": "qwen2.5-coder-7b-instruct",
+        "timeout_seconds": 120
+    },
+    "security": {
+        "allow_cloud_fallback": false
+    }
+}
