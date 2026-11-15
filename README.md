@@ -1,125 +1,150 @@
-﻿# AI Competition Assistant
+# AI Competition Assistant v3.0
 
-A local-first AI assistant for machine learning competitions.
+A modular, local-first AI assistant for machine learning and data science competitions. The project supports competition workflows from rule and metric understanding through dataset inspection, analysis, model development, evaluation, and prediction/submission preparation.
 
 ## Core Principles
-- Local AI inference through LM Studio by default.
+
+- Local-first AI inference. LM Studio is the current default provider; Ollama is supported when configured.
 - No automatic cloud AI or paid API fallback.
-- Original datasets and labels must remain unchanged.
-- Experiments should be reproducible.
+- Competition rules and restrictions must be respected.
+- Original datasets and labels must remain unchanged. Label corrections require explicit audit records.
+- Validation and test data must remain separated; experiments should be reproducible.
+
+## Project Status
+
+| Stage | Name | Status |
+|---:|---|---|
+| 1 | Application Foundation | READY |
+| 2 | Technical Evaluation Engine | READY |
+| 3 | Universal Dataset Intelligence | READY |
+| 4 | Tabular Intelligence | READY |
+| 5 | Computer Vision Intelligence | READY |
+| 6 | NLP / Text Intelligence | NEXT |
+| 7-18 | Future development | PENDING |
+
+See [Master Roadmap](docs/ROADMAP.md). Phase status is governed by the corresponding checkpoint and fresh regression evidence.
+
+## Implemented Capabilities
+
+### Application and Agent Infrastructure
+- Terminal application entry point and local LLM communication.
+- LM Studio integration and Ollama client support through the provider factory.
+- Agent loop, tool registry, structured message contracts, and read-only default tools.
+- Agent integration has been tested with LM Studio; do not assume every workflow is validated with every provider.
+
+### Dataset Intelligence and EDA
+- Dataset structure, schema, data-type, quality, missing-value, duplicate, and readiness inspection.
+- Descriptive statistics, distribution and normality analysis, visualization, and report generation.
+
+### Tabular Intelligence
+- Classification and regression preprocessing, feature analysis, model training/comparison, evaluation, and model-selection components.
+- Phase 04 is recorded READY in its official checkpoint.
+
+### Computer Vision Intelligence
+- Image inspection, dataset profiling, image quality indicators, and exact-file duplicate detection.
+- YOLO, COCO, and Pascal VOC detection annotation validation.
+- Supported segmentation polygon and mask validation.
+- Task-specific readiness, model registry/factory, and model recommendation.
+- Training, inference, evaluation, and JSON reporting for classification, detection, and semantic segmentation.
+
+Important boundaries: the production dataset profiler does not construct PyTorch DataLoaders; the current factory uses scratch initialization and rejects pretrained loading; the recommender does not download models or install dependencies. Synthetic E2E tests validate execution paths, not real-world accuracy.
+
+See [Vision Documentation](docs/vision/README.md).
 
 ## Technology Stack
-- Python 3.12
-- LM Studio
-- Pandas
-- NumPy
-- SciPy
-- Matplotlib
-- Seaborn
 
-## Current Configuration
-- Default provider: LM Studio
-- API endpoint: http://localhost:1235/v1
-- Configured model: qwen2.5-coder-7b-instruct
-- Cloud fallback: Disabled
-- Ollama client exists but is not integrated into the main orchestrator.
+Core: Python 3.12, LM Studio, optional Ollama, NumPy, Pandas, SciPy, Matplotlib, Seaborn, Scikit-learn, LightGBM, CatBoost.
 
-## Implemented Features
-- Terminal application interface.
-- Local LLM communication through LM Studio.
-- CSV and directory inspection.
-- Dataset structure and column analysis.
-- Missing-value and duplicate detection.
-- Dataset quality checks.
-- Machine learning readiness assessment.
-- Descriptive statistics and distribution analysis.
-- Normality analysis.
-- Data visualization.
-- JSON and PNG EDA report generation.
-
-## Development Status
-### In Progress
-- EDA integration into the main application workflow.
-- Dataset intelligence improvements.
-
-### Planned
-- Tabular machine learning pipelines.
-- Computer vision workflows.
-- Audio classification workflows.
-- Model evaluation and optimization.
-- Competition submission generation.
-- Graphical user interface.
+Vision: Pillow, optional PyTorch/TorchVision CUDA profile.
 
 ## Installation
-Create a virtual environment:
+
 ```powershell
 py -3.12 -m venv .venv
-```
-
-Install dependencies:
-```powershell
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-## LM Studio Setup
-1. Open LM Studio.
-2. Load the configured local model.
-3. Start the local inference server.
-4. Confirm the endpoint is http://localhost:1235/v1.
-5. Check config/app.json for the model configuration.
+Optional Computer Vision CUDA 13.0 profile:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-vision-cu130.txt --index-url https://download.pytorch.org/whl/cu130
+```
+
+The CUDA profile pins the project-tested PyTorch/TorchVision versions. Other platforms, CUDA versions, or CPU-only environments may need a different PyTorch installation command.
+
+Check dependencies:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip check
+```
+
+## Local LLM Setup
+
+1. Open LM Studio and load a compatible local model.
+2. Start the local inference server.
+3. Verify endpoint and model in `config/app.json`.
+4. Start the application.
+
+Ollama may be configured as an additional local provider. Verify a specific workflow before assuming full provider compatibility. Cloud fallback is not enabled automatically.
 
 ## Run the Application
+
 ```powershell
 .\.venv\Scripts\python.exe -m src.main
 ```
 
 ## Run Tests
+
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Latest recorded result: 47 tests passed.
+Focused Vision suite:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_vision*.py" -v
+```
+
+A fresh full regression is required for final Phase 05 closeout. Historical test counts are not fresh test results.
 
 ## Project Structure
+
 ```text
 AI-Competition-Assistant/
-|-- config/
-|-- data/
-|-- experiments/
-|-- artifacts/
-|-- logs/
-|-- reports/
+|-- config/                 |-- data/
+|-- docs/                   |-- experiments/
+|-- artifacts/              |-- logs/
+|-- reports/                |-- tests/
 |-- src/
-|   |-- cleaning/
-|   |-- core/
-|   |-- dataset/
-|   |-- eda/
-|   |-- evaluation/
-|   |-- features/
-|   |-- label_audit/
-|   |-- models/
-|   |-- optimization/
-|   |-- router/
-|   |-- submission/
-|   |-- tracking/
-|   |-- training/
-|-- tests/
-|-- .gitignore
+|   |-- agent/ cleaning/ competition/ core/ dataset/ eda/
+|   |-- evaluation/ features/ label_audit/ models/ notebook/
+|   |-- optimization/ orchestrator/ router/ submission/
+|   |-- technical_evaluation/ tracking/ training/ vision/
 |-- AGENTS.md
 |-- README.md
 |-- requirements.txt
+|-- requirements-vision-cu130.txt
 ```
 
-Some directories are reserved for future development.
-
 ## Data Integrity and Safety
-- Never overwrite original datasets.
-- Never silently modify original labels.
-- Keep an audit log for label changes.
-- Review uncertain samples manually.
-- Prevent data leakage.
-- Never use test labels for training.
+
+- Never overwrite original datasets or silently modify original labels.
+- Keep audit records for label changes; quarantine uncertain samples.
+- Never use test labels for training or label correction.
+- Prevent duplicate/near-duplicate leakage where applicable.
+- Record seeds, dataset versions, model versions, and configurations.
+- Respect competition restrictions on pretrained models and external data.
 - Do not commit credentials or private datasets.
 
+## Documentation
+
+- [Documentation Index](docs/README.md)
+- [Master Roadmap](docs/ROADMAP.md)
+- [Vision Architecture and Workflow](docs/vision/README.md)
+- [Agent Architecture](docs/agent/ARCHITECTURE.md)
+- [Agent Security](docs/agent/SECURITY.md)
+
 ## Project Goal
-Build a modular, local-first assistant that supports machine learning competition workflows with data integrity, reproducibility, and transparent analysis.
+
+Build a modular, local-first competition assistant that understands competition constraints, inspects datasets, recommends appropriate methods, supports reproducible experiments, evaluates models, and prepares valid predictions and submissions.

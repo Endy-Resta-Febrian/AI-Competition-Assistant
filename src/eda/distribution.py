@@ -101,9 +101,12 @@ class DistributionAnalyzer:
             raise ValueError(f"Kolom target '{target}' tidak ditemukan.")
 
         series = self.df[target].dropna()
-        counts = series.value_counts().sort_index()
+        counts = sorted(
+            series.value_counts(dropna=True).items(),
+            key=lambda item: str(item[0]),
+        )
 
-        total = int(counts.sum())
+        total = int(sum(count for _, count in counts))
 
         if total == 0:
             return {
@@ -115,7 +118,7 @@ class DistributionAnalyzer:
 
         distribution = {}
 
-        for value, count in counts.items():
+        for value, count in counts:
             distribution[str(value)] = {
                 "count": int(count),
                 "percentage": float(count / total * 100)

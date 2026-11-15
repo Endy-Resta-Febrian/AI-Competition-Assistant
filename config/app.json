@@ -9,5 +9,16 @@
     },
     "security": {
         "allow_cloud_fallback": false
+    },
+    "agent": {
+        "enabled": true,
+        "provider": "lm_studio",
+        "base_url": "http://localhost:1235/v1",
+        "model": "google/gemma-4-e2b",
+        "timeout_seconds": 120,
+        "max_steps": 6,
+        "max_tool_calls": 8,
+        "max_turns": 10,
+        "max_tool_result_chars": 12000
     }
 }

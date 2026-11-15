@@ -1,4 +1,7 @@
-﻿import pandas as pd
+import pandas as pd
+
+from src.dataset.schema_profiler import UniversalSchemaProfiler
+from src.evaluation.metric_registry import EvaluationMetricRegistry
 
 
 class MLReadinessEngine:
@@ -9,6 +12,14 @@ class MLReadinessEngine:
         "diagnosis", "survived", "price", "score"
     }
 
+    IDENTIFIER_NAMES = {
+        "id", "uuid", "guid", "index",
+        "claim_id", "patient_id", "record_id",
+        "customer_id", "user_id", "transaction_id"
+    }
+
+    IDENTIFIER_SUFFIXES = ("_id", "_uuid", "_guid")
+
     def __init__(self, dataframe):
         if not isinstance(dataframe, pd.DataFrame):
             raise TypeError("Input harus berupa pandas DataFrame.")
@@ -17,6 +28,7 @@ class MLReadinessEngine:
             raise ValueError("Dataset kosong.")
 
         self.df = dataframe.copy()
+        self.metric_registry = EvaluationMetricRegistry()
 
     def detect_target_candidates(self):
         candidates = []
@@ -24,6 +36,12 @@ class MLReadinessEngine:
         for column in self.df.columns:
             name = str(column).strip().lower()
             unique_count = int(self.df[column].nunique(dropna=True))
+
+            if (
+                name in self.IDENTIFIER_NAMES
+                or name.endswith(self.IDENTIFIER_SUFFIXES)
+            ):
+                continue
 
             if unique_count < 2:
                 continue
@@ -39,7 +57,7 @@ class MLReadinessEngine:
                 reasons.append("Nama kolom memiliki akhiran target/label/class.")
                 confidence += 30
 
-            if unique_count <= 20:
+            if unique_count <= 20 and confidence > 0:
                 reasons.append("Jumlah nilai unik relatif sedikit.")
                 confidence += 10
 
@@ -66,9 +84,12 @@ class MLReadinessEngine:
                     f"Target '{target}' tidak ditemukan dalam dataset."
                 )
 
-            if self.df[target].nunique(dropna=True) < 2:
+            series = self.df[target]
+
+            if series.isna().all() or series.nunique(dropna=True) < 2:
                 raise ValueError(
-                    f"Target '{target}' memiliki kurang dari 2 nilai unik."
+                    f"Target '{target}' kosong atau memiliki kurang dari "
+                    "2 nilai unik."
                 )
 
             return {
@@ -86,7 +107,27 @@ class MLReadinessEngine:
                 "reason": "Tidak ditemukan kandidat target yang cukup kuat."
             }
 
-        best = candidates[0]
+        best_confidence = candidates[0]["confidence"]
+        best_candidates = [
+            item for item in candidates
+            if item["confidence"] == best_confidence
+        ]
+
+        if len(best_candidates) > 1:
+            return {
+                "column": None,
+                "selection": "ambiguous",
+                "confidence": best_confidence,
+                "candidates": [
+                    item["column"] for item in best_candidates
+                ],
+                "reason": (
+                    "Beberapa kandidat memiliki tingkat keyakinan "
+                    "tertinggi yang sama. Konfirmasi pengguna diperlukan."
+                )
+            }
+
+        best = best_candidates[0]
 
         return {
             "column": best["column"],
@@ -95,32 +136,121 @@ class MLReadinessEngine:
             "reason": best["reasons"]
         }
 
-    def determine_task_type(self, target):
+    def determine_task_type(
+        self, target, task_type=None, schema_profile=None
+    ):
         series = self.df[target].dropna()
+
+        if series.empty or series.nunique() < 2:
+            raise ValueError(
+                f"Target '{target}' kosong atau memiliki kurang dari "
+                "2 nilai unik."
+            )
+
+        if schema_profile is None:
+            schema_profile = UniversalSchemaProfiler(self.df).profile()
+
+        column_profile = next(
+            item for item in schema_profile["columns"]
+            if item["column"] == str(target)
+        )
+
+        physical_type = column_profile["physical_type"]
         unique_count = int(series.nunique())
 
-        if not pd.api.types.is_numeric_dtype(series):
-            return "classification"
+        task_variant = None
+        if unique_count == 2:
+            task_variant = "binary"
+        elif unique_count > 2:
+            task_variant = "multiclass"
 
-        if (
-            pd.api.types.is_integer_dtype(series)
-            and 2 <= unique_count <= 20
-        ):
-            return "classification"
+        if task_type is not None:
+            if task_type not in {"classification", "regression"}:
+                raise ValueError(
+                    "task_type harus classification atau regression."
+                )
 
-        return "regression"
+            return {
+                "task_type": task_type,
+                "task_variant": (
+                    task_variant if task_type == "classification" else None
+                ),
+                "status": "confirmed",
+                "confidence": "explicit",
+                "reasons": [
+                    "Jenis task ditentukan secara eksplisit oleh pengguna."
+                ],
+            }
+
+        if physical_type == "datetime":
+            return {
+                "task_type": None,
+                "task_variant": None,
+                "status": "ambiguous",
+                "confidence": "low",
+                "reasons": [
+                    "Target bertipe tanggal/waktu.",
+                    "Perlu konfigurasi eksplisit untuk menentukan task."
+                ],
+            }
+
+        if physical_type == "boolean":
+            return {
+                "task_type": "classification",
+                "task_variant": "binary",
+                "status": "detected",
+                "confidence": "high",
+                "reasons": ["Target bertipe boolean."]
+            }
+
+        if physical_type in {"string", "categorical"}:
+            return {
+                "task_type": "classification",
+                "task_variant": task_variant,
+                "status": "detected",
+                "confidence": "high",
+                "reasons": ["Target berisi kategori nonnumerik."]
+            }
+
+        if physical_type == "numeric":
+            return {
+                "task_type": None,
+                "task_variant": None,
+                "status": "ambiguous",
+                "confidence": "low",
+                "reasons": [
+                    "Target numerik tidak cukup untuk membedakan "
+                    "classification dan regression secara otomatis.",
+                    "Tentukan task_type secara eksplisit."
+                ]
+            }
+
+        return {
+            "task_type": None,
+            "task_variant": None,
+            "status": "ambiguous",
+            "confidence": "low",
+            "reasons": [
+                "Tipe fisik target tidak cukup jelas untuk menentukan task.",
+                "Periksa nilai campuran atau tentukan task_type secara eksplisit."
+            ]
+        }
 
     def analyze_target(self, target, task_type):
         series = self.df[target].dropna()
 
         result = {
             "column": target,
-            "task_type": task_type,
+            "task_type": task_type["task_type"],
+            "task_variant": task_type.get("task_variant"),
+            "task_status": task_type["status"],
+            "task_confidence": task_type["confidence"],
+            "task_reasons": task_type["reasons"],
             "missing_values": int(self.df[target].isna().sum()),
             "unique_values": int(series.nunique())
         }
 
-        if task_type == "classification":
+        if task_type["task_type"] == "classification":
             counts = series.value_counts()
             smallest = int(counts.min())
             largest = int(counts.max())
@@ -135,12 +265,11 @@ class MLReadinessEngine:
             )
 
             result["minority_class_count"] = smallest
-
             result["imbalance_warning"] = bool(
                 largest / smallest >= 3
             )
 
-        else:
+        elif task_type["task_type"] == "regression":
             result["statistics"] = {
                 "mean": float(series.mean()),
                 "median": float(series.median()),
@@ -194,6 +323,18 @@ class MLReadinessEngine:
                 "strategy": "not_determined",
                 "reason": "Target belum ditentukan.",
                 "warnings": []
+            }
+
+        if target_info["task_type"] is None:
+            return {
+                "strategy": "manual_review",
+                "reason": (
+                    "Jenis task belum dapat ditentukan secara meyakinkan. "
+                    "Konfirmasi classification atau regression diperlukan."
+                ),
+                "warnings": [
+                    "Jangan memilih strategi validasi sebelum jenis task dikonfirmasi."
+                ]
             }
 
         if target_info["task_type"] == "classification":
@@ -304,11 +445,17 @@ class MLReadinessEngine:
             "detail": f"{duplicate_ratio * 100:.2f}% baris duplikat."
         }
 
+        target_detected = (
+            target_info is not None
+            and target_info["task_type"] is not None
+        )
+
         checks["target"] = {
-            "passed": target_info is not None,
+            "passed": target_detected,
             "detail": (
-                "Target tersedia."
-                if target_info else "Target belum teridentifikasi."
+                "Target dan jenis task tersedia."
+                if target_detected
+                else "Target atau jenis task belum teridentifikasi."
             )
         }
 
@@ -336,7 +483,7 @@ class MLReadinessEngine:
 
         score = round(
             sum(
-                applicable[key]
+                weights[key]
                 for key, value in checks.items()
                 if value["passed"]
             ) / sum(applicable.values()) * 100,
@@ -351,32 +498,176 @@ class MLReadinessEngine:
             )
         }
 
-    def analyze(self, target=None):
+    def _analyze_competition_metric(
+        self,
+        target,
+        metric,
+        audit_fraction,
+        positive_label
+    ):
+        definition = self.metric_registry.validate(
+            metric,
+            task_type="classification"
+        )
+
+        if definition.name != "normalized_recall_at_k":
+            raise ValueError(
+                f"Competition metric analysis is not implemented for: {metric}"
+            )
+
+        if (
+            isinstance(audit_fraction, bool)
+            or not isinstance(audit_fraction, (int, float))
+            or not 0 < audit_fraction <= 1
+        ):
+            raise ValueError(
+                "audit_fraction must be a number greater than 0 "
+                "and at most 1."
+            )
+
+        if target not in self.df.columns:
+            raise ValueError(f"Target column not found: {target}")
+
+        target_values = self.df[target]
+
+        if target_values.isna().any():
+            raise ValueError(
+                "Target contains missing values; metric analysis "
+                "requires complete target labels."
+            )
+
+        unique_values = target_values.unique().tolist()
+
+        if len(unique_values) != 2:
+            raise ValueError(
+                "NormalizedRecall@5% requires exactly two target classes."
+            )
+
+        if positive_label not in unique_values:
+            raise ValueError(
+                "positive_label must match one of the target classes."
+            )
+
+        total_rows = int(len(target_values))
+        positive_count = int(
+            (target_values == positive_label).sum()
+        )
+        negative_count = total_rows - positive_count
+        audit_budget = int(total_rows * audit_fraction)
+
+        if positive_count == 0:
+            raise ValueError(
+                "The configured positive class has no observations."
+            )
+
+        if audit_budget < 1:
+            raise ValueError(
+                "The audit budget is zero; increase audit_fraction "
+                "or provide more rows."
+            )
+
+        return {
+            "metric": metric,
+            "total_rows": total_rows,
+            "audit_fraction": float(audit_fraction),
+            "audit_budget": audit_budget,
+            "positive_label": positive_label,
+            "positive_count": positive_count,
+            "negative_count": negative_count,
+            "normalization_denominator": min(
+                positive_count, audit_budget
+            ),
+            "ranking_required": True,
+            "prediction_type": "probability",
+            "score_available": False,
+            "score_note": (
+                "Actual metric score requires predicted probabilities "
+                "and ranking observations by descending fraud risk."
+            )
+        }
+
+    def analyze(
+        self,
+        target=None,
+        competition_metric=None,
+        audit_fraction=0.05,
+        positive_label=1,
+        task_type=None
+    ):
+        if competition_metric is not None:
+            metric_definition = self.metric_registry.get(competition_metric)
+
+            if task_type is not None and task_type != metric_definition.task_type:
+                raise ValueError(
+                    f"Task '{task_type}' conflicts with metric "
+                    f"'{metric_definition.name}' for "
+                    f"'{metric_definition.task_type}'."
+                )
+
+            if task_type is None:
+                task_type = metric_definition.task_type
+
         selection = self.determine_target(target)
         target_column = selection["column"]
+
+        schema_profile = UniversalSchemaProfiler(self.df).profile(
+            target_column=target_column
+        )
 
         target_info = None
         correlations = None
 
         if target_column is not None:
-            task_type = self.determine_task_type(target_column)
-            target_info = self.analyze_target(
-                target_column, task_type
+            effective_task_type = task_type
+
+            # Competition metric yang terdaftar sebagai classification
+            # merupakan petunjuk eksplisit tentang jenis task.
+            if effective_task_type is None and competition_metric is not None:
+                effective_task_type = "classification"
+
+            task_detection = self.determine_task_type(
+                target_column,
+                task_type=effective_task_type,
+                schema_profile=schema_profile,
             )
+
+            target_info = self.analyze_target(
+                target_column, task_detection
+            )
+
             correlations = self.analyze_correlations(target_column)
 
         validation = self.recommend_validation(target_info)
         readiness = self.assess_score(target_info)
 
-        return {
+        result = {
             "dataset": {
                 "rows": int(len(self.df)),
                 "columns": int(len(self.df.columns))
             },
             "target_selection": selection,
             "target_candidates": self.detect_target_candidates(),
+            "schema_profile": schema_profile,
             "target_analysis": target_info,
             "feature_correlation": correlations,
             "validation_recommendation": validation,
             "readiness_assessment": readiness
         }
+
+        if competition_metric is not None:
+            if target_column is None:
+                raise ValueError(
+                    "A valid target column is required for "
+                    "competition metric analysis."
+                )
+
+            result["competition_metric_analysis"] = (
+                self._analyze_competition_metric(
+                    target=target_column,
+                    metric=competition_metric,
+                    audit_fraction=audit_fraction,
+                    positive_label=positive_label
+                )
+            )
+
+        return result

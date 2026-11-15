@@ -48,6 +48,26 @@ class TestEDAVisualizer(unittest.TestCase):
         )
         self.assertTrue(Path(file).exists())
 
+    def test_target_relationships(self):
+        files = self.engine.plot_target_relationships(
+            "quality", "test"
+        )
+
+        self.assertEqual(len(files), 2)
+        self.assertTrue(all(Path(file).exists() for file in files))
+
+    def test_nonnumeric_target_relationships(self):
+        df = self.df.copy()
+        df["category"] = ["A", "B", "A", "B", "A", "B", "A", "B"]
+
+        engine = EDAVisualizer(df, output_dir=self.output_dir)
+
+        files = engine.plot_target_relationships(
+            "category", "categorical"
+        )
+
+        self.assertEqual(files, [])
+
     def test_invalid_target(self):
         with self.assertRaises(ValueError):
             self.engine.plot_target_distribution("unknown")
@@ -58,7 +78,8 @@ class TestEDAVisualizer(unittest.TestCase):
             prefix="complete"
         )
 
-        self.assertEqual(result["total_files"], 8)
+        self.assertEqual(result["total_files"], 10)
+        self.assertEqual(len(result["target_relationships"]), 2)
 
     def test_invalid_input(self):
         with self.assertRaises(TypeError):

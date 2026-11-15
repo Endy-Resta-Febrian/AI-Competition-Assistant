@@ -54,13 +54,51 @@ class TestDatasetAnalyzer(unittest.TestCase):
 
     def test_target_distribution(self):
         analyzer = DatasetAnalyzer(self.csv_path)
-        report = analyzer.analyze()
+        report = analyzer.analyze(target_column="quality")
 
         self.assertEqual(
             report["target_analysis"]["distribution"]["5"], 2
         )
         self.assertEqual(
             report["target_analysis"]["distribution"]["6"], 2
+        )
+
+
+    def test_schema_profile_is_included_and_preserves_legacy_sections(self):
+        analyzer = DatasetAnalyzer(self.csv_path)
+        report = analyzer.analyze(target_column="quality")
+
+        self.assertIn("schema_profile", report)
+        self.assertEqual(report["schema_profile"]["schema_version"], "1.0")
+
+        columns = {
+            item["column"]: item
+            for item in report["schema_profile"]["columns"]
+        }
+
+        self.assertEqual(columns["quality"]["semantic_role"], "target")
+        self.assertEqual(columns["category"]["semantic_role"], "categorical")
+
+        # Legacy report sections remain available.
+        self.assertIn("numeric", report["columns"])
+        self.assertIn("categorical", report["columns"])
+        self.assertIn("numeric_statistics", report)
+        self.assertIn("categorical_statistics", report)
+        self.assertIn("target_analysis", report)
+
+    def test_schema_profile_accepts_explicit_target_column(self):
+        analyzer = DatasetAnalyzer(self.csv_path)
+        report = analyzer.analyze(target_column="feature")
+
+        columns = {
+            item["column"]: item
+            for item in report["schema_profile"]["columns"]
+        }
+
+        self.assertEqual(columns["feature"]["semantic_role"], "target")
+        self.assertEqual(columns["feature"]["confidence"], 1.0)
+        self.assertEqual(
+            report["target_analysis"]["column"], "feature"
         )
 
 

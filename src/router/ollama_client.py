@@ -1,6 +1,7 @@
 import json
 from urllib.request import Request, urlopen
 from urllib.error import URLError, HTTPError
+from src.router.message_contract import normalize_chat_messages
 
 
 class OllamaClient:
@@ -36,13 +37,22 @@ class OllamaClient:
         result = self._request("api/tags")
         return [item["name"] for item in result.get("models", [])]
 
-    def chat(self, message):
+    def chat_messages(self, messages):
+        normalized_messages = normalize_chat_messages(messages)
+
         result = self._request(
             "api/chat",
             {
                 "model": self.model,
-                "messages": [{"role": "user", "content": message}],
-                "stream": False
-            }
+                "messages": normalized_messages,
+                "stream": False,
+            },
         )
+
         return result.get("message", {}).get("content", "")
+
+    def chat(self, message):
+        """Backward-compatible single-message chat interface."""
+        return self.chat_messages([
+            {"role": "user", "content": message}
+        ])

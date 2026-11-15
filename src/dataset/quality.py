@@ -1,4 +1,4 @@
-﻿import pandas as pd
+import pandas as pd
 
 
 class DataQualityChecker:
@@ -38,10 +38,27 @@ class DataQualityChecker:
             if self.df[column].nunique(dropna=False) <= 1
         ]
 
-    def check_outliers(self):
+    def check_outliers(self, exclude_columns=None):
+        """Detect IQR outliers, optionally excluding selected columns."""
+        if exclude_columns is None:
+            exclude_columns = set()
+        elif isinstance(exclude_columns, (str, bytes)):
+            raise TypeError("exclude_columns must be an iterable of column names.")
+        else:
+            exclude_columns = set(exclude_columns)
+
+        unknown_columns = exclude_columns - set(self.df.columns)
+        if unknown_columns:
+            raise ValueError(
+                f"Unknown excluded columns: {sorted(unknown_columns)}"
+            )
+
         results = {}
 
-        numeric = self.df.select_dtypes(include="number")
+        numeric = self.df.select_dtypes(include="number").drop(
+            columns=list(exclude_columns),
+            errors="ignore",
+        )
 
         for column in numeric.columns:
             series = numeric[column].dropna()
@@ -103,11 +120,88 @@ class DataQualityChecker:
 
         return suspicious
 
-    def analyze(self, target=None):
+    def check_train_test_id_overlap(self, test_dataframe, id_column):
+        """
+        Check overlapping IDs between train and test datasets.
+        Missing IDs are counted separately and excluded from comparison.
+        """
+        if not isinstance(test_dataframe, pd.DataFrame):
+            raise TypeError("test_dataframe must be a pandas DataFrame.")
+
+        if not isinstance(id_column, str) or not id_column.strip():
+            raise ValueError("id_column must be a non-empty string.")
+
+        missing_columns = []
+
+        if id_column not in self.df.columns:
+            missing_columns.append("train")
+
+        if id_column not in test_dataframe.columns:
+            missing_columns.append("test")
+
+        if missing_columns:
+            datasets = " and ".join(missing_columns)
+            raise ValueError(
+                f"ID column '{id_column}' is missing from {datasets} dataset."
+            )
+
+        train_ids = self.df[id_column].dropna()
+        test_ids = test_dataframe[id_column].dropna()
+
+        overlap = set(train_ids.tolist()).intersection(
+            set(test_ids.tolist())
+        )
+
+        overlap_count = len(overlap)
+
         return {
+            "overlap_count": int(overlap_count),
+            "has_overlap": overlap_count > 0,
+            "train_missing_ids": int(self.df[id_column].isna().sum()),
+            "test_missing_ids": int(test_dataframe[id_column].isna().sum()),
+        }
+
+    def analyze(
+        self,
+        target=None,
+        test_dataframe=None,
+        id_column=None
+    ):
+        if (test_dataframe is None) != (id_column is None):
+            raise ValueError(
+                "test_dataframe and id_column must be provided together."
+            )
+
+        all_outliers = self.check_outliers()
+
+        target_outliers = (
+            {target: all_outliers[target]}
+            if target is not None and target in all_outliers
+            else {}
+        )
+
+        feature_outliers = {
+            column: details
+            for column, details in all_outliers.items()
+            if column != target
+        }
+
+        result = {
             "missing_values": self.check_missing(),
             "duplicates": self.check_duplicates(),
             "constant_columns": self.check_constant_columns(),
-            "outliers": self.check_outliers(),
+            "outliers": all_outliers,
+            "feature_outliers": feature_outliers,
+            "target_outliers": target_outliers,
             "potential_leakage": self.check_potential_leakage(target)
         }
+
+        if test_dataframe is not None:
+            result["train_test_id_overlap"] = (
+                self.check_train_test_id_overlap(
+                    test_dataframe,
+                    id_column
+                )
+            )
+
+        return result

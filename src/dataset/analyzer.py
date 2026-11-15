@@ -2,6 +2,7 @@
 import json
 import pandas as pd
 import numpy as np
+from src.dataset.schema_profiler import UniversalSchemaProfiler
 
 
 class DatasetAnalyzer:
@@ -21,8 +22,23 @@ class DatasetAnalyzer:
             engine="python"
         )
 
-    def analyze(self):
+    def analyze(self, target_column=None):
         df = self.df
+
+        if target_column is not None:
+            if (
+                not isinstance(target_column, str)
+                or target_column not in df.columns
+            ):
+                raise ValueError(
+                    f"Target column '{target_column}' does not exist."
+                )
+
+        profile_target = target_column
+
+        schema_profile = UniversalSchemaProfiler(df).profile(
+            target_column=profile_target
+        )
 
         numeric_columns = df.select_dtypes(
             include=np.number
@@ -60,13 +76,16 @@ class DatasetAnalyzer:
 
         target_analysis = None
 
-        if "quality" in df.columns:
+        if profile_target is not None:
+            target_series = df[profile_target]
             target_analysis = {
-                "column": "quality",
+                "column": profile_target,
                 "distribution": {
                     str(key): int(value)
-                    for key, value in
-                    df["quality"].value_counts().sort_index().items()
+                    for key, value in sorted(
+                        target_series.value_counts(dropna=True).items(),
+                        key=lambda item: str(item[0]),
+                    )
                 }
             }
 
@@ -87,7 +106,8 @@ class DatasetAnalyzer:
             "duplicate_rows": duplicate_count,
             "numeric_statistics": numeric_stats,
             "categorical_statistics": categorical_stats,
-            "target_analysis": target_analysis
+            "target_analysis": target_analysis,
+            "schema_profile": schema_profile
         }
 
     @staticmethod
@@ -96,11 +116,11 @@ class DatasetAnalyzer:
             return None
         return float(value)
 
-    def save_report(self, output_dir="reports"):
+    def save_report(self, output_dir="reports", target_column=None):
         output = Path(output_dir)
         output.mkdir(parents=True, exist_ok=True)
 
-        report = self.analyze()
+        report = self.analyze(target_column=target_column)
 
         report_path = output / (
             self.dataset_path.stem + "_analysis.json"

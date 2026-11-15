@@ -1,146 +1,1628 @@
+
+
 from pathlib import Path
+import shlex
+
+
+
+import pandas as pd
+
+
 
 from src.core.config import load_config
+
 from src.dataset.inspector import inspect_csv, inspect_directory
-from src.router.lm_studio_client import LMStudioClient
+from src.dataset.intelligence import DatasetIntelligencePipeline
+
+from src.eda.pipeline import EDAPipeline
+
+from src.cleaning.preprocessing import RegressionPreprocessor
+
+from src.evaluation.model_selection import RegressionModelSelector
+
+from src.evaluation.final_evaluation import RegressionFinalEvaluator
+
+from src.router.factory import create_llm_client
+
+from src.router.conversation import ConversationManager
+
+from src.agent.loop import AgentLoop
+
+from src.agent.tools import create_default_tool_registry
+
+from src.competition.workflow import DACCompetitionWorkflow
+
+from src.technical_evaluation.workflow import TechnicalEvaluationWorkflow
+
+
+
 
 
 class CompetitionAssistant:
+
     def __init__(self):
+
         self.config = load_config()
+
         llm = self.config["llm"]
 
-        self.client = LMStudioClient(
-            base_url=llm["base_url"],
-            model=llm["model"],
-            timeout=llm.get("timeout_seconds", 120)
-        )
+
+
+        # Main conversational model (Qwen).
+
+        self.client = create_llm_client(llm)
+
+        self.conversation = ConversationManager(self.client)
+
+
+
+        # Agent model is configured independently (Gemma).
+
+        agent_config = self.config.get("agent", {})
+
+
+
+        if not isinstance(agent_config, dict):
+
+            raise TypeError("Agent configuration must be an object.")
+
+
+
+        enabled = agent_config.get("enabled", False)
+
+
+
+        if not isinstance(enabled, bool):
+
+            raise TypeError("agent.enabled must be a boolean.")
+
+
+
+        self.agent_enabled = enabled
+
+        self.agent = None
+
+        self.agent_client = None
+
+        self.agent_registry = None
+
+
+
+        if self.agent_enabled:
+
+            agent_provider = agent_config.get("provider", "lm_studio")
+
+
+
+            if agent_provider != "lm_studio":
+
+                raise ValueError(
+
+                    "Agent Loop currently requires the LM Studio provider."
+
+                )
+
+
+
+            agent_model = agent_config.get("model")
+
+
+
+            if not isinstance(agent_model, str) or not agent_model.strip():
+
+                raise ValueError(
+
+                    "agent.model must be a non-empty string."
+
+                )
+
+
+
+            agent_llm_config = {
+
+                "provider": agent_provider,
+
+                "base_url": agent_config.get(
+
+                    "base_url",
+
+                    llm["base_url"],
+
+                ),
+
+                "model": agent_model.strip(),
+
+                "timeout_seconds": agent_config.get(
+
+                    "timeout_seconds",
+
+                    llm.get("timeout_seconds", 120),
+
+                ),
+
+            }
+
+
+
+            self.agent_client = create_llm_client(agent_llm_config)
+
+
+
+            if not callable(
+
+                getattr(self.agent_client, "chat_completion", None)
+
+            ):
+
+                raise TypeError(
+
+                    "Agent provider must support structured chat completion."
+
+                )
+
+
+
+            self.agent_registry = create_default_tool_registry()
+
+
+
+            self.agent = AgentLoop(
+
+                client=self.agent_client,
+
+                registry=self.agent_registry,
+
+                max_steps=agent_config.get("max_steps", 6),
+
+                max_tool_calls=agent_config.get("max_tool_calls", 8),
+
+                max_turns=agent_config.get("max_turns", 10),
+
+                max_tool_result_chars=agent_config.get(
+
+                    "max_tool_result_chars",
+
+                    12000,
+
+                ),
+
+            )
+
+
 
     def status(self):
+
         print("\n=== AI COMPETITION ASSISTANT ===")
+
         print(f"Environment : {self.config['environment']}")
-        print(f"Provider    : {self.config['llm']['provider']}")
+
+
+
+        provider = self.config["llm"]["provider"].strip().lower()
+
+        provider_labels = {
+
+            "lm_studio": "LM Studio",
+
+            "ollama": "Ollama",
+
+        }
+
+        provider_label = provider_labels.get(provider, provider)
+
+
+
+        print(f"Provider    : {provider_label}")
+
         print(f"Model       : {self.config['llm']['model']}")
+
         print("Cloud       : Disabled")
 
+
+
+        if getattr(self, "agent_enabled", False):
+
+            agent_config = self.config["agent"]
+
+            print("Agent       : Enabled")
+
+            print(f"Agent Model : {agent_config['model']}")
+
+        else:
+
+            print("Agent       : Disabled")
+
+
+
         try:
+
             models = self.client.list_models()
-            print("LM Studio   : Connected")
+
+            print(f"{provider_label} : Connected")
+
             print("Available models:")
+
+
+
             for model in models:
+
                 print(f"  - {model}")
+
+
+
         except Exception as error:
-            print(f"LM Studio   : Not available ({error})")
+
+            print(f"{provider_label} : Not available ({error})")
+
+
 
     def inspect(self, target):
+
         path = Path(target).expanduser()
 
+
+
         if path.is_file():
+
             result = inspect_csv(path)
+
         elif path.is_dir():
+
             result = inspect_directory(path)
+
         else:
+
             raise FileNotFoundError(f"Path not found: {path}")
 
+
+
         print("\n=== DATASET INSPECTION ===")
+
+
+
         for key, value in result.items():
+
             print(f"{key}: {value}")
 
+
+
+    def run_eda(self, file_path, target=None):
+
+        path = Path(file_path).expanduser()
+
+
+
+        if not path.is_file():
+
+            raise FileNotFoundError(f"File not found: {path}")
+
+
+
+        if path.suffix.lower() != ".csv":
+
+            raise ValueError("EDA saat ini hanya mendukung file CSV.")
+
+
+
+        print("\nMembaca dataset...")
+
+
+
+        dataframe = pd.read_csv(
+
+            path,
+
+            encoding="utf-8-sig"
+
+        )
+
+
+
+        if target is not None and target not in dataframe.columns:
+
+            raise ValueError(
+
+                f"Target '{target}' tidak ditemukan. "
+
+                f"Kolom tersedia: {list(dataframe.columns)}"
+
+            )
+
+
+
+        print("Menjalankan EDA...")
+
+
+
+        pipeline = EDAPipeline(
+
+            dataframe=dataframe,
+
+            target=target,
+
+            output_dir="reports/eda",
+
+            prefix=path.stem
+
+        )
+
+
+
+        results = pipeline.run()
+
+
+
+        print("\n=== EDA COMPLETED ===")
+
+        print(f"Dataset       : {path.name}")
+
+        print(f"Rows          : {results['dataset']['rows']}")
+
+        print(f"Columns       : {results['dataset']['columns']}")
+
+        print(f"Target        : {target or 'Not specified'}")
+
+        print(
+
+            "Visualizations: "
+
+            f"{results['visualizations']['total_files']}"
+
+        )
+
+        print(f"Report        : {results['report_path']}")
+
+
+
+    def run_dataset_intelligence(
+        self,
+        file_path,
+        target=None,
+        task_type=None,
+    ):
+        path = Path(file_path).expanduser()
+
+        if not path.is_file():
+            raise FileNotFoundError(f"File not found: {path}")
+
+        if path.suffix.lower() != ".csv":
+            raise ValueError(
+                "Dataset Intelligence saat ini hanya mendukung CSV."
+            )
+
+        print("\nMembaca dataset untuk Dataset Intelligence...")
+
+        dataframe = pd.read_csv(
+            path,
+            encoding="utf-8-sig",
+        )
+
+        if target is not None and target not in dataframe.columns:
+            raise ValueError(
+                f"Target '{target}' tidak ditemukan. "
+                f"Kolom tersedia: {list(dataframe.columns)}"
+            )
+
+        print("Menjalankan Dataset Intelligence Pipeline...")
+
+        pipeline = DatasetIntelligencePipeline(
+            dataframe=dataframe,
+            target=target,
+            task_type=task_type,
+            output_dir=Path("reports/dataset_intelligence"),
+            prefix=path.stem,
+        )
+
+        results = pipeline.run()
+        readiness = results.get("readiness", {})
+        status = readiness.get("status", "UNKNOWN")
+
+        print("\n=== DATASET INTELLIGENCE COMPLETED ===")
+        print(f"Dataset       : {path.name}")
+        print(f"Rows          : {results['dataset']['rows']}")
+        print(f"Columns       : {results['dataset']['columns']}")
+        print(f"Target        : {target or 'Not specified'}")
+        print(f"Task type     : {task_type or 'Automatic detection'}")
+        print(f"Readiness     : {status}")
+
+        if status == "BLOCKED":
+            print("\nTraining belum diizinkan. Temuan:")
+            for issue in readiness.get("issues", []):
+                print(
+                    f"- {issue.get('check', 'unknown')}: "
+                    f"{issue.get('message', issue.get('details', 'BLOCKED'))}"
+                )
+
+        print(f"Report        : {results.get('report_path', 'Not saved')}")
+        return results
+
+
+    def run_regression(self, file_path, target):
+
+        path = Path(file_path).expanduser()
+
+
+
+        if not path.is_file():
+
+            raise FileNotFoundError(
+
+                f"File not found: {path}"
+
+            )
+
+
+
+        if path.suffix.lower() != ".csv":
+
+            raise ValueError(
+
+                "Regression saat ini hanya mendukung file CSV."
+
+            )
+
+
+
+        if not target:
+
+            raise ValueError(
+
+                "Target wajib ditentukan dengan --target COLUMN."
+
+            )
+
+
+
+        print("\nMembaca dataset untuk regression...")
+
+
+
+        dataframe = pd.read_csv(
+
+            path,
+
+            encoding="utf-8-sig"
+
+        )
+
+
+
+        if target not in dataframe.columns:
+
+            raise ValueError(
+
+                f"Target '{target}' tidak ditemukan. "
+
+                f"Kolom tersedia: {list(dataframe.columns)}"
+
+            )
+
+
+
+        print("Menjalankan preprocessing...")
+
+
+
+        preprocessor = RegressionPreprocessor()
+
+        preprocessing_result = preprocessor.prepare(
+
+            dataframe,
+
+            target
+
+        )
+
+
+
+        print("Menjalankan Cross Validation dan Model Selection...")
+
+
+
+        selection_result = RegressionModelSelector().select(
+
+            preprocessing_result
+
+        )
+
+
+
+        print("Menjalankan Final Evaluation pada test set...")
+
+
+
+        final_result = RegressionFinalEvaluator(
+
+            preprocessor=RegressionPreprocessor()
+
+        ).evaluate(
+
+            selection_result,
+
+            preprocessing_result
+
+        )
+
+
+
+        print("\n=== REGRESSION COMPLETED ===")
+
+        print(f"Dataset              : {path.name}")
+
+        print(f"Target               : {target}")
+
+        print(f"Rows                 : {len(dataframe)}")
+
+        print(
+
+            "Dropped target rows  : "
+
+            f"{preprocessing_result.dropped_target_rows}"
+
+        )
+
+        print(
+
+            "Training samples     : "
+
+            f"{final_result.training_samples}"
+
+        )
+
+        print(
+
+            "Test samples         : "
+
+            f"{final_result.test_samples}"
+
+        )
+
+        print(
+
+            "Selected model       : "
+
+            f"{final_result.selected_model_name}"
+
+        )
+
+
+
+        print("\n=== MODEL SELECTION TABLE ===")
+
+        print(
+
+            selection_result.selection_table.to_string(
+
+                index=False
+
+            )
+
+        )
+
+
+
+        print("\n=== FINAL TEST METRICS ===")
+
+
+
+        for metric, value in final_result.metrics.items():
+
+            if isinstance(value, float):
+
+                print(f"{metric:20}: {value:.6f}")
+
+            else:
+
+                print(f"{metric:20}: {value}")
+
+
+
+        print("\nPredictions generated: "
+
+              f"{len(final_result.predictions)}")
+
+
+
+        return final_result
+
+
+
+    def run_competition(self, spec_path):
+
+        path = Path(spec_path).expanduser()
+
+
+
+        if not path.is_file():
+
+            raise FileNotFoundError(
+
+                f"Competition specification not found: {path}"
+
+            )
+
+
+
+        if path.suffix.lower() != ".json":
+
+            raise ValueError(
+
+                "Competition specification must be a JSON file."
+
+            )
+
+
+
+        print("\nStarting DAC competition workflow...")
+
+        result = DACCompetitionWorkflow(path).run()
+
+        final_result = result.final_evaluation_result
+
+
+
+        print("\n=== DAC WORKFLOW COMPLETED ===")
+
+        print(f"Competition      : {result.spec.name}")
+
+        print(f"Selected model   : {final_result.selected_model_name}")
+
+        print(f"Training samples : {final_result.training_samples}")
+
+        print(f"Holdout samples  : {final_result.holdout_samples}")
+
+
+
+        print("\n=== MODEL COMPARISON ===")
+
+        print(result.comparison_result.comparison_table.to_string(
+
+            index=False
+
+        ))
+
+
+
+        print("\n=== HOLDOUT METRICS ===")
+
+        for metric, value in final_result.metrics.items():
+
+            if isinstance(value, float):
+
+                print(f"{metric:24}: {value:.6f}")
+
+            else:
+
+                print(f"{metric:24}: {value}")
+
+
+
+        unresolved = [
+
+            issue for issue in result.spec.issues
+
+            if issue.resolution_required
+
+        ]
+
+
+
+        if unresolved:
+
+            print("\n=== UNRESOLVED COMPETITION ISSUES ===")
+
+            for issue in unresolved:
+
+                print(f"- {issue.category}: {issue.message}")
+
+
+
+        return result
+
+
+
+    def run_technical_evaluation(self, spec_path):
+
+        path = Path(spec_path).expanduser()
+
+
+
+        if not path.is_file():
+
+            raise FileNotFoundError(
+
+                f"Competition specification not found: {path}"
+
+            )
+
+
+
+        if path.suffix.lower() != ".json":
+
+            raise ValueError(
+
+                "Competition specification must be a JSON file."
+
+            )
+
+
+
+        print("\nStarting technical evaluation...")
+
+        result = TechnicalEvaluationWorkflow(path).run()
+
+        evaluation = result.evaluation_result
+
+
+
+        print("\n=== TECHNICAL EVALUATION COMPLETED ===")
+
+        print(f"Competition : {result.spec.name}")
+
+        print(f"Overall     : {evaluation.overall_status}")
+
+        print(f"Report      : {result.report_path}")
+
+
+
+        print("\n=== CHECK RESULTS ===")
+
+        for name, check in evaluation.checks.items():
+
+            print(f"{name:28}: {check.get('status', 'UNKNOWN')}")
+
+
+
+        print("\nNo model was trained by this command.")
+
+        return result
+
+
+
     def ask_multiline(self):
+
         print("\nMode input panjang aktif.")
+
         print("Tempel atau tulis prompt dalam beberapa baris.")
+
         print("Ketik /send pada baris tersendiri untuk mengirim.")
+
         print("Ketik /cancel untuk membatalkan.\n")
+
+
 
         lines = []
 
+
+
         while True:
+
             try:
+
                 line = input("... ")
 
+
+
                 if line.strip() == "/send":
+
                     break
 
+
+
                 if line.strip() == "/cancel":
+
                     print("Prompt dibatalkan.")
+
                     return
+
+
 
                 lines.append(line)
 
+
+
             except (KeyboardInterrupt, EOFError):
+
                 print("\nInput dibatalkan.")
+
                 return
+
+
 
         message = "\n".join(lines).strip()
 
+
+
         if not message:
+
             print("Prompt kosong. Tidak dikirim.")
+
             return
 
-        print("\nMengirim seluruh prompt ke LM Studio...")
+
+
+        print("\nMengirim seluruh prompt ke model lokal...")
+
+
 
         try:
-            response = self.client.chat(message)
+
+            response = self.conversation.send(message)
+
             print(f"\nAssistant > {response}")
+
+
+
         except Exception as error:
+
             print(f"\nLocal model error: {error}")
 
-    def run(self):
-        print("\nAI Competition Assistant")
-        print("Ketik /help untuk melihat perintah.")
-        print("Ketik /quit untuk keluar.")
+
+
+    def run_agent(self, message):
+
+        if not getattr(self, "agent_enabled", False) or self.agent is None:
+
+            raise RuntimeError("Agent is disabled in app.json.")
+
+
+
+        response = self.agent.run(message)
+
+
+
+        print(f"\nAgent > {response}")
+
+
+
+        trace = self.agent.last_trace
+
+
+
+        if trace:
+
+            print("\n=== AGENT TOOL TRACE ===")
+
+
+
+            for item in trace:
+
+                print(
+
+                    f"Tool: {item.get('tool')} | "
+
+                    f"Status: {item.get('status')} | "
+
+                    f"Step: {item.get('step')}"
+
+                )
+
+
+
+        return response
+
+
+
+    def ask_agent_multiline(self):
+
+        print("\nAgent mode aktif.")
+
+        print("Tulis prompt dalam beberapa baris.")
+
+        print("Ketik /send pada baris tersendiri untuk mengirim.")
+
+        print("Ketik /cancel untuk membatalkan.\n")
+
+
+
+        lines = []
+
+
 
         while True:
+
             try:
-                command = input("\nYou > ").strip()
 
-                if not command:
-                    continue
+                line = input("agent ... ")
 
-                if command == "/quit":
-                    print("Assistant stopped.")
+
+
+                if line.strip() == "/send":
+
                     break
 
-                if command == "/help":
-                    print("""
-Perintah:
-  /help             Menampilkan bantuan
-  /status           Memeriksa koneksi dan model lokal
-  /inspect PATH     Memeriksa CSV atau isi folder
-  /ask              Memulai input prompt multiline
-  /quit             Keluar
 
-Mode multiline:
-  Tulis atau tempel prompt sebanyak yang diperlukan.
-  /send             Mengirim seluruh prompt sekaligus.
-  /cancel           Membatalkan prompt.
 
-Contoh:
-  /inspect multiple_linear_regression_dataset.csv
-""")
-                    continue
+                if line.strip() == "/cancel":
 
-                if command == "/status":
-                    self.status()
-                    continue
+                    print("Agent prompt dibatalkan.")
 
-                if command == "/ask":
-                    self.ask_multiline()
-                    continue
+                    return
 
-                if command.startswith("/inspect "):
-                    target = command[len("/inspect "):].strip().strip('"')
-                    self.inspect(target)
-                    continue
 
-                try:
-                    response = self.client.chat(command)
-                    print(f"\nAssistant > {response}")
-                except Exception as error:
-                    print(f"\nLocal model error: {error}")
+
+                lines.append(line)
+
+
 
             except (KeyboardInterrupt, EOFError):
+
+                print("\nAgent input dibatalkan.")
+
+                return
+
+
+
+        message = "\n".join(lines).strip()
+
+
+
+        if not message:
+
+            print("Agent prompt kosong. Tidak dikirim.")
+
+            return
+
+
+
+        try:
+
+            self.run_agent(message)
+
+        except Exception as error:
+
+            print(f"\nAgent error: {error}")
+
+
+
+    def show_agent_history(self):
+
+        if not getattr(self, "agent_enabled", False) or self.agent is None:
+
+            print("Agent tidak aktif.")
+
+            return
+
+
+
+        history = self.agent.history
+
+        turns = sum(
+
+            1 for item in history
+
+            if item.get("role") == "user"
+
+        )
+
+
+
+        print(f"\n=== AGENT HISTORY ({turns} turns) ===")
+
+
+
+        if not history:
+
+            print("Belum ada percakapan agent.")
+
+            return
+
+
+
+        for message in history:
+
+            role = message.get("role", "unknown").upper()
+
+            content = message.get("content")
+
+
+
+            print(f"\n{role}:")
+
+
+
+            if content:
+
+                print(content)
+
+
+
+            for tool_call in message.get("tool_calls", []):
+
+                function = tool_call.get("function", {})
+
+                print(
+
+                    f"Tool call: {function.get('name')} "
+
+                    f"Arguments: {function.get('arguments')}"
+
+                )
+
+
+
+            if message.get("role") == "tool":
+
+                print(f"Tool call ID: {message.get('tool_call_id')}")
+
+
+
+    def reset_agent(self):
+
+        if not getattr(self, "agent_enabled", False) or self.agent is None:
+
+            print("Agent tidak aktif.")
+
+            return
+
+
+
+        self.agent.reset()
+
+        print("Riwayat agent berhasil dihapus.")
+
+
+
+    def run(self):
+
+        print("\nAI Competition Assistant")
+
+        print("Ketik /help untuk melihat perintah.")
+
+        print("Ketik /quit untuk keluar.")
+
+
+
+        while True:
+
+            try:
+
+                command = input("\nYou > ").strip()
+
+
+
+                if not command:
+
+                    continue
+
+
+
+                if command == "/quit":
+
+                    print("Assistant stopped.")
+
+                    break
+
+
+
+                if command == "/help":
+
+                    print("""
+
+Perintah:
+
+  /help                       Menampilkan bantuan
+
+  /status                     Memeriksa koneksi dan model lokal
+
+  /history                    Melihat riwayat percakapan sesi ini
+
+  /reset                      Menghapus riwayat percakapan sesi ini
+
+  /inspect PATH               Memeriksa CSV atau isi folder
+
+  /eda PATH                   Menjalankan EDA
+  /dataset-intelligence PATH Menjalankan analisis dataset terpadu
+  /dataset-intelligence PATH --target COLUMN --task-type TYPE
+                              TYPE: classification atau regression
+
+  /eda PATH --target COLUMN   Menjalankan EDA dengan target
+
+  /regression PATH --target COLUMN
+
+                              Menjalankan ML regression lengkap
+
+  /technical-evaluation PATH_TO_SPEC.json
+
+                              Menjalankan evaluasi teknis kompetisi
+
+  /ask                        Chat dengan model utama (Qwen)
+
+  /agent                      Chat dengan AI Agent (Gemma)
+
+  /agent-history              Melihat riwayat AI Agent
+
+  /agent-reset                Menghapus riwayat AI Agent
+
+  /quit                       Keluar
+
+
+
+Mode multiline:
+
+  Tulis atau tempel prompt sebanyak yang diperlukan.
+
+  /send                       Mengirim seluruh prompt sekaligus.
+
+  /cancel                     Membatalkan prompt.
+
+
+
+Contoh:
+
+  /inspect dataset.csv
+
+  /eda dataset.csv
+
+  /eda dataset.csv --target income
+     /dataset-intelligence dataset.csv
+     /dataset-intelligence dataset.csv --target label --task-type classification
+
+  /regression dataset.csv --target income
+
+  /regression "D:\\data folder\\dataset.csv" --target income
+
+""")
+
+                    continue
+
+
+
+                if command == "/status":
+
+                    self.status()
+
+                    continue
+
+
+
+                if command == "/history":
+
+                    history = self.conversation.history
+
+                    turns = len(history) // 2
+
+
+
+                    print(f"\n=== CONVERSATION HISTORY ({turns} turns) ===")
+
+                    if not history:
+
+                        print("Belum ada percakapan.")
+
+                    else:
+
+                        for message in history:
+
+                            role = message["role"].upper()
+
+                            print(f"\n{role}:")
+
+                            print(message["content"])
+
+
+
+                    continue
+
+
+
+                if command == "/reset":
+
+                    self.conversation.reset()
+
+                    print("Riwayat percakapan sesi ini telah dihapus.")
+
+                    continue
+
+
+
+                if command == "/ask":
+
+                    self.ask_multiline()
+
+                    continue
+
+
+
+                if command == "/agent-history":
+
+                    self.show_agent_history()
+
+                    continue
+
+
+
+                if command == "/agent-reset":
+
+                    self.reset_agent()
+
+                    continue
+
+
+
+                if command == "/agent":
+
+                    self.ask_agent_multiline()
+
+                    continue
+
+
+
+                if command.startswith("/agent "):
+
+                    message = command[len("/agent "):].strip()
+
+
+
+                    if not message:
+
+                        print("Gunakan: /agent PROMPT")
+
+                    else:
+
+                        try:
+
+                            self.run_agent(message)
+
+                        except Exception as error:
+
+                            print(f"\\nAgent error: {error}")
+
+
+
+                    continue
+
+
+
+                if command.startswith("/inspect "):
+
+                    target = command[len("/inspect "):].strip().strip('"')
+
+
+
+                    try:
+
+                        self.inspect(target)
+
+                    except Exception as error:
+
+                        print(f"\nInspection error: {error}")
+
+
+
+                    continue
+
+
+
+                if command == "/technical-evaluation":
+
+                    print(
+
+                        "Gunakan: /technical-evaluation PATH_TO_SPEC.json"
+
+                    )
+
+                    continue
+
+
+
+                if command.startswith("/technical-evaluation "):
+
+                    try:
+
+                        spec_path = command[
+
+                            len("/technical-evaluation "):
+
+                        ].strip().strip('"')
+
+
+
+                        if not spec_path:
+
+                            raise ValueError(
+
+                                "Path spesifikasi kompetisi tidak boleh kosong."
+
+                            )
+
+
+
+                        self.run_technical_evaluation(spec_path)
+
+                    except Exception as error:
+
+                        print(f"\nTechnical evaluation error: {error}")
+
+                    continue
+
+
+
+                if command == "/competition":
+
+                    print("Gunakan: /competition PATH_TO_SPEC.json")
+
+                    continue
+
+
+
+                if command.startswith("/competition "):
+
+                    try:
+
+                        spec_path = command[len("/competition "):].strip().strip('"')
+
+                        if not spec_path:
+
+                            raise ValueError("Path spesifikasi kompetisi tidak boleh kosong.")
+
+                        self.run_competition(spec_path)
+
+                    except Exception as error:
+
+                        print(f"\nCompetition error: {error}")
+
+                    continue
+
+
+
+                if command == "/regression":
+
+                    print(
+
+                        "Gunakan: /regression PATH --target COLUMN"
+
+                    )
+
+                    continue
+
+
+
+                if command.startswith("/regression "):
+
+                    try:
+
+                        arguments = command[len("/regression "):].strip()
+
+
+
+                        if " --target " not in arguments:
+
+                            raise ValueError(
+
+                                "Gunakan format: "
+
+                                "/regression PATH --target COLUMN"
+
+                            )
+
+
+
+                        file_argument, target_argument = arguments.rsplit(
+
+                            " --target ", 1
+
+                        )
+
+
+
+                        file_path = file_argument.strip().strip('"')
+
+                        target_column = target_argument.strip().strip('"')
+
+
+
+                        if not file_path:
+
+                            raise ValueError(
+
+                                "Path file tidak boleh kosong."
+
+                            )
+
+
+
+                        if not target_column:
+
+                            raise ValueError(
+
+                                "Nama target tidak boleh kosong."
+
+                            )
+
+
+
+                        self.run_regression(
+
+                            file_path,
+
+                            target_column
+
+                        )
+
+
+
+                    except Exception as error:
+
+                        print(f"\\nRegression error: {error}")
+
+
+
+                    continue
+
+
+
+                if command == "/dataset-intelligence":
+                    print(
+                        "Gunakan: /dataset-intelligence PATH "
+                        "[--target COLUMN] "
+                        "[--task-type classification|regression]"
+                    )
+                    continue
+
+                if command.startswith("/dataset-intelligence "):
+                    try:
+                        raw_arguments = command[
+                            len("/dataset-intelligence "):
+                        ].strip()
+
+                        tokens = shlex.split(
+                            raw_arguments,
+                            posix=False,
+                        )
+                        tokens = [
+                            token.strip('"').strip("'")
+                            for token in tokens
+                        ]
+
+                        if not tokens or not tokens[0]:
+                            raise ValueError("Path dataset wajib diberikan.")
+
+                        file_path = tokens[0]
+                        options = {
+                            "--target": None,
+                            "--task-type": None,
+                        }
+
+                        index = 1
+                        while index < len(tokens):
+                            option = tokens[index]
+
+                            if option not in options:
+                                raise ValueError(
+                                    f"Argumen tidak dikenal: {option}"
+                                )
+
+                            if options[option] is not None:
+                                raise ValueError(
+                                    f"Argumen duplikat: {option}"
+                                )
+
+                            if (
+                                index + 1 >= len(tokens)
+                                or tokens[index + 1].startswith("--")
+                            ):
+                                raise ValueError(
+                                    f"Nilai untuk {option} wajib diberikan."
+                                )
+
+                            options[option] = tokens[index + 1]
+                            index += 2
+
+                        target_column = options["--target"]
+                        task_type = options["--task-type"]
+
+                        if task_type is not None:
+                            task_type = task_type.lower()
+
+                            if task_type not in {
+                                "classification",
+                                "regression",
+                            }:
+                                raise ValueError(
+                                    "task-type harus classification "
+                                    "atau regression."
+                                )
+
+                        self.run_dataset_intelligence(
+                            file_path,
+                            target=target_column,
+                            task_type=task_type,
+                        )
+
+                    except Exception as error:
+                        print(f"\nDataset Intelligence error: {error}")
+
+                    continue
+
+                if command.startswith("/eda "):
+
+                    try:
+
+                        arguments = command[len("/eda "):].strip()
+
+                        target_column = None
+
+
+
+                        if " --target " in arguments:
+
+                            file_argument, target_argument = arguments.rsplit(
+
+                                " --target ", 1
+
+                            )
+
+
+
+                            file_path = file_argument.strip().strip('"')
+
+                            target_column = target_argument.strip().strip('"')
+
+                        else:
+
+                            file_path = arguments.strip().strip('"')
+
+
+
+                        if not file_path:
+
+                            raise ValueError("Path file tidak boleh kosong.")
+
+
+
+                        if " --target " in arguments and not target_column:
+
+                            raise ValueError(
+
+                                "Nama kolom target tidak boleh kosong."
+
+                            )
+
+
+
+                        self.run_eda(
+
+                            file_path,
+
+                            target=target_column
+
+                        )
+
+
+
+                    except Exception as error:
+
+                        print(f"\nEDA error: {error}")
+
+
+
+                    continue
+
+
+
+                try:
+
+                    response = self.conversation.send(command)
+
+                    print(f"\nAssistant > {response}")
+
+
+
+                except Exception as error:
+
+                    print(f"\nLocal model error: {error}")
+
+
+
+            except (KeyboardInterrupt, EOFError):
+
                 print("\nAssistant stopped.")
+
                 break
+
+
+
             except Exception as error:
+
                 print(f"\nError: {error}")

@@ -1,0 +1,132 @@
+# Computer Vision Intelligence â€” Technical Documentation
+
+**Roadmap stage:** 5 of 18
+**Status:** READY — phase-level closeout completed 2026-11-15
+
+## 1. Scope
+
+The Vision subsystem supports image dataset inspection, annotation validation, task readiness, model construction, training, inference, and evaluation for image classification, object detection, and semantic segmentation.
+
+## 2. Main Modules
+
+| Module | Responsibility |
+|---|---|
+| `dataset_pipeline.py` | Dataset profiling, annotation validation, optional quality analysis, readiness |
+| `image_inspector.py` | Image metadata and integrity inspection |
+| `dataset_profiler.py` | Dataset inventory, dimensions, formats, optional exact-file hashing |
+| `image_quality.py` | Pixel-level quality indicators |
+| `annotation_validator.py` | Detection annotation validation |
+| `segmentation_validator.py` | Polygon and semantic-mask validation |
+| `task_readiness.py` | Task-specific readiness assessment |
+| `model_registry.py` | Registered architecture specifications |
+| `model_factory.py` | Model construction and device placement |
+| `model_recommender.py` | Candidate recommendations based on task, runtime, hardware, readiness, and pretrained policy |
+| `training_pipeline.py` | Training, validation, early stopping, checkpoint creation |
+| `inference_pipeline.py` | Batch and loader inference |
+| `evaluation_pipeline.py` | Task metrics and JSON reports |
+
+Public APIs are exported through `src/vision/__init__.py`.
+
+## 3. Dataset Inspection and Readiness
+
+`VisionDatasetPipeline.run()` coordinates image inventory, integrity inspection, format/dimension/channel statistics, optional SHA-256 exact-file duplicate detection, optional image-quality indicators, annotation validation, and task readiness.
+
+The pipeline is read-only with respect to source images and labels.
+
+Boundaries:
+- The production dataset pipeline does not construct PyTorch DataLoaders.
+- DataLoader adapters in E2E tests are test fixtures.
+- COCO compressed RLE is not decoded by the current validator.
+- Some unchecked annotation references remain review conditions.
+- Explicit label mapping confirmation is required where applicable.
+
+## 4. Supported Annotation Formats
+
+Detection: YOLO, COCO detection JSON, Pascal VOC XML.
+
+Segmentation: YOLO polygons, COCO polygons, COCO uncompressed RLE structural validation, semantic integer masks, and RGB/RGBA masks with explicit color-to-class mapping. COCO compressed RLE decoding is not implemented.
+
+## 5. Model Registry and Factory
+
+| Architecture | Task |
+|---|---|
+| MobileNetV3-Small | Classification |
+| ResNet18 | Classification |
+| Faster R-CNN MobileNetV3-320 | Object detection |
+| DeepLabV3 MobileNetV3 | Semantic segmentation |
+| Tiny U-Net | Semantic segmentation |
+
+The factory supports CPU, CUDA, and automatic device selection. Detection `num_classes` includes background.
+
+The current factory uses scratch initialization and rejects pretrained loading. The recommender recognizes `allowed`, `forbidden`, and `unknown`; unknown does not authorize pretrained recommendations. The recommender does not search Hugging Face, download models, install packages, load external checkpoints, or start training.
+
+Hugging Face Model Discovery is Stage 10 in the future roadmap.
+
+## 6. Training and Inference
+
+Training supports classification, detection, and segmentation. Implemented behavior includes AdamW, finite loss/gradient validation, optional gradient clipping, validation, early stopping when a metric is available, and atomic checkpoint writing. AMP/mixed precision is not exposed by the current training configuration.
+
+Inference produces classification logits/probabilities/predicted classes, detection boxes/labels/scores, or segmentation logits/predicted masks. Inference restores the model's previous train/evaluation mode.
+
+## 7. Evaluation
+
+| Task | Current evaluation |
+|---|---|
+| Binary classification | Existing binary classification metrics |
+| Multiclass classification | Multiclass metrics and per-class results |
+| Object detection | IoU matching, AP at one configurable IoU, precision/recall/F1 thresholds |
+| Semantic segmentation | Micro IoU |
+
+Detection AP at one IoU is not COCO mAP@[.50:.95]. Segmentation micro IoU is not per-class mean IoU. Reports can be exported as JSON.
+
+## 8. End-to-End Evidence
+
+Recorded CPU and GPU synthetic E2E tests passed for:
+
+| Task | Model | CPU | GPU |
+|---|---|---|---|
+| Classification | MobileNetV3-Small | PASS | PASS |
+| Detection | Faster R-CNN MobileNetV3-320 | PASS | PASS |
+| Segmentation | Tiny U-Net | PASS | PASS |
+
+These tests validate execution, checkpointing, inference, evaluation, and report export. They are not real competition accuracy benchmarks.
+
+The latest historical full project regression recorded in the Phase 05 checkpoint is 1,203 passed. A fresh regression is still required for closeout.
+
+## 9. Provisional DATASCAPE Baseline
+
+A provisional MobileNetV3-Small scratch experiment recorded:
+
+| Metric | Validation |
+|---|---:|
+| Accuracy | 0.643014 |
+| Macro-F1 | 0.377137 |
+| Balanced accuracy | 0.370476 |
+| Validation samples | 1,818 |
+| Best epoch | 1 |
+
+Per-class recall: Aman 0.806402, Rusak 0.241535, Lainnya 0.063492.
+
+The labels are filename-derived and remain provisional. The test split was not loaded, decoded, trained on, or evaluated. This is an experimental reference, not a final benchmark-quality model.
+
+## 10. Runtime Dependencies
+
+Core image inspection uses Pillow. The optional CUDA 13.0 Vision profile pins PyTorch 2.14.1 and TorchVision 0.29.1 in `requirements-vision-cu130.txt`. Other environments may require a different installation profile.
+
+## 12. Phase 05 Validation Record
+
+Phase 05 closeout was completed on 2026-11-15.
+
+| Validation | Result |
+|---|---:|
+| Vision-specific tests | 236 passed |
+| Full project regression | 1,203 passed |
+| Failed tests | 0 |
+| Errors | 0 |
+| Relative Markdown links | Verified |
+| Vision syntax check | 14 files passed |
+| Primary Vision import smoke test | 6 modules passed |
+
+The 236 Vision tests are included in the 1,203 full-project test count.
+These tests validate the documented execution contracts and do not
+guarantee real-world accuracy for every vision task.

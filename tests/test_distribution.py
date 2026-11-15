@@ -1,4 +1,4 @@
-﻿import unittest
+import unittest
 import pandas as pd
 
 from src.eda.distribution import DistributionAnalyzer
@@ -50,6 +50,21 @@ class TestDistributionAnalyzer(unittest.TestCase):
                 for item in result["distribution"].values()
             ),
             100.0
+        )
+
+    def test_mixed_type_target_distribution(self):
+        dataframe = pd.DataFrame({
+            "label": [1, "two", 1, "three", "two"]
+        })
+        result = DistributionAnalyzer(
+            dataframe
+        ).analyze_target_distribution("label")
+
+        self.assertEqual(result["count"], 5)
+        self.assertEqual(result["unique_values"], 3)
+        self.assertAlmostEqual(
+            sum(x["percentage"] for x in result["distribution"].values()),
+            100.0,
         )
 
     def test_invalid_target(self):

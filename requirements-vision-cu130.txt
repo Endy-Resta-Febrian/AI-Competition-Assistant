@@ -1,0 +1,5 @@
+﻿# Computer Vision runtime - CUDA 13.0
+# Python 3.12 compatible profile
+# Install after requirements.txt
+torch==2.14.1
+torchvision==0.29.1
