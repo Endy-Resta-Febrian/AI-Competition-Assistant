@@ -1,0 +1,130 @@
+# NLP / Text Intelligence (Stage 6)
+
+Local-first text classification tools for competition datasets. Every
+module lives in `src/nlp/` and is covered by `tests/test_nlp_*.py`.
+
+## Modules
+
+| Phase | Module | Purpose |
+|---|---|---|
+| 6.2 | `text_loader.py` | Load CSV/XLSX/XLS/Parquet, detect or select text and target columns (`TextDataset`). |
+| 6.3 | `text_profiler.py` | Read-only profile: lengths, duplicates, conflicting labels, noise, vocabulary, heuristic language, label balance. |
+| 6.4 | `text_preprocessor.py` | Rule-based cleaning, quarantine of empty texts, seeded duplicate-aware train/valid split, fit on train only, audit log. |
+| 6.5 | `text_baseline.py` | TF-IDF + logistic regression / linear SVC baseline, validation metrics, test predictions. |
+| 6.6 | `text_transformer.py` | Optional local transformer (`scratch_tiny`, or `local_pretrained` from a local folder). No downloads. |
+| 6.7 | `text_evaluation.py` | Competition metrics with aliases, majority-class reference, model recommendation, submission build/validate/save. |
+| 6.7 | `text_pipeline.py` | End-to-end orchestration, JSON report, text summary, command line. |
+
+## End-to-end pipeline (Phase 6.7)
+
+```
+load -> profile -> readiness -> preprocess -> TF-IDF baselines
+     -> optional local transformer -> comparison -> recommendation
+     -> optional submission -> pipeline_report.json + summary.txt
+```
+
+Command line, from the repository root:
+
+```powershell
+.\.venv\Scripts\python.exe -m src.nlp.text_pipeline `
+    --train D:/data/train.csv --target label `
+    --test D:/data/test.csv --id-column id `
+    --text-columns text --metric macro_f1 accuracy `
+    --submission-target-column label `
+    --sample-submission D:/data/sample_submission.csv `
+    --output-dir D:/AI-Competition-Assistant-Artifacts/nlp
+```
+
+Add `--transformer` to also train the local `scratch_tiny` transformer
+(needs `torch` in the `.venv`), or
+`--transformer --transformer-model local_pretrained --transformer-path D:/models/my-model`
+for a model folder that is already on disk. Exit code is `0` when the run
+completed and `1` when readiness blocked it.
+
+Python:
+
+```python
+from src.nlp import TextPipelineConfig, TextSubmissionConfig, run_text_pipeline, save_text_pipeline_artifacts
+
+config = TextPipelineConfig(
+    target_column="label",
+    text_columns=("text",),
+    id_column="id",
+    metrics=("macro_f1", "accuracy"),
+    submission=TextSubmissionConfig(id_column="id", target_column="label"),
+)
+result = run_text_pipeline("train.csv", config, test="test.csv")
+paths = save_text_pipeline_artifacts(result, "reports/nlp")
+```
+
+`TextPipelineConfig.from_competition_spec(spec, ...)` reads the target,
+ID column, evaluation metric and prediction column from a
+`CompetitionSpec`. Minimized metrics are rejected.
+
+### Metrics
+
+`accuracy`, `balanced_accuracy`, `macro_f1`, `weighted_f1`,
+`macro_precision`, `macro_recall`, `mcc`, `cohen_kappa`,
+`quadratic_weighted_kappa` (numeric ordinal labels only). Aliases such as
+`f1_macro`, `F1-Macro`, `qwk`, `kappa` are accepted. The first metric is
+the primary metric used for ranking. All of them are "higher is better".
+Binary F1 with a positive label, ROC AUC and log loss are not supported
+yet.
+
+### Recommendation rule
+
+1. Rank candidates by the primary validation metric.
+2. Ties go to the simpler model (TF-IDF before transformer).
+3. A transformer must beat the best TF-IDF model by at least
+   `min_improvement` (default `0.01`); otherwise the TF-IDF model is
+   recommended.
+4. Cautions are added when the recommended model does not beat the
+   majority-class reference or the validation split has fewer than 50
+   rows.
+
+### Submission
+
+`TextSubmissionConfig` sets the ID column in the test file, the target
+column name in the submission, an optional output ID column name, an
+optional label mapping (for example `{"neg": 0, "pos": 1}`), optional
+allowed labels, separator and encoding. When a sample submission is
+given, its column order and row order are used and its IDs must match
+the test IDs. Row count, unique and non-missing IDs, the ID set and
+missing predictions are checked before writing; the file is re-read
+after writing; existing files are never overwritten.
+
+### Output folder
+
+```
+<output-dir>/nlp_pipeline_<timestamp>/
+  pipeline_report.json      every step, config, metrics, recommendation
+  summary.txt               short text summary
+  preprocessing/            Phase 6.4 report, audit log, quarantine, split manifest
+  models/<name>/            per-model report and prediction CSVs
+  submission.csv            when a submission was requested
+```
+
+## Safety rules
+
+- No downloads, no cloud service, no automatic dependency install.
+- Test labels are never used. A target column in the test file is
+  dropped and reported.
+- The validation split is used for evaluation and model choice only.
+- Original files are not modified; output files are never overwritten.
+- One transformer model in memory at a time; it is released after use.
+
+## Known limitations
+
+- Classification only. Regression, multi-label and sequence labelling
+  (NER) are not supported.
+- One train/valid split; no cross-validation, ensembling or
+  hyperparameter search.
+- Tests use small synthetic data. Their scores say nothing about
+  real-world, competition or leaderboard accuracy. No real competition
+  dataset has been run through the pipeline yet.
+- Not integrated into the interactive orchestrator (`src/orchestrator/app.py`)
+  or the agent tool registry. The agent tools are read-only by design
+  (`docs/agent/SECURITY.md`), and this pipeline trains models and writes
+  files, so it is run through the command line above instead.
+- `local_pretrained` needs a model folder that the user downloads
+  manually after checking the competition rules on pretrained models.

@@ -19,7 +19,7 @@ A modular, local-first AI assistant for machine learning and data science compet
 | 3 | Universal Dataset Intelligence | READY |
 | 4 | Tabular Intelligence | READY |
 | 5 | Computer Vision Intelligence | READY |
-| 6 | NLP / Text Intelligence | NEXT |
+| 6 | NLP / Text Intelligence | READY |
 | 7-18 | Future development | PENDING |
 
 See [Master Roadmap](docs/ROADMAP.md). Phase status is governed by the corresponding checkpoint and fresh regression evidence.
@@ -50,6 +50,15 @@ See [Master Roadmap](docs/ROADMAP.md). Phase status is governed by the correspon
 Important boundaries: the production dataset profiler does not construct PyTorch DataLoaders; the current factory uses scratch initialization and rejects pretrained loading; the recommender does not download models or install dependencies. Synthetic E2E tests validate execution paths, not real-world accuracy.
 
 See [Vision Documentation](docs/vision/README.md).
+
+### NLP / Text Intelligence
+- Text loading, profiling, rule-based cleaning, quarantine, and duplicate-aware train/valid split (fit on train only).
+- TF-IDF + linear model baseline and an optional local transformer (no downloads).
+- End-to-end pipeline with selectable competition metrics, model recommendation, and validated submission files: `python -m src.nlp.text_pipeline`.
+
+Important boundaries: classification only; single validation split; synthetic tests validate execution paths, not real-world accuracy; not wired into the interactive orchestrator or agent tools.
+
+See [NLP Documentation](docs/nlp/README.md).
 
 ## Technology Stack
 

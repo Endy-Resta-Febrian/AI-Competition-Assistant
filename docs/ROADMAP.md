@@ -11,8 +11,8 @@ This document is the canonical index of the official 18 development stages. Deta
 | 3 | Universal Dataset Intelligence | READY |
 | 4 | Tabular Intelligence | READY |
 | 5 | Computer Vision Intelligence | READY |
-| 6 | NLP / Text Intelligence | NEXT |
-| 7 | Audio Intelligence | PENDING |
+| 6 | NLP / Text Intelligence | READY |
+| 7 | Audio Intelligence | NEXT |
 | 8 | Video Intelligence | PENDING |
 | 9 | Multimodal Intelligence | PENDING |
 | 10 | Hugging Face Model Discovery | PENDING |
@@ -34,11 +34,18 @@ This document is the canonical index of the official 18 development stages. Deta
 
 A feature-level PASS does not automatically make its entire phase READY.
 
-## Next Development Priority — Stage 6
+## Next Development Priority - Stage 7
 
-Phase 05 - Computer Vision Intelligence was marked READY on 2026-11-15 following documentation consolidation and successful regression testing.
+Stage 6 - NLP / Text Intelligence was marked READY on 2026-12-10 after the
+Phase 6.7 installer's full regression passed (1431 tests, skipped:
+3).
 
-The next official development priority is Stage 6 - NLP / Text Intelligence.
+The next official development priority is Stage 7 - Audio Intelligence.
+
+Stage 6 references:
+
+- [NLP Documentation](nlp/README.md)
+- [Phase 6 Checkpoint](checkpoints/phase-6-nlp-2026-11-15.md)
 
 Stage 5 references:
 
