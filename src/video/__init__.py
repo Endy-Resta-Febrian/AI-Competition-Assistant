@@ -19,6 +19,10 @@ Phase 8.4: classical baseline on the 8.3 clip features, reusing the Stage
 7.4 models and metrics, with feature-group selection, train-median
 imputation, an optional feature-group ablation, a confusion matrix and a
 per-class report.
+Phase 8.5: optional temporal model (GRU or dilated 1-D CNN, PyTorch lazy,
+trained from scratch, no downloads) on the 8.3 per-frame sequences, with
+train-only normalisation, early stopping on a train holdout, and a
+comparison with the 8.4 baseline.
 All components are read-only with respect to the original dataset.
 """
 
@@ -51,6 +55,19 @@ from src.video.video_features import (
     frame_feature_names,
     load_sequence,
     motion_feature_names,
+)
+from src.video.video_temporal import (
+    VideoSequenceData,
+    VideoTemporalClassifier,
+    VideoTemporalConfig,
+    VideoTemporalDependencyError,
+    VideoTemporalResult,
+    compare_with_video_baseline,
+    load_sequence_inputs,
+    load_video_baseline_report,
+    load_video_temporal_classifier,
+    run_video_temporal,
+    save_video_temporal_artifacts,
 )
 from src.video.video_frames import (
     ClipFrames,
@@ -110,6 +127,17 @@ __all__ = [
     "VideoFeatureError",
     "VideoFeatureResult",
     "VideoBaselineError",
+    "VideoSequenceData",
+    "VideoTemporalClassifier",
+    "VideoTemporalConfig",
+    "VideoTemporalDependencyError",
+    "VideoTemporalResult",
+    "compare_with_video_baseline",
+    "load_sequence_inputs",
+    "load_video_baseline_report",
+    "load_video_temporal_classifier",
+    "run_video_temporal",
+    "save_video_temporal_artifacts",
     "VideoBaselineRun",
     "format_video_baseline_summary",
     "impute_with_train_median",

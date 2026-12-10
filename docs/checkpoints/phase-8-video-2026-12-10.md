@@ -2,7 +2,7 @@
 
 Date: 2026-12-10
 
-Stage 8 status: IN PROGRESS. Phase 8.1 to 8.4 are complete.
+Stage 8 status: IN PROGRESS. Phase 8.1 to 8.5 are complete.
 Stage 8 is NOT READY.
 
 ## Completed Capability - Video Loader, Inspector and Profiler (Phase 8.1)
@@ -229,16 +229,61 @@ Stage 8 is NOT READY.
 - Synthetic tests validate code paths, not real-dataset behaviour.
 - Not wired into the orchestrator or agent tools.
 
+## Completed Capability - Video Temporal Model (Phase 8.5)
+
+### Implementation
+- Added `src/video/video_temporal.py`: optional temporal classifier
+  trained FROM SCRATCH on the Phase 8.3 per-frame sequences (frame
+  features + motion, plus backbone embeddings when present): `gru`
+  (projection -> GRU -> masked mean -> linear) or `tcn` (projection ->
+  residual dilated 1-D convolutions -> masked mean -> linear); zero
+  padding with a frame mask for variable lengths.
+- Same rows as `features.csv` (the Phase 8.4 rows); evaluation with the
+  Stage 7.4 metrics; `compare_with_video_baseline` against a Phase 8.4
+  report with comparability checks (rows, labels, 8.3 config_id).
+- Leakage safety: normalisation from the TRAIN fit part only, early
+  stopping on a TRAIN holdout grouped by clip, augmentation (noise,
+  frame dropout) on training batches only, test labels blanked.
+- PyTorch lazy and optional (`VideoTemporalDependencyError` without it),
+  CUDA with `--device auto`, optional AMP, one model in memory, save/load
+  (`model_state.pt` + `model_metadata.json`, `weights_only`), local
+  `--init-weights` only, no downloads. CLI
+  `python -m src.video.video_temporal FEATURES_8_3 --output OUT --baseline OUT_8_4`.
+- Reuses helpers from `src.audio.audio_neural` (device, seed, holdout
+  split, comparison) and `src.audio.audio_baseline` (metrics,
+  prediction tables).
+- Updated `src/video/__init__.py` and `docs/video/README.md`.
+- Added tests: `tests/test_video_temporal_core.py` (no torch),
+  `tests/test_video_temporal_training.py` (CPU, skipped without torch);
+  18 tests. PyTorch on this machine: torch 2.14.1+cu130, CUDA yes (NVIDIA GeForce RTX 3050 6GB Laptop GPU)
+
+### Regression Test Verification
+- Command:
+  `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"`
+- Tests run: 1777
+- Skipped: 9
+- Result line: `OK (skipped=9)`
+- Duration: 121.3 seconds.
+- Phase 8.5 status: COMPLETE (full regression passed)
+
+### Backup
+- Backup directory: `D:\AI-Competition-Assistant-Backups\Phase8\phase8_5_video_temporal_20261210_101641`
+
+### Known Limitations
+- Trained from scratch; on small datasets it usually does not beat the
+  Phase 8.4 baseline. One validation split.
+- Sees only the 8.3 sampled-frame features, not raw pixels.
+- CUDA path exercised only where a GPU exists; tests use CPU.
+- Not wired into the orchestrator or agent tools.
+
 ## Planned Next Sub-phases (not implemented)
-- 8.5 Optional local temporal model (PyTorch lazy import, trained from
-  scratch): small temporal CNN/GRU on the 8.3 sequences or a tiny 3D CNN
-  on cached frames; train-only augmentation; early stopping on a train
-  holdout; comparison with 8.4.
-- 8.6 End-to-end pipeline, competition metrics, submission, CLI,
-  readiness. Stage 8 READY only after a passing full regression.
+- 8.6 End-to-end pipeline (8.2 -> 8.3 -> 8.4 -> optional 8.5, model
+  selection on valid, refit, test predictions), competition metrics,
+  submission, CLI, readiness. Stage 8 READY only after a passing full
+  regression.
 
 Out of Stage 8 scope: object detection/tracking in video, temporal action
 localisation, fusion with the audio track (Stage 9 Multimodal).
 
 ## Current Decision
-Phase 8.1 to 8.4 are complete (full regression passed). Stage 8 - Video Intelligence is IN PROGRESS, not READY. Next: Phase 8.5 optional temporal model.
+Phase 8.1 to 8.5 are complete (full regression passed). Stage 8 - Video Intelligence is IN PROGRESS, not READY. Next: Phase 8.6 end-to-end pipeline and submission.

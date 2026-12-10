@@ -3,7 +3,7 @@
 Status: Phase 8.1 (dataset loader, file inspector, and dataset
 profiler), Phase 8.2 (frame decoding, sampling, and leakage-safe
 frame cache), Phase 8.3 (clip features), and Phase 8.4 (classical
-baseline) are implemented. Stage 8 is IN PROGRESS and NOT READY.
+baseline), and Phase 8.5 (optional temporal model) are implemented. Stage 8 is IN PROGRESS and NOT READY.
 
 ## Phase 8.1 - Loader, Inspector, Profiler
 
@@ -356,14 +356,50 @@ Limitations: one train/valid split (no cross-validation); validation
 metrics on small datasets are noisy; no model is saved to disk (Phase 8.6
 refits the selected model).
 
+## Phase 8.5 - Optional Temporal Model
+
+Module: `src/video/video_temporal.py`. Trains a small temporal network
+FROM SCRATCH on the Phase 8.3 per-frame sequences (`sequences/*.npz`:
+frame features + motion, plus backbone embeddings when 8.3 computed
+them, `--embeddings auto|yes|no`).
+
+- `gru` (default): linear projection -> GRU -> masked mean over time ->
+  linear head. `tcn`: projection -> residual dilated 1-D convolutions ->
+  masked mean -> linear head. Variable lengths use zero padding with a
+  frame mask.
+- Rows are exactly the rows of the 8.3 `features.csv`, so the
+  comparison with Phase 8.4 is on the same validation split.
+- Leakage safety: per-feature mean/std from the TRAIN fit part only;
+  early stopping on a holdout taken from TRAIN (grouped by clip,
+  stratified when possible), never valid; augmentation (Gaussian noise,
+  random frame dropout) on training batches only; test labels blanked.
+- PyTorch is optional and imported lazily; CUDA is used with
+  `--device auto` when available; `--amp` for mixed precision on CUDA.
+  Only one temporal model is kept in memory. Nothing is downloaded;
+  `--init-weights` accepts only a local `model_state.pt`.
+- Outputs (new or empty folder): `temporal_report.json` (config, seed,
+  history, resources, metrics, per-class report, confusion matrix,
+  leakage guards), `training_history.csv`, `valid_predictions.csv`,
+  `test_predictions.csv`, `comparison_with_baseline.json` with
+  `--baseline`, and `model/` with `--save-model`.
+
+```powershell
+.\.venv\Scripts\python.exe -m src.video.video_temporal OUTPUT_8_3 --output OUTPUT_8_5 `
+    --baseline OUTPUT_8_4 --model gru --epochs 40 --device auto
+.\.venv\Scripts\python.exe -m src.video.video_temporal OUTPUT_8_3 --output OUTPUT_8_5_tcn `
+    --baseline OUTPUT_8_4 --model tcn --noise-std 0.05 --frame-dropout 0.1 --save-model
+```
+
+Limitations: trained from scratch on small datasets it usually does not
+beat the 8.4 baseline; one validation split; it sees only the 8.3
+sampled frames (no end-to-end pixel model).
+
 ## Planned sub-phases (not implemented)
 
-- 8.5 Optional local temporal model (PyTorch lazy import, trained from
-  scratch, no downloads): small temporal CNN/GRU on the 8.3 sequences or
-  a tiny 3D CNN on the cached frames; train-only augmentation; early
-  stopping on a train holdout; comparison with 8.4.
-- 8.6 End-to-end pipeline, competition metrics, submission, CLI;
-  Stage 8 READY only after a passing full regression.
+- 8.6 End-to-end pipeline (8.2 -> 8.3 -> 8.4 -> optional 8.5, model
+  selection on valid, refit, test predictions), competition metrics,
+  submission file, CLI; Stage 8 READY only after a passing full
+  regression.
 
 Out of Stage 8 scope: object detection/tracking in video, temporal
 action localisation, and fusion with the audio track (Stage 9
