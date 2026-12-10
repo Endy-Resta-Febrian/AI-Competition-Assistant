@@ -21,7 +21,7 @@ A modular, local-first AI assistant for machine learning and data science compet
 | 5 | Computer Vision Intelligence | READY |
 | 6 | NLP / Text Intelligence | READY |
 | 7 | Audio Intelligence | READY |
-| 8 | Video Intelligence | IN PROGRESS |
+| 8 | Video Intelligence | READY |
 | 9-18 | Future development | PENDING |
 
 See [Master Roadmap](docs/ROADMAP.md). Phase status is governed by the corresponding checkpoint and fresh regression evidence.
@@ -74,14 +74,15 @@ Stage 7 is READY (2026-12-10, full regression 1638 tests, skipped: 6). Important
 
 See [Audio Documentation](docs/audio/README.md).
 
-### Video Intelligence (Stage 8, in progress)
+### Video Intelligence (Stage 8)
 - Phase 8.1: video dataset loader (folder or CSV manifest), file inspector (MP4/MOV, AVI, MKV/WebM metadata built-in; MPEG-TS/PS, WMV, FLV, OGV with optional ffprobe/OpenCV/PyAV), and read-only profiler with resolution, frame-rate, rotation, duration, frame-count, label-imbalance, exact-duplicate, frame-sampling-hint, and quarantine (copy-only) reports: `python -m src.video.video_profiler`.
 - Phase 8.2: video frame extraction (optional PyAV/OpenCV/FFmpeg decoders, built-in reader for uncompressed/MJPEG AVI), time-based frame sampling with rotation and resize, black/frozen checks, and a leakage-safe .npz frame cache (quarantine by copy, SHA-256-grouped split, train-only frame count and channel statistics, audit log): `python -m src.video.video_preprocessor`.
 - Phase 8.3: video clip features from the 8.2 frame cache (colour, histogram, texture and layout statistics per frame, frame-difference motion, scene cuts, temporal pooling, optional embeddings from a LOCAL torchvision backbone file), written in the Stage 7.3 features.csv layout with a train-only scaler and per-clip sequences: `python -m src.video.video_features`.
 - Phase 8.4: classical video baseline on the 8.3 clip features (Stage 7.4 models reused: majority reference, logistic regression, linear SVC, random forest, optional LightGBM), feature-group selection and ablation, train-median imputation, confusion matrix and per-class report: `python -m src.video.video_baseline`.
 - Phase 8.5: optional temporal video model (GRU or dilated 1-D CNN, PyTorch lazy, trained from scratch, no downloads) on the 8.3 per-frame sequences, train-only normalisation, early stopping on a train holdout, comparison with the 8.4 baseline: `python -m src.video.video_temporal`.
+- Phase 8.6: end-to-end video pipeline (raw videos, Phase 8.2 or 8.3 output -> clip features -> classical baselines + optional temporal model -> model choice on validation -> refit on train + valid -> clip-level test predictions, fallback label for unusable test videos) with competition metric names, evaluation outputs (per-class report, confusion matrix, misclassified clips), and validated submission files (sample-submission order, id from file name/stem/path): `python -m src.video.video_pipeline`.
 
-Stage 8 is not READY: the end-to-end pipeline and submission are planned for Phase 8.6.
+Stage 8 is READY (2026-12-10, full regression 1791 tests, skipped: 9). Important boundaries: video classification only; single validation split; decoding of compressed formats needs PyAV/OpenCV/FFmpeg; synthetic tests validate execution paths, not real-world accuracy; not wired into the interactive orchestrator or agent tools.
 
 See [Video Documentation](docs/video/README.md).
 
@@ -177,7 +178,7 @@ AI-Competition-Assistant/
 - [Master Roadmap](docs/ROADMAP.md)
 - [Vision Architecture and Workflow](docs/vision/README.md)
 - [Audio Documentation (Stage 7)](docs/audio/README.md)
-- [Video Documentation (Stage 8, in progress)](docs/video/README.md)
+- [Video Documentation (Stage 8)](docs/video/README.md)
 - [Agent Architecture](docs/agent/ARCHITECTURE.md)
 - [Agent Security](docs/agent/SECURITY.md)
 

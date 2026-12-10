@@ -23,6 +23,8 @@ Phase 8.5: optional temporal model (GRU or dilated 1-D CNN, PyTorch lazy,
 trained from scratch, no downloads) on the 8.3 per-frame sequences, with
 train-only normalisation, early stopping on a train holdout, and a
 comparison with the 8.4 baseline.
+Phase 8.6: end-to-end pipeline (8.2 -> 8.3 -> 8.4 + optional 8.5 ->
+model choice on valid -> refit -> test predictions -> submission CSV).
 All components are read-only with respect to the original dataset.
 """
 
@@ -95,6 +97,16 @@ from src.video.video_inspector import (
     sniff_video_format,
 )
 from src.video.video_loader import VideoDataset, load_video_dataset
+from src.video.video_pipeline import (
+    VideoPipelineConfig,
+    VideoPipelineResult,
+    VideoSubmissionConfig,
+    detect_video_source,
+    format_video_pipeline_summary,
+    load_video_pipeline_model,
+    run_video_pipeline,
+    select_video_model,
+)
 from src.video.video_preprocessor import (
     PreparedVideoFrames,
     VideoFrameConfig,
@@ -127,6 +139,14 @@ __all__ = [
     "VideoFeatureError",
     "VideoFeatureResult",
     "VideoBaselineError",
+    "VideoPipelineConfig",
+    "VideoPipelineResult",
+    "VideoSubmissionConfig",
+    "detect_video_source",
+    "format_video_pipeline_summary",
+    "load_video_pipeline_model",
+    "run_video_pipeline",
+    "select_video_model",
     "VideoSequenceData",
     "VideoTemporalClassifier",
     "VideoTemporalConfig",

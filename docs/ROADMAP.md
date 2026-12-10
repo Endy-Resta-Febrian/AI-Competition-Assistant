@@ -13,8 +13,8 @@ This document is the canonical index of the official 18 development stages. Deta
 | 5 | Computer Vision Intelligence | READY |
 | 6 | NLP / Text Intelligence | READY |
 | 7 | Audio Intelligence | READY |
-| 8 | Video Intelligence | IN PROGRESS |
-| 9 | Multimodal Intelligence | PENDING |
+| 8 | Video Intelligence | READY |
+| 9 | Multimodal Intelligence | NEXT |
 | 10 | Hugging Face Model Discovery | PENDING |
 | 11 | Model Intelligence & Recommendation | PENDING |
 | 12 | Model Installation & Local Runtime | PENDING |
@@ -34,17 +34,14 @@ This document is the canonical index of the official 18 development stages. Deta
 
 A feature-level PASS does not automatically make its entire phase READY.
 
-## Next Development Priority - Stage 8
+## Next Development Priority - Stage 9
 
-Stage 8 - Video Intelligence is IN PROGRESS. Phase 8.1 (video dataset
-loader, file inspector, and profiler), Phase 8.2 (frame extraction
-and preprocessing), Phase 8.3 (clip features), Phase 8.4 (classical
-baseline), and Phase 8.5 (optional temporal model) are complete; Phase
-8.5 was completed on 2026-12-10
-with a passing full regression (1777 tests, skipped: 9).
-Stage 8 is NOT READY.
+Stage 8 - Video Intelligence was marked READY on 2026-12-10 after the
+Phase 8.6 installer's full regression passed (1791 tests, skipped:
+9).
 
-Next: Phase 8.6 end-to-end pipeline and submission.
+The next official development priority is Stage 9 - Multimodal
+Intelligence.
 
 Stage 8 references:
 

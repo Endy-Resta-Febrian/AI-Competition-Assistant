@@ -1,9 +1,10 @@
 # Video Intelligence (Stage 8)
 
-Status: Phase 8.1 (dataset loader, file inspector, and dataset
-profiler), Phase 8.2 (frame decoding, sampling, and leakage-safe
-frame cache), Phase 8.3 (clip features), and Phase 8.4 (classical
-baseline), and Phase 8.5 (optional temporal model) are implemented. Stage 8 is IN PROGRESS and NOT READY.
+Status: Phase 8.1 to 8.6 are implemented: dataset loader, inspector and
+profiler (8.1), frame decoding and leakage-safe frame cache (8.2), clip
+features (8.3), classical baseline (8.4), optional temporal model (8.5),
+and the end-to-end pipeline with submission files (8.6).
+Stage 8 is READY (2026-12-10, full regression 1791 tests, skipped: 9).
 
 ## Phase 8.1 - Loader, Inspector, Profiler
 
@@ -394,13 +395,64 @@ Limitations: trained from scratch on small datasets it usually does not
 beat the 8.4 baseline; one validation split; it sees only the 8.3
 sampled frames (no end-to-end pixel model).
 
-## Planned sub-phases (not implemented)
+## Phase 8.6 - End-to-End Pipeline and Submission
 
-- 8.6 End-to-end pipeline (8.2 -> 8.3 -> 8.4 -> optional 8.5, model
-  selection on valid, refit, test predictions), competition metrics,
-  submission file, CLI; Stage 8 READY only after a passing full
-  regression.
+Module: `src/video/video_pipeline.py`. One command goes from data to a
+submission file; every artifact is written to a NEW or empty folder and
+the inputs are only read.
 
-Out of Stage 8 scope: object detection/tracking in video, temporal
-action localisation, and fusion with the audio track (Stage 9
-Multimodal).
+1. Source detection: raw video folder or CSV manifest (runs Phase 8.2,
+   then 8.3), a Phase 8.2 output folder (runs 8.3), or a Phase 8.3
+   output folder (used as is).
+2. Phase 8.4 baselines (majority reference + `--models`), with
+   `--feature-groups` and train-median imputation.
+3. Phase 8.5 temporal model: `--temporal auto` (only when PyTorch and the
+   8.3 sequences exist), `on` (required) or `off`.
+4. Model selection on VALID with the Stage 7.6 rule: highest primary
+   metric (`--primary-metric`, aliases such as `f1_macro`, `acc`,
+   `uar`); the temporal model must beat the best baseline by
+   `--min-improvement` (default 0.01), otherwise the simpler model wins.
+   Cautions when the choice does not beat the majority reference or
+   valid has fewer than 30 clips.
+5. Refit of the chosen model on train + valid (`--refit train_valid`,
+   default) or keep the train-only fit (`--refit train`), then
+   clip-level test predictions with test labels blanked.
+6. Test videos without features (quarantined in 8.2 or failed in 8.3)
+   get the most frequent TRAIN label and `fallback=True`
+   (`--missing-test majority`, default) or stop the run
+   (`--missing-test error`), so the submission keeps one row per test
+   video.
+7. Submission with the Stage 7.6 submission code: id from file name,
+   stem, relative path or row (`--id-source auto` matches a sample
+   submission), sample-submission row and column order, optional
+   `--label-mapping`, validation and read-back check.
+
+Outputs: `pipeline_report.json`, `summary.txt`, `evaluation.json`,
+`confusion_matrix.csv`, `per_class_metrics.csv`, `valid_predictions.csv`,
+`valid_errors.csv`, `test_predictions.csv`, `submission.csv`,
+`submission_report.json`, `baseline/`, `temporal/` (when it ran),
+`frames/` and `features/` (raw source), `final_model/` with
+`--save-model` (baseline: joblib file, load only your own files).
+
+```powershell
+# raw folder with train/<label>/*.mp4 and test/*.mp4
+.\.venv\Scripts\python.exe -m src.video.video_pipeline D:\data\videos --output D:\work\video_run `
+    --sample-submission D:\data\sample_submission.csv --primary-metric macro_f1 --frame-size 112
+# CSV manifest
+.\.venv\Scripts\python.exe -m src.video.video_pipeline D:\data\train.csv --path-column file `
+    --label-column label --split-column split --output D:\work\video_run2
+# reuse an existing Phase 8.3 folder, temporal model on GPU
+.\.venv\Scripts\python.exe -m src.video.video_pipeline D:\work\features_8_3 --output D:\work\video_run3 `
+    --temporal on --temporal-model tcn --device auto --save-model
+```
+
+Limitations: classification only (one label per video); one validation
+split, no cross-validation or hyper-parameter search; validation metrics
+describe the model fitted on train only (the refitted model has no
+held-out score); tests use synthetic videos; not wired into the
+orchestrator or agent tools.
+
+## Out of Stage 8 scope
+
+Object detection/tracking in video, temporal action localisation, and
+fusion with the audio track (Stage 9 Multimodal).

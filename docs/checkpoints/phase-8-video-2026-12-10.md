@@ -2,8 +2,7 @@
 
 Date: 2026-12-10
 
-Stage 8 status: IN PROGRESS. Phase 8.1 to 8.5 are complete.
-Stage 8 is NOT READY.
+Stage 8 status: READY. Phase 8.1 to Phase 8.6 are complete.
 
 ## Completed Capability - Video Loader, Inspector and Profiler (Phase 8.1)
 
@@ -276,14 +275,69 @@ Stage 8 is NOT READY.
 - CUDA path exercised only where a GPU exists; tests use CPU.
 - Not wired into the orchestrator or agent tools.
 
-## Planned Next Sub-phases (not implemented)
-- 8.6 End-to-end pipeline (8.2 -> 8.3 -> 8.4 -> optional 8.5, model
-  selection on valid, refit, test predictions), competition metrics,
-  submission, CLI, readiness. Stage 8 READY only after a passing full
-  regression.
+## Completed Capability - Video Pipeline, Evaluation and Submission (Phase 8.6)
 
-Out of Stage 8 scope: object detection/tracking in video, temporal action
-localisation, fusion with the audio track (Stage 9 Multimodal).
+### Implementation
+- Added `src/video/video_pipeline.py`: `run_video_pipeline` goes from a
+  raw video folder / CSV manifest (Phase 8.2 then 8.3), a Phase 8.2
+  output (8.3) or a Phase 8.3 output to a submission file: Phase 8.4
+  baselines (majority reference, train-median imputation, feature
+  groups), optional Phase 8.5 temporal model (`auto`/`on`/`off`), model
+  selection on VALID with the Stage 7.6 rule (`select_video_model`;
+  temporal must beat the best baseline by `min_improvement`, cautions
+  vs. the majority reference and small valid sets), refit on train +
+  valid (or train only), clip-level test predictions with test labels
+  blanked.
+- Test videos without features (quarantined in 8.2, failed in 8.3) get
+  the most frequent TRAIN label with `fallback=True`, or stop the run
+  (`missing_test="error"`), so the submission keeps one row per test
+  video.
+- Submission through the Stage 7.6 submission code (id from file name,
+  stem, relative path or row; sample-submission order; label mapping;
+  validation and read-back). Evaluation outputs: all metrics,
+  per-class report, confusion matrix, top confusions, misclassified
+  clips, `pipeline_report.json`, `summary.txt`; optional
+  `final_model/`. CLI `python -m src.video.video_pipeline`.
+- Updated `src/video/__init__.py` and `docs/video/README.md`.
+- Added tests: `tests/test_video_pipeline.py` (14 tests),
+  including a raw-folder run with the built-in AVI reader and a broken
+  test file. Temporal tests run only with PyTorch. PyTorch on this
+  machine: torch 2.14.1+cu130, CUDA yes (NVIDIA GeForce RTX 3050 6GB Laptop GPU)
+
+### Regression Test Verification
+- Command:
+  `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"`
+- Tests run: 1791
+- Skipped: 9
+- Result line: `OK (skipped=9)`
+- Duration: 108.5 seconds.
+- Phase 8.6 status: COMPLETE (full regression passed)
+
+### Backup
+- Backup directory: `D:\AI-Competition-Assistant-Backups\Phase8\phase8_6_video_pipeline_20261210_104636`
+
+### Known Limitations
+- Classification only (one label per video); one validation split, no
+  cross-validation or hyper-parameter search.
+- Validation metrics describe the model fitted on train only; the
+  refitted model has no held-out score. No claim about real-world or
+  leaderboard accuracy. Tests use synthetic videos.
+- Without PyAV/OpenCV/FFmpeg only uncompressed or MJPEG AVI can be
+  decoded.
+- Not wired into the orchestrator or agent tools.
 
 ## Current Decision
-Phase 8.1 to 8.5 are complete (full regression passed). Stage 8 - Video Intelligence is IN PROGRESS, not READY. Next: Phase 8.6 end-to-end pipeline and submission.
+
+Stage 8 - Video Intelligence is READY as of 2026-12-10.
+
+Evidence: Phase 8.1-8.6 capabilities above, and the full regression run
+by the Phase 8.6 installer: 1791 tests, `OK (skipped=9)` (skipped:
+9).
+
+READY covers the scope listed above (video classification: loading,
+profiling, frame extraction, clip features, classical baseline,
+optional local temporal model, model choice on validation, refit,
+submission). The known limitations still apply. Out of scope: object
+detection/tracking, temporal action localisation, audio-video fusion.
+
+Next official stage: Stage 9 - Multimodal Intelligence.
