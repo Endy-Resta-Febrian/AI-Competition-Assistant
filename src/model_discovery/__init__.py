@@ -30,8 +30,68 @@ use_restricted, custom, unknown) with commercial-use, attribution,
 share-alike, and use-restriction hints. ``review_record`` /
 ``review_records`` add gated terms, base-model lineage, datasets, and
 model-card completeness. Competition status stays UNKNOWN.
+
+Phase 10.4: competition compliance policy. Rules come only from a policy
+file filled in by the user (``load_model_policy``; template with every
+status UNKNOWN from ``policy_template``). ``evaluate_model`` checks
+pretrained models, model lists, license (Phase 10.3 category), external
+data, size limits, gated access, and pinned revisions, and keeps the
+status, reason, policy field, and rule text of every check. Overall
+status is the most severe check (PROHIBITED > UNKNOWN > RESTRICTED >
+ALLOWED); ALLOWED needs a policy marked ``verified_by_user``. UNKNOWN is
+never permission; without a policy every model is UNKNOWN.
+
+Phase 10.5: hardware fit. ``detect_hardware`` reads this machine only
+(CPU cores, RAM, NVIDIA GPUs via nvidia-smi, free disk);
+``hardware_from_mapping`` takes declared values. ``assess_fit`` estimates
+memory for inference, head-only fine-tuning, and full fine-tuning with
+transparent rules of thumb and returns FIT / TIGHT / NO_FIT / UNKNOWN
+with a safety margin, the chosen device, numbers, and reasons.
+
+Phase 10.6: ``compile_model_report`` joins relevance, license review,
+competition policy, and hardware fit per model with an overall shortlist
+status (candidate, candidate_with_conditions, does_not_fit, not_cleared,
+blocked); ``write_model_report`` writes JSON and a Markdown summary.
+One-stop CLI: ``python -m src.model_discovery report``. Read-only agent
+tools live in ``src.agent.model_discovery_tools``.
 """
 
+from src.model_discovery.competition_policy import (
+    ComplianceDecision,
+    ModelPolicy,
+    PolicyCheck,
+    PolicyError,
+    apply_decision,
+    build_policy_report,
+    evaluate_dataset,
+    evaluate_model,
+    evaluate_models,
+    find_rule_hints,
+    load_model_policy,
+    policy_from_dict,
+    policy_template,
+)
+from src.model_discovery.discovery_report import (
+    OVERALL_STATUSES,
+    ReportError,
+    compile_model_report,
+    load_model_report,
+    render_text_summary,
+    write_model_report,
+)
+from src.model_discovery.hardware_fit import (
+    FitResult,
+    GpuInfo,
+    HardwareError,
+    HardwareProfile,
+    assess_fit,
+    assess_fits,
+    build_fit_report,
+    detect_hardware,
+    estimate_requirement,
+    hardware_from_mapping,
+    merge_hardware,
+)
 from src.model_discovery.hub_client import (
     DiscoveryCache,
     DiscoveryConfig,
@@ -97,6 +157,36 @@ from src.model_discovery.model_card import (
 )
 
 __all__ = [
+    "OVERALL_STATUSES",
+    "ReportError",
+    "compile_model_report",
+    "load_model_report",
+    "render_text_summary",
+    "write_model_report",
+    "FitResult",
+    "GpuInfo",
+    "HardwareError",
+    "HardwareProfile",
+    "assess_fit",
+    "assess_fits",
+    "build_fit_report",
+    "detect_hardware",
+    "estimate_requirement",
+    "hardware_from_mapping",
+    "merge_hardware",
+    "ComplianceDecision",
+    "ModelPolicy",
+    "PolicyCheck",
+    "PolicyError",
+    "apply_decision",
+    "build_policy_report",
+    "evaluate_dataset",
+    "evaluate_model",
+    "evaluate_models",
+    "find_rule_hints",
+    "load_model_policy",
+    "policy_from_dict",
+    "policy_template",
     "LICENSE_CATEGORIES",
     "LICENSE_TABLE",
     "LicenseAssessment",

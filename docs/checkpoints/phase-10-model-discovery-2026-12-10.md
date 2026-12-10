@@ -293,3 +293,233 @@ NOT changed by this delivery.
 - Competition policy is not evaluated (Phase 10.4); every model stays
   UNKNOWN.
 - Tests use mocked Hub responses and synthetic records.
+
+## Phase 10.4 - Competition Compliance Policy (draft)
+
+### Status
+- Phase 10.4 status: DRAFT (COMPLETE only after the full regression
+  passes on the project machine)
+- Stage 10 status: NOT READY. ROADMAP.md is not changed; the roadmap's
+  Competition Compliance note stays "planned" until this is verified on
+  the project machine and with a real policy file.
+
+### Files
+- New: `src/model_discovery/competition_policy.py`
+- New: `tests/test_model_discovery_policy.py` (20 tests)
+- Changed: `src/model_discovery/__init__.py` (Phase 10.4 exports)
+- Changed: `src/model_discovery/__main__.py` (`policy` command)
+- Changed: `docs/model_discovery/README.md` (Phase 10.4 section appended)
+- Changed: this checkpoint (Phase 10.4 section appended)
+- No policy file is created for DAC 2026: the rules must be filled in by
+  the user (`policy template` writes an all-UNKNOWN file).
+
+### Scope delivered
+- Policy file format `aica-model-policy/1` (standalone or in
+  `metadata.model_policy` of a competition spec), strict validation.
+- Checks: pretrained models, model allow / prohibit / restrict lists with
+  wildcards and `only_listed`, license (Phase 10.3 category or license
+  id, policy default), external data (including whether pretrained
+  weights count, allowed / prohibited dataset lists), parameter and
+  memory limits, gated models, pinned revision.
+- Every check keeps status, reason, policy field, and the user's rule
+  text; the decision keeps the policy path, SHA-256, and verified flag.
+- Overall status: PROHIBITED > UNKNOWN > RESTRICTED > ALLOWED; ALLOWED
+  only with a verified policy and at least one affirmative check; no
+  policy -> UNKNOWN.
+- `evaluate_dataset` for direct external datasets; `apply_decision`
+  copies the status into a record's `competition_status`.
+- `find_rule_hints` lists sentences of a competition spec that may be
+  rules; they are shown, never parsed.
+- CLI: `policy template`, `policy check` (offline by default).
+
+### What was verified
+- Only with synthetic policies and mocked model records in unit tests.
+  No real competition's rules were encoded or checked. The DAC 2026
+  spec has no model or external-data rule in its constraints, so its
+  model policy is UNKNOWN until the user fills one in.
+
+### Container verification (not the project machine)
+- `python -m unittest tests.test_model_discovery_card tests.test_model_discovery_client tests.test_model_discovery_ranking tests.test_model_discovery_license tests.test_model_discovery_policy`
+  -> 111 tests, `OK`.
+- Full discovery on a copy of the project files: 1925 tests run,
+  skipped 56, 7 errors, all `No module named 'torch'` (torch-based
+  Stage 5 vision test modules). No failure. NOT the official regression.
+- Not run in the container: PowerShell (the paste installer was
+  generated with Python; its data was decompressed and checked with
+  Python, but the script was not executed) and any real Hub request.
+
+### Project machine regression
+- Command:
+  `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"`
+- Tests run: TODO
+- Skipped: TODO
+- Result line: TODO
+- Duration: TODO
+- Phase 10.4 status: TODO
+
+### Backup
+- Backup directory: TODO
+
+### Known Limitations
+- Decisions are only as correct as the policy file. The tool does not
+  read rule pages, forum answers, or organiser clarifications.
+- License checks rely on the Phase 10.3 heuristic category or the
+  license id on the card; a wrong card identifier gives a wrong result.
+- External data: only datasets listed on the model card are checked;
+  undisclosed training data cannot be detected.
+- Size limits use the Phase 10.1 estimate (low confidence); unknown size
+  gives UNKNOWN.
+- Wildcard matching is on repo ids only (no aliases, renames, or
+  forks).
+- Not yet wired into ranking, agent tools, or the orchestrator
+  (Phase 10.6); no hardware fit check yet (Phase 10.5).
+- Tests use synthetic policies and mocked records.
+
+## Phase 10.5 - Hardware Fit Check (draft)
+
+### Status
+- Phase 10.5 status: DRAFT (COMPLETE only after the full regression
+  passes on the project machine)
+- Stage 10 status: NOT READY. ROADMAP.md is not changed.
+
+### Files
+- New: `src/model_discovery/hardware_fit.py`
+- New: `tests/test_model_discovery_hardware.py` (14 tests)
+- Changed: `src/model_discovery/__init__.py` (Phase 10.5 exports)
+- Changed: `src/model_discovery/__main__.py` (`hardware` command)
+- Changed: `docs/model_discovery/README.md` (Phase 10.5 section appended)
+- Changed: this checkpoint (Phase 10.5 section appended)
+- The installer also installs Phase 10.4 when it is not installed yet
+  (Phase 10.3 is the minimum).
+
+### Scope delivered
+- Hardware profile: detected locally (CPU cores, RAM, NVIDIA GPUs via
+  nvidia-smi, free disk) or declared; declared values override detected
+  ones. Nothing is sent to an external service.
+- Memory estimates for inference, head-only fine-tuning, and full
+  fine-tuning (AdamW) at fp32 / fp16 / bf16 / int8, from the Phase 10.1
+  parameter count or file sizes; RAM for loading; disk for the download.
+- Verdict FIT / TIGHT / NO_FIT / UNKNOWN with a safety margin, device
+  (gpu / cpu), required vs available numbers, formula, reasons, warnings
+  (CPU slowness, assumed dtype, batch-size dependence).
+- CLI `hardware detect` and `hardware fit` (report or repo ids; offline
+  by default).
+- Competition status, ranking, and license review are unchanged.
+
+### Container verification (not the project machine)
+- `python -m unittest tests.test_model_discovery_card tests.test_model_discovery_client tests.test_model_discovery_ranking tests.test_model_discovery_license tests.test_model_discovery_policy tests.test_model_discovery_hardware`
+  -> 125 tests, `OK`.
+- Full discovery on a copy of the project files: 1939 tests run,
+  skipped 56, 7 errors, all `No module named 'torch'` (torch-based
+  Stage 5 vision test modules). No failure. NOT the official regression.
+- Detection was only exercised on Linux and with mocks: Windows RAM
+  detection (GlobalMemoryStatusEx) and a real `nvidia-smi` were not run
+  in the container. PowerShell was not run either (the paste installer
+  was generated and its data checked with Python).
+
+### Project machine regression
+- Command:
+  `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"`
+- Tests run: TODO
+- Skipped: TODO
+- Result line: TODO
+- Duration: TODO
+- Phase 10.5 status: TODO
+- `hardware detect` output on the project machine (RAM, GPU): TODO
+
+### Backup
+- Backup directory: TODO
+
+### Known Limitations
+- Rules of thumb only: activations depend on batch size, input
+  resolution, and sequence length, which are not modelled. Measure
+  before trusting a TIGHT verdict.
+- Full fine-tuning assumes AdamW with fp32 states (16 bytes per
+  parameter); 8-bit optimisers, gradient checkpointing, LoRA, and
+  DeepSpeed / offloading are not modelled.
+- The parameter count from file size assumes a dtype; quantised files
+  (GGUF, int8) can be far off.
+- Only NVIDIA GPUs are detected (nvidia-smi); shared / integrated GPU
+  memory and multi-GPU splitting are not considered (largest single GPU
+  only).
+- RAM detection covers Windows and Linux; macOS needs declared values.
+- Speed is only a warning by parameter count; no runtime estimate.
+- Not wired into ranking, agent tools, or the orchestrator (Phase 10.6).
+
+## Phase 10.6 - Combined Report, Agent Tools and Orchestrator (draft)
+
+### Status
+- Phase 10.6 status: DRAFT (COMPLETE only after the full regression
+  passes on the project machine)
+- Stage 10 status: NOT READY. It becomes READY only when
+  `mark_stage10_ready.ps1` is run with the passing regression result;
+  that script updates ROADMAP.md (Stage 10 READY, Stage 11 NEXT), the
+  root README project status, and appends the Stage 10 decision here.
+
+### Files
+- New: `src/model_discovery/discovery_report.py`
+- New: `src/agent/model_discovery_tools.py`
+- New: `tests/test_model_discovery_report.py` (8 tests)
+- New: `tests/test_model_discovery_integration.py` (5 tests)
+- Changed: `src/model_discovery/__init__.py`, `src/model_discovery/__main__.py` (`report` command)
+- Patched: `src/agent/tools.py` (`include_model_discovery=False` option, opt-in registration)
+- Patched: `src/orchestrator/app.py` (agent registry with model discovery tools,
+  `/model-discovery` help line, command dispatch, `run_model_discovery`)
+- Changed: `docs/model_discovery/README.md` (Phase 10.6 section appended)
+- Changed: this checkpoint (Phase 10.6 section appended)
+
+### Scope delivered
+- Combined per-model report (relevance, license, metadata, competition
+  policy with traceable checks, hardware fit per mode, flags, overall
+  shortlist status, next step) as JSON plus a Markdown summary.
+- One-stop CLI `python -m src.model_discovery report` (search or reuse a
+  discover JSON, rank, review, policy, hardware, write).
+- `/model-discovery` orchestrator command.
+- Three read-only agent tools; no network, no writes.
+
+### Stage 10 evidence summary (container, not the project machine)
+- Model discovery tests: 8 modules, 138 tests (card 20, client 29,
+  ranking 23, license 19, policy 20, hardware 14, report 8,
+  integration 5), all `OK`.
+- `tests.test_agent_tools tests.test_agent_cli tests.test_agent_loop tests.test_orchestrator_regression tests.test_multimodal_integration`
+  still pass with the patched `tools.py` and `app.py`.
+- Full discovery on a copy of the project files: 1952 tests run,
+  skipped 56, 7 errors, all `No module named 'torch'` (torch-based
+  Stage 5 vision test modules). No failure. NOT the official regression.
+
+### What could not be tested in the container
+- PowerShell: no installer or the READY script was executed; the paste
+  installers were generated with Python and their embedded data and
+  patch anchors were checked with Python against copies of the project
+  files.
+- Network: huggingface.co is blocked; every Hub response in the tests
+  is mocked. The Hub API fields were not checked live.
+- GPU: no GPU and no `nvidia-smi` in the container; GPU detection is
+  tested with mocked output only. Windows RAM detection was not run.
+- Real competition rules: only synthetic policy files were tested.
+
+### Project machine regression
+- Command:
+  `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"`
+- Tests run: TODO
+- Skipped: TODO
+- Result line: TODO
+- Duration: TODO
+- Phase 10.6 status: TODO
+
+### Optional live checks (need network / the project machine)
+- `.\.venv\Scripts\python.exe -m src.model_discovery hardware detect`: TODO
+- `.\.venv\Scripts\python.exe -m src.model_discovery report --modality image --task classification --online --limit 5 --output-dir reports\model_discovery\live_check`: TODO
+
+### Backup
+- Backup directory: TODO
+
+### Known Limitations
+- The limitations of Phases 10.1 to 10.5 apply unchanged (mocked Hub
+  API, heuristic license table, user-filled policy, rule-of-thumb
+  hardware numbers).
+- The overall status is a shortlist label, not a recommendation; model
+  selection is Stage 11 and installation Stage 12.
+- The agent tools are cache-only; the agent cannot refresh the cache.
+- `/model-discovery` splits arguments like `/multimodal` (Windows-style
+  quoting); paths with spaces need quotes.

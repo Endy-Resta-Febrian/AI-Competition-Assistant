@@ -279,3 +279,201 @@ Rules:
 # review repo ids (needs the cache or --online)
 .\.venv\Scripts\python.exe -m src.model_discovery assess google/vit-base-patch16-224 --online --output reports\discovery\vit_license.json
 ```
+
+## Phase 10.4 - Competition Compliance Policy
+
+Status: DRAFT (Stage 10 is NOT READY; Phase 10.5 and later are not started).
+
+The policy applies the rules that YOU write into a policy file from the
+official competition rules. The assistant does not read or guess the
+rules. UNKNOWN is never permission. This is not legal advice.
+
+### Module
+
+`src/model_discovery/competition_policy.py`: `load_model_policy`,
+`policy_from_dict`, `policy_template`, `find_rule_hints`,
+`evaluate_model`, `evaluate_models`, `evaluate_dataset`,
+`apply_decision`, `build_policy_report`, `ComplianceDecision`,
+`PolicyCheck`, `ModelPolicy`, `policy` CLI.
+
+### Policy file
+
+Standalone JSON (recommended, for example
+`config\competitions\dac_2026.model_policy.json`) or embedded in a
+competition spec under `metadata.model_policy`. Unknown fields are
+refused (typo protection). Statuses: `ALLOWED`, `PROHIBITED`,
+`RESTRICTED` (allowed only under the listed `conditions`), `UNKNOWN`.
+
+| Section | Fields |
+|---|---|
+| top level | `schema` (`aica-model-policy/1`), `competition`, `rules_source`, `verified_by_user`, `notes` |
+| `pretrained_models` | `status`, `conditions`, `rule_text` |
+| `external_data` | `status`, `applies_to_pretrained_weights` (true / false / null), `conditions`, `rule_text`, `allowed_datasets`, `prohibited_datasets` |
+| `licenses` | `default`, `by_category` (Phase 10.3 categories), `by_id` (license ids), `rule_text` |
+| `models` | `only_listed`, `allowed`, `prohibited` (wildcards such as `org/*`), `restricted` (`pattern` + `conditions`), `rule_text` |
+| `limits` | `max_parameters`, `max_memory_gb`, `gated_models`, `require_pinned_revision`, `rule_text` |
+
+Copy the sentence from the rules into each `rule_text`; it is repeated
+in every decision so each decision can be traced back to the rule.
+
+### Decision rules
+
+One check per area: pretrained models, model lists, license (Phase 10.3
+category, or exact license id), external data (only when the policy says
+whether pretrained weights count as external data; otherwise UNKNOWN),
+parameter and memory limits, gated models, pinned revision. Each check
+records status, reason, policy field, and rule text.
+
+Overall status = the most severe applicable check:
+PROHIBITED > UNKNOWN > RESTRICTED > ALLOWED. Conditions of RESTRICTED
+checks are listed. ALLOWED needs `verified_by_user: true`; with an
+unverified policy, an all-pass result is UNKNOWN. Without a policy file
+every model is UNKNOWN. An allow-list entry never overrides a PROHIBITED
+or UNKNOWN result in another area.
+
+### CLI
+
+```powershell
+# 1. write a template (every status UNKNOWN); sentences that may be rules are printed, not parsed
+.\.venv\Scripts\python.exe -m src.model_discovery policy template --competition-spec config\competitions\dac_2026.json --output config\competitions\dac_2026.model_policy.json
+# 2. fill it in from the official rules, set verified_by_user to true
+# 3. check a discover report or repo ids
+.\.venv\Scripts\python.exe -m src.model_discovery policy check --policy config\competitions\dac_2026.model_policy.json --report reports\discovery\image_cls.json
+```
+
+## Phase 10.5 - Hardware Fit Check
+
+Status: DRAFT (Stage 10 is NOT READY; Phase 10.6 is not started).
+
+Rough rules of thumb, confidence low. Hardware data stays on this
+machine; it is never put in a Hub query.
+
+### Module
+
+`src/model_discovery/hardware_fit.py`: `HardwareProfile`, `GpuInfo`,
+`detect_hardware`, `hardware_from_mapping`, `merge_hardware`,
+`estimate_requirement`, `assess_fit`, `assess_fits`, `FitResult`,
+`build_fit_report`, `hardware` CLI.
+
+### Hardware profile
+
+- Detected (local only): logical CPU cores, RAM (Windows
+  GlobalMemoryStatusEx, Linux /proc/meminfo), NVIDIA GPUs through
+  `nvidia-smi` (if on PATH), free disk space. No ML framework is
+  imported. Other GPUs (AMD, Intel, Apple) are not detected: declare them.
+- Declared: `ram_gb`, `cpu_cores`, `disk_free_gb`, `gpu_vram_gb` (or
+  `gpu_vram_mb`) with `gpu_name`, or `gpus: [{name, memory_gb}]`.
+  Declared values override detected ones.
+
+### Estimates
+
+P = parameters (safetensors metadata or header; else weight bytes /
+bytes per parameter, dtype assumed). W = P x bytes of the run dtype
+(fp32 4, fp16 / bf16 2, int8 1).
+
+| Mode | Accelerator memory |
+|---|---|
+| `inference` | W x 1.2 + 0.5 GB |
+| `finetune_head` (frozen backbone) | W x 1.2 + W x 0.5 + 0.5 GB |
+| `finetune_full` (AdamW) | P x 16 bytes + W x 1.0 + 0.5 GB |
+
+RAM for loading: W + 2 GB. Disk: download size x 1.1 (still checked
+when the weights are already local; the reasons then say so).
+
+### Verdict
+
+Device: the largest GPU if the model fits there, otherwise CPU RAM (with
+a speed warning above 300M parameters for inference or 50M for
+fine-tuning). With safety margin m (default 0.15): FIT if required <=
+available x (1 - m), TIGHT if required <= available, NO_FIT otherwise,
+UNKNOWN when the model size or the needed hardware value is unknown.
+Insufficient RAM for loading or disk for the download can turn the
+verdict into TIGHT or NO_FIT. Every result lists the numbers, the
+formula, reasons, and warnings.
+
+### CLI
+
+```powershell
+# show what was detected (local only)
+.\.venv\Scripts\python.exe -m src.model_discovery hardware detect
+# check a discover report, declaring the GPU
+.\.venv\Scripts\python.exe -m src.model_discovery hardware fit --report reports\discovery\image_cls.json --gpu-vram-gb 6 --gpu-name "RTX 3060 Laptop"
+# only some modes, half precision
+.\.venv\Scripts\python.exe -m src.model_discovery hardware fit --report reports\discovery\image_cls.json --mode inference --mode finetune_full --dtype fp16
+```
+
+## Phase 10.6 - Combined Report, Agent Tools and Orchestrator
+
+Status: DRAFT. Stage 10 stays NOT READY until the separate script
+`mark_stage10_ready.ps1` is run with a passing full regression.
+
+### Phase status (supersedes the plan table at the top of this file)
+
+| Phase | Scope | Status |
+|---|---|---|
+| 10.1 | Discovery client, model-card record, cache, offline mode, local weights | DRAFT |
+| 10.2 | Task-aware queries and relevance ranking | DRAFT |
+| 10.3 | License and metadata review (heuristic, not legal advice) | DRAFT |
+| 10.4 | Competition compliance policy (user-filled policy file) | DRAFT |
+| 10.5 | Hardware fit check | DRAFT |
+| 10.6 | Combined report, one-stop CLI, agent tools, orchestrator command | DRAFT |
+
+### Combined report
+
+`src/model_discovery/discovery_report.py`: `compile_model_report`,
+`render_text_summary`, `write_model_report`, `load_model_report`,
+`report` CLI.
+
+Per model: rank and relevance score with reasons (10.2), license
+category and commercial-use hint (10.3), gated / lineage / card
+completeness (10.3), competition status with every check and rule
+(10.4), hardware verdict per mode (10.5), flags, and an overall status:
+
+| Overall | Meaning |
+|---|---|
+| `blocked` | policy PROHIBITED |
+| `not_cleared` | policy UNKNOWN (always without a verified policy file) |
+| `does_not_fit` | allowed, but NO_FIT in every checked mode |
+| `candidate_with_conditions` | policy RESTRICTED; conditions listed |
+| `candidate` | policy ALLOWED and fits (or hardware not checked) |
+
+A candidate is not a decision to use a model (Stage 11) and nothing is
+installed (Stage 12).
+
+Output (new or empty folder): `model_discovery_report.json` and
+`model_discovery_summary.md`.
+
+### One-stop CLI
+
+```powershell
+# offline (cache + local folders), detected hardware, no policy -> every model not_cleared
+.\.venv\Scripts\python.exe -m src.model_discovery report --modality image --task classification --num-samples 1200
+# full run: online metadata, policy, declared GPU, files written
+.\.venv\Scripts\python.exe -m src.model_discovery report --modality image --task classification --num-samples 1200 --online --policy config\competitions\dac_2026.model_policy.json --gpu-vram-gb 6 --output-dir reports\model_discovery\image_cls
+# re-check an earlier discover JSON without searching again
+.\.venv\Scripts\python.exe -m src.model_discovery report --from-report reports\discovery\image_cls.json --policy config\competitions\dac_2026.model_policy.json
+```
+
+All subcommands: `search`, `info`, `local` (10.1), `discover` (10.2),
+`assess` (10.3), `policy template|check` (10.4), `hardware detect|fit`
+(10.5), `report` (10.6).
+
+### Orchestrator
+
+`/model-discovery <subcommand> [options]`, for example
+`/model-discovery report --modality text --task classification --language id --output-dir reports\model_discovery\text`.
+It runs the same CLI; it is offline unless `--online` is given.
+
+### Agent tools (read-only, opt-in)
+
+`create_default_tool_registry(include_model_discovery=True)` (the
+orchestrator enables it) adds, from `src/agent/model_discovery_tools.py`:
+
+| Tool | What |
+|---|---|
+| `plan_model_discovery` | queries Stage 10 would send for a task; sends nothing |
+| `rank_cached_models` | ranking from the local cache only; never uses the network |
+| `summarize_model_discovery_report` | summary of a report inside the allowed roots |
+
+The agent cannot go online, check a policy file, or write files with
+these tools.

@@ -327,7 +327,8 @@ def _resolve_allowed_path(raw_path, allowed_roots):
     return resolved
 
 
-def create_default_tool_registry(allowed_roots=None, include_multimodal=False):
+def create_default_tool_registry(allowed_roots=None, include_multimodal=False,
+                                 include_model_discovery=False):
     """Create the registry containing three initial read-only tools."""
 
     registry = ToolRegistry(
@@ -465,5 +466,13 @@ def create_default_tool_registry(allowed_roots=None, include_multimodal=False):
         from src.agent.multimodal_tools import register_multimodal_tools
 
         register_multimodal_tools(registry)
+
+    if include_model_discovery:
+        # Phase 10.6: read-only Stage 10 model discovery tools (opt-in).
+        from src.agent.model_discovery_tools import (
+            register_model_discovery_tools,
+        )
+
+        register_model_discovery_tools(registry)
 
     return registry
