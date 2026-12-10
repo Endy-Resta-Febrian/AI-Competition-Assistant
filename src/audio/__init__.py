@@ -7,9 +7,24 @@ and a JSONL audit log. Processed audio is written to a separate folder.
 Phase 7.3: NumPy/SciPy feature extraction (log-mel spectrogram, MFCC with
 deltas, ZCR, spectral centroid/rolloff, RMS) summarised into a tabular
 feature matrix, optional .npz cache, train-only scaler statistics.
+Phase 7.4: classical baseline on the 7.3 features (majority reference,
+logistic regression, linear SVC, random forest, optional LightGBM) with
+train-only scaling, per-file score averaging, validation metrics, and
+test predictions without test labels.
 All components are read-only with respect to the original dataset.
 """
 
+from src.audio.audio_baseline import (
+    AudioBaselineClassifier,
+    AudioBaselineConfig,
+    AudioBaselineResult,
+    aggregate_segment_scores,
+    evaluate_audio_predictions,
+    load_feature_table,
+    run_audio_baseline,
+    run_audio_baselines,
+    save_audio_baseline_artifacts,
+)
 from src.audio.audio_features import (
     AudioFeatureConfig,
     AudioFeatureError,
@@ -64,6 +79,9 @@ from src.audio.audio_profiler import (
 
 __all__ = [
     "ALL_STATUSES",
+    "AudioBaselineClassifier",
+    "AudioBaselineConfig",
+    "AudioBaselineResult",
     "AudioDataset",
     "AudioDecodeError",
     "AudioDependencyError",
@@ -79,10 +97,12 @@ __all__ = [
     "AudioSplitResult",
     "PreparedAudioData",
     "SUPPORTED_AUDIO_EXTENSIONS",
+    "aggregate_segment_scores",
     "available_audio_backends",
     "chunk_signal",
     "compute_deltas",
     "decode_audio",
+    "evaluate_audio_predictions",
     "extract_audio_features",
     "file_sha256",
     "fit_feature_scaler",
@@ -90,6 +110,7 @@ __all__ = [
     "format_audio_profile_summary",
     "inspect_audio_file",
     "load_audio_dataset",
+    "load_feature_table",
     "log_mel_spectrogram",
     "mel_filterbank",
     "mfcc",
@@ -100,6 +121,9 @@ __all__ = [
     "profile_audio_dataset",
     "quarantine_audio_files",
     "resample_audio",
+    "run_audio_baseline",
+    "run_audio_baselines",
+    "save_audio_baseline_artifacts",
     "save_audio_profile",
     "select_usable_records",
     "split_audio_train_valid",

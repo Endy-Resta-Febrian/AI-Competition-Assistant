@@ -65,8 +65,9 @@ See [NLP Documentation](docs/nlp/README.md).
 - Phase 7.1: audio dataset loader (folder or CSV manifest), file inspector (WAV/FLAC built-in, MP3/OGG with optional backend), and read-only profiler with duration, sample-rate, label-imbalance, exact-duplicate, and quarantine (copy-only) reports: `python -m src.audio.audio_profiler`.
 - Phase 7.2: leakage-safe audio preprocessing (decode, mono, resample, silence trim, peak/RMS normalisation, fixed length or chunks), SHA-256-grouped stratified train/valid split with recorded seed, quarantine by copy, processed WAV output to a separate folder, JSONL audit log: `python -m src.audio.audio_preprocessor`.
 - Phase 7.3: audio feature extraction with NumPy/SciPy only (STFT, mel filterbank, log-mel, MFCC + deltas, ZCR, spectral centroid/rolloff, RMS) summarised into a tabular feature matrix with recorded parameters, optional .npz cache, train-only scaler statistics, quarantine of failed files: `python -m src.audio.audio_features`.
+- Phase 7.4: classical audio baseline on the Phase 7.3 features (majority-class reference, LogisticRegression, LinearSVC, RandomForest, optional LightGBM) with train-only scaling, per-file score averaging, validation accuracy/macro F1/weighted F1, per-class report and confusion matrix, test predictions without test labels, model comparison and a simple recommendation: `python -m src.audio.audio_baseline`.
 
-Stage 7 is not READY: models and submission are planned for Phase 7.4 onward.
+Stage 7 is not READY: a local neural model and submission are planned for Phase 7.5 onward.
 
 See [Audio Documentation](docs/audio/README.md).
 

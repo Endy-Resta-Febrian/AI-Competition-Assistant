@@ -2,7 +2,7 @@
 
 Date: 2026-12-10
 
-Stage 7 status: IN PROGRESS. Phase 7.1, Phase 7.2, and Phase 7.3 are complete.
+Stage 7 status: IN PROGRESS. Phase 7.1, Phase 7.2, Phase 7.3, and Phase 7.4 are complete.
 Stage 7 is NOT READY.
 
 ## Completed Capability - Audio Loader, Inspector and Profiler (Phase 7.1)
@@ -166,13 +166,72 @@ Stage 7 is NOT READY.
 - Summary statistics discard temporal order.
 - Not wired into the orchestrator or agent tools.
 
+## Completed Capability - Audio Classical Baseline (Phase 7.4)
+
+### Implementation
+- Added `src/audio/audio_baseline.py` (scikit-learn, optional LightGBM via
+  lazy import; no new dependency, no download):
+  - `load_feature_table`: reads the Phase 7.3 output folder
+    (`features.csv`, `feature_names.json`, `feature_state.json`).
+  - `AudioBaselineConfig`: validated, JSON-serializable options (model,
+    seed, class_weight, scale_features, C, max_iter, n_estimators,
+    max_depth, min_samples_leaf, learning_rate, num_leaves,
+    min_child_samples).
+  - `AudioBaselineClassifier`: `StandardScaler` + model (`majority`
+    reference, `logistic_regression`, `linear_svc`, `random_forest`,
+    `lightgbm`) in one pipeline fitted on TRAIN rows only; prediction
+    reads only feature columns; feature importance for inspection.
+  - `aggregate_segment_scores`: mean of segment probabilities (decision
+    scores for LinearSVC) per file, so chunked files get one prediction.
+  - `evaluate_audio_predictions`: selectable metrics (accuracy, balanced
+    accuracy, macro/weighted F1, macro precision/recall), per-class
+    report, confusion matrix.
+  - `run_audio_baseline` / `run_audio_baselines`: fit on train, evaluate
+    on valid (file level by default), predict test with test labels
+    blanked, rank models on a validation metric against the
+    majority-class reference, simple recommendation (best model only
+    when it beats the reference by more than 0.02); seed, configuration,
+    Phase 7.3 `config_id`, warnings, and library versions recorded in the
+    JSON report.
+  - `save_audio_baseline_artifacts` + CLI
+    `python -m src.audio.audio_baseline`: `comparison.json` and one folder
+    per model (`baseline_report.json`, `valid_predictions.csv`,
+    `test_predictions.csv`) in a new or empty folder; never overwrites.
+- Updated `src/audio/__init__.py` exports and `docs/audio/README.md`.
+- Added tests: `tests/test_audio_baseline_models.py`,
+  `tests/test_audio_baseline_pipeline.py` (25 tests: config
+  validation, train-only scaler, label column never read, test labels
+  never used, segment aggregation, metrics, ranking and reference,
+  determinism, no-overwrite, end-to-end synthetic tones of different
+  frequencies through Phase 7.2 -> 7.3 -> 7.4, CLI; the LightGBM test is
+  skipped when lightgbm is not installed).
+
+### Regression Test Verification
+- Command:
+  `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"`
+- Tests run: 1571
+- Skipped: 5
+- Result line: `OK (skipped=5)`
+- Duration: 90.7 seconds.
+- Phase 7.4 status: COMPLETE (full regression passed)
+
+### Backup
+- Backup directory: `D:\AI-Competition-Assistant-Backups\Phase7\phase7_4_audio_baseline_20261210_073933`
+
+### Known Limitations
+- Validation metrics come from one validation split of the data provided;
+  no cross-validation or hyper-parameter search yet. They are not a
+  claim about real-world or leaderboard accuracy.
+- Tests use synthetic tones, which are easy to separate.
+- Summary features discard temporal order.
+- Trained models are not saved to disk (refit from the recorded config).
+- Not wired into the orchestrator or agent tools.
+
 ## Planned Next Sub-phases (not implemented)
-- 7.4 Classical baseline: MFCC summary statistics + scikit-learn/LightGBM,
-  metrics and majority-class reference.
 - 7.5 Local neural model: small CNN on log-mel (optional torch, no
   downloads).
 - 7.6 End-to-end pipeline, competition metrics, submission, CLI,
   readiness. Stage 7 READY only after a passing full regression.
 
 ## Current Decision
-Phase 7.1, Phase 7.2, and Phase 7.3 are complete (full regression passed). Stage 7 - Audio Intelligence stays IN PROGRESS. Next: Phase 7.4 classical audio baseline.
+Phase 7.1, Phase 7.2, Phase 7.3, and Phase 7.4 are complete (full regression passed). Stage 7 - Audio Intelligence stays IN PROGRESS. Next: Phase 7.5 local neural audio model.

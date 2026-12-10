@@ -37,15 +37,16 @@ A feature-level PASS does not automatically make its entire phase READY.
 ## Next Development Priority - Stage 7
 
 Stage 7 - Audio Intelligence is IN PROGRESS. Phase 7.1 (audio dataset
-loader, file inspector, and profiler) and Phase 7.2 (audio
-preprocessing) are complete. Phase 7.3 (feature extraction: log-mel
-spectrogram, MFCC with deltas, ZCR, spectral centroid/rolloff, RMS,
-tabular feature matrix, optional cache) was completed on 2026-12-10 with a
-passing full regression (1546 tests, skipped: 5).
+loader, file inspector, and profiler), Phase 7.2 (audio preprocessing),
+and Phase 7.3 (feature extraction) are complete. Phase 7.4 (classical
+baseline: majority reference, logistic regression, linear SVC, random
+forest, optional LightGBM on MFCC/log-mel summary features, validation
+metrics, model comparison) was completed on 2026-12-10 with a passing full
+regression (1571 tests, skipped: 5).
 Stage 7 is NOT READY.
 
-Next: Phase 7.4 classical baseline, then 7.5 local neural model, 7.6
-end-to-end pipeline and submission.
+Next: Phase 7.5 local neural model, then 7.6 end-to-end pipeline and
+submission.
 
 Stage 7 references:
 

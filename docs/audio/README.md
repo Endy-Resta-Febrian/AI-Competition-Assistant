@@ -1,8 +1,9 @@
 # Audio Intelligence (Stage 7)
 
 Status: Stage 7 is IN PROGRESS. Phase 7.1 (dataset loader, file
-inspector, and dataset profiler), Phase 7.2 (audio preprocessing), and
-Phase 7.3 (feature extraction) are implemented. Stage 7 is NOT READY.
+inspector, and dataset profiler), Phase 7.2 (audio preprocessing),
+Phase 7.3 (feature extraction), and Phase 7.4 (classical baseline) are
+implemented. Stage 7 is NOT READY.
 
 ## Phase 7.1 - Loader, Inspector, Profiler
 
@@ -220,10 +221,48 @@ Options: `--sample-rate`, `--n-fft`, `--hop-length`, `--win-length`,
 - Summary statistics discard temporal order; sequence models come later.
 - Not wired into the orchestrator or agent tools.
 
+## Phase 7.4 - Classical Audio Baseline
+
+Module: `src/audio/audio_baseline.py`. scikit-learn (already required) and
+optional LightGBM (lazy import; skipped with a note when it cannot be
+imported). No new dependency, nothing is downloaded.
+
+| Piece | Purpose |
+|---|---|
+| `load_feature_table` | Reads a Phase 7.3 output folder: `features.csv` (id columns as text, features as float), `feature_names.json`, `feature_state.json`. |
+| `AudioBaselineConfig` | Validated options recorded in every report: `model` (`majority`, `logistic_regression`, `linear_svc`, `random_forest`, `lightgbm`), `seed`, `class_weight` (`None`/`balanced`), `scale_features`, `C`, `max_iter`, `n_estimators`, `max_depth`, `min_samples_leaf`, `learning_rate`, `num_leaves`, `min_child_samples`. |
+| `AudioBaselineClassifier` | `StandardScaler` + model in one pipeline, fitted on TRAIN rows only. Prediction reads only the feature columns. `scores` returns probabilities (decision scores for `linear_svc`). `feature_importance` lists the top features. |
+| `aggregate_segment_scores` | Averages segment scores per file (`row`), so chunked files (Phase 7.2 chunk mode) get one prediction. |
+| `evaluate_audio_predictions` | Selected metrics (`accuracy`, `balanced_accuracy`, `macro_f1`, `weighted_f1`, `macro_precision`, `macro_recall`), per-class precision/recall/F1/support, confusion matrix. |
+| `run_audio_baseline` | Fit on train, evaluate on valid (file level by default, `level="segment"` optional), predict test with test labels blanked; JSON-safe report with seed, config, Phase 7.3 `config_id`, label distributions, warnings (small classes, unseen valid labels, train/valid overlap), library versions. |
+| `run_audio_baselines` | Runs several models plus the majority-class reference, ranks them on a validation metric (first selected metric by default), and gives a simple recommendation: the best model only when it beats the reference by more than 0.02. |
+| `save_audio_baseline_artifacts` | Writes `comparison.json` and one folder per model (`baseline_report.json`, `valid_predictions.csv`, `test_predictions.csv`) into a NEW or empty folder; nothing is overwritten. |
+
+CLI:
+
+```
+.\.venv\Scripts\python.exe -m src.audio.audio_baseline D:/work/audio_features --output D:/work/audio_baseline --models logistic_regression,linear_svc,random_forest,lightgbm --metrics macro_f1,accuracy,weighted_f1 --seed 42
+```
+
+Options: `--models`, `--metrics`, `--primary-metric`, `--seed`,
+`--class-weight` (`none`, `balanced`), `--level` (`file`, `segment`),
+`--no-reference`.
+
+### Phase 7.4 limitations
+
+- Model selection uses one validation split; there is no cross-validation
+  or hyper-parameter search yet. Small validation sets give noisy rankings.
+- Reported metrics are validation metrics on the data provided. They are
+  not a claim about real-world or leaderboard accuracy. Tests use
+  synthetic tones of different frequencies, which are easy to separate.
+- Summary features discard temporal order; a neural model on log-mel
+  spectrograms is planned for Phase 7.5.
+- Trained models are not saved to disk; the next phase can refit them from
+  the recorded configuration and seed.
+- Not wired into the orchestrator or agent tools.
+
 ## Planned sub-phases (not implemented)
 
-- 7.4 Classical baseline: MFCC summary statistics + scikit-learn /
-  LightGBM, metrics and majority-class reference.
 - 7.5 Local neural model: small CNN on log-mel (optional torch, scratch
   init, CPU/GPU), optional local pretrained folder, no downloads.
 - 7.6 End-to-end pipeline, competition metrics, submission file, CLI,
