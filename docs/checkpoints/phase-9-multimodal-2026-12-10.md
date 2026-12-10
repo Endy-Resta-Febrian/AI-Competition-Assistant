@@ -95,3 +95,57 @@ later are not started. Stage 9 is NOT READY.
   tests only.
 - Synthetic tests validate code paths, not real-dataset behaviour.
 - Not wired into the orchestrator or agent tools.
+
+## Phase 9.2 - Preprocessing and Modality Alignment (draft)
+
+### Status
+- Phase 9.2 status: DRAFT (COMPLETE only after the full regression
+  passes on the project machine)
+- Stage 9 status: NOT READY
+
+### Files
+- New: `src/multimodal/multimodal_preprocessor.py`
+- New: `tests/test_multimodal_preprocessor.py` (15 tests)
+- Changed: `src/multimodal/__init__.py` (Phase 9.2 exports)
+- Changed: `docs/multimodal/README.md` (Phase 9.2 section appended)
+
+### Scope delivered
+- Sample-ID alignment of per-modality tables (outer/inner join, id
+  normalisation, duplicate/collision/conflict report, new CSV manifest).
+- Missing-modality policy per modality: drop / impute / mask, plus
+  required modalities and minimum modality count.
+- Broken assets: quarantine (copy only) or treat as missing.
+- Grouped train/valid split from TRAIN only; leakage warning for content
+  shared across predefined splits; TEST rows never dropped, test labels
+  blanked.
+- Fit on TRAIN only with existing Stage 5/6/7/8 components.
+- Audio-video temporal sync: audio windows at video frame timestamps,
+  offset per row, duration mismatch flag/drop.
+- Outputs: samples.csv, per-sample npz arrays, dropped.csv,
+  split_manifest.csv, preprocess_state.json, audit_log.jsonl.
+
+### Container verification (not the project machine)
+- `tests/test_multimodal_preprocessor.py`: 15 tests OK.
+- Full discovery in the build container: 1770 tests, skipped 51,
+  7 errors, all `No module named 'torch'` (vision modules; torch is not
+  installed there). No failures.
+
+### Project machine regression
+- Command:
+  `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"`
+- Tests run: TODO
+- Skipped: TODO
+- Result line: TODO
+- Duration: TODO
+
+### Backup
+- Backup directory: TODO
+
+### Phase 9.2 known limitations
+- Embedded audio in video files is not extracted; only the first audio
+  and first video column are synced; sync uses the untrimmed signal.
+- Channel statistics and tabular mean/std are recorded, not applied.
+- TRAIN samples dropped late still took part in the audio fit and
+  channel statistics.
+- Exact-content grouping only; near duplicates may cross splits.
+- Synthetic tests only; not wired into the orchestrator or agent tools.

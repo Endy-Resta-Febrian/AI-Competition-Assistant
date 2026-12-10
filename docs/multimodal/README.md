@@ -225,3 +225,137 @@ case is simulated with a mock.
   large datasets.
 - Synthetic tests validate code paths, not real-dataset behaviour.
 - Not wired into the orchestrator or agent tools.
+
+## Phase 9.2 - Preprocessing and Modality Alignment
+
+Module: `src/multimodal/multimodal_preprocessor.py`
+Tests: `tests/test_multimodal_preprocessor.py` (15 synthetic tests)
+
+Phase 9.2 turns a Phase 9.1 dataset into model-ready per-sample arrays.
+It reuses the existing components: Stage 6 `clean_text`, Stage 5/8
+`resize_frame`, Stage 7 `AudioPreprocessor`, `decode_audio`,
+`resample_audio`, `split_audio_train_valid`, and the audit log, and the
+Stage 8 `decode_clip` frame sampler. No new required dependency.
+
+### Sample-ID alignment
+
+`align_modality_tables({"text": "text.csv", "audio": audio_df}, id_column=...)`
+joins per-modality tables on one sample id.
+
+- `id_column` is one name or a dict per source.
+- `id_normalization`: `none`, `strip` (default), `casefold`, or `stem`
+  (drops folders and the extension, e.g. `clips/a_01.wav` -> `a_01`).
+- `how="outer"` keeps every id (a source without the id becomes a
+  missing modality); `how="inner"` keeps ids found in every source.
+- The report lists blank ids, duplicate ids (first row kept),
+  normalisation collisions, ids missing per source, renamed columns
+  (`<source>__<column>` on a clash), and label/split conflicts.
+- `write_aligned_manifest(aligned, path)` writes a NEW CSV (never
+  overwrites) that `load_multimodal_dataset` can read.
+
+### Preprocessing
+
+```python
+from src.multimodal import (MultimodalPreprocessingConfig,
+                            prepare_multimodal_dataset)
+
+config = MultimodalPreprocessingConfig(
+    missing_policy={"text": "impute", "image": "mask", "audio": "drop"},
+    broken_asset_policy="quarantine",   # or "as_missing"
+    required_modalities=("image",),
+    image_size=64, video_num_frames=8, video_frame_size=64,
+)
+prepared = prepare_multimodal_dataset(
+    "data/manifest.csv", "outputs/mm_prep", config,
+    modality_columns={"image": "image", "audio": "audio",
+                      "text": "caption", "tabular": ["age"]},
+    id_column="id", label_column="label", split_column="split")
+```
+
+CLI:
+
+```
+python -m src.multimodal.multimodal_preprocessor data\manifest.csv --output outputs\mm_prep --modality image=image --modality audio=audio --modality text=caption --modality tabular=age --id-column id --label-column label --split-column split --missing audio=drop
+```
+
+Order of work:
+
+1. Profile with the Phase 9.1 profiler (saved to `<output>/profile`).
+   Quarantine candidates are copied to `<output>/quarantine`; the
+   originals are never moved or changed.
+2. Broken assets: `quarantine` drops the sample, `as_missing` keeps it
+   and treats the broken asset as a missing modality.
+3. Missing-modality policy per modality:
+   - `drop`: drop the sample.
+   - `mask`: zero array (image, audio, video) or empty value, with
+     `column_mask_<col> = 0` and `modality_mask_<modality> = 0`.
+   - `impute`: text gets the placeholder `[NO_TEXT]`; tabular numbers get
+     the TRAIN median, categories the TRAIN mode. Not allowed for media.
+   Defaults: text and tabular `impute`, image, audio, video `mask`.
+   `required_modalities` and `min_modalities` drop samples too.
+4. TEST rows are never dropped (a submission needs every row): a drop
+   is turned into a mask and written in `flags` as `test_kept:<reason>`.
+   Test labels are blanked in the output.
+5. Splits: train/valid/test names are canonicalised (`validation`,
+   `dev` -> valid). Without a valid split, one is carved from TRAIN only
+   (stratified when possible). Samples that share any file or
+   normalised text form one group and always land in the same split;
+   content shared across predefined splits is reported as a leakage
+   warning.
+6. Fit on TRAIN only: audio length/rate (`AudioPreprocessor`), tabular
+   median/mean/std or mode/categories, image and video channel
+   statistics (recorded in the state, not applied). Labels are not used
+   for fitting.
+7. Transform every kept sample to fixed shapes: image `(H, W, 3)` uint8,
+   audio `(frames,)` float32, video `(T, H, W, 3)` uint8 plus
+   `<col>__timestamps`, text cleaned, tabular imputed; unseen categories
+   become `__unseen__`. A file that fails to decode follows the broken
+   asset policy; a missing video decoder (`VideoDecoderMissingError`) is
+   treated as a missing video and flagged `decoder_missing`.
+
+### Audio-video temporal sync
+
+For the first audio column and first video column, one audio window of
+`av_window_seconds` is cut around each sampled frame timestamp (plus
+`av_offset_seconds`, or a per-row value from `av_offset_column`), from
+the untrimmed, mono, resampled signal. Result: array
+`av__<audio>__<video>` with shape `(T, window_frames)`, zero-padded
+outside the signal, plus `av_coverage` (share of window samples inside
+the signal) and `av_duration_gap_seconds` (|audio duration - video
+duration|). A gap above `av_tolerance_seconds` is flagged
+`av_duration_mismatch`; with `av_mismatch_policy="drop"` the sample is
+dropped (never for TEST rows). `av_sync=False` turns this off.
+
+### Outputs
+
+```
+<output>/samples.csv           one row per kept sample (masks, text, tabular, flags, arrays_path)
+<output>/arrays/<row>_<id>.npz per-sample arrays (load with load_sample_arrays, no pickle)
+<output>/dropped.csv           dropped samples and reasons
+<output>/split_manifest.csv    every sample: original split, final split, group, kept
+<output>/preprocess_state.json config, TRAIN-fitted state, split summary, counts, warnings
+<output>/audit_log.jsonl       every decision
+<output>/profile/              Phase 9.1 profile
+<output>/quarantine/           copies of quarantined files (only if any)
+```
+
+The output folder must be new or empty and, for folder datasets,
+outside the dataset root. Original files are fingerprinted (size and
+mtime) before and after; `originals_unchanged` reports the result.
+
+### Phase 9.2 known limitations
+
+- Audio embedded inside a video file is not extracted; A/V sync needs a
+  separate audio column. Only the first audio and first video column are
+  synced. The sync window uses the untrimmed signal, so it is not the
+  same signal as the fixed-length audio array.
+- Image/video channel statistics and tabular mean/std are recorded, not
+  applied; normalisation is left to the model stage.
+- A TRAIN sample dropped late (decode failure or A/V mismatch) was
+  already part of the audio fit and the image/video channel statistics.
+- Text cleaning uses the Stage 6 `TextCleaningConfig` defaults; no
+  tokenisation here.
+- Exact-content grouping only (same as 9.1); near duplicates can still
+  cross splits.
+- Not wired into the orchestrator or agent tools. Synthetic tests only;
+  Stage 9 is NOT READY.
