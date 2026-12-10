@@ -359,3 +359,383 @@ mtime) before and after; `originals_unchanged` reports the result.
   cross splits.
 - Not wired into the orchestrator or agent tools. Synthetic tests only;
   Stage 9 is NOT READY.
+
+## Phase 9.3 - Classic Feature Extraction
+
+Module: `src/multimodal/multimodal_features.py`
+Tests: `tests/test_multimodal_features.py` (9 synthetic tests)
+
+Phase 9.3 reads a Phase 9.2 output folder (read-only) and writes ONE
+feature table with uniform column names. It reuses the existing
+feature code: Stage 8 `compute_frame_features` / `compute_clip_features`
+/ `LocalBackboneEmbedder`, Stage 7 `AudioFeatureExtractor`, the Stage 6
+TF-IDF approach (scikit-learn `TfidfVectorizer`), and the Stage 7/8
+train-only `fit_feature_scaler`. No new required dependency.
+
+### Column names
+
+```
+sample_id, split, label, group_id            id columns (test labels blank)
+<modality>__<column>__<feature>              features
+mask__<modality>                             1 if any column of the modality is present
+mask__<modality>__<column>                   1 if that source column is present
+```
+
+`<modality>` is `text`, `image`, `audio`, `video`, `tab` (tabular) or
+`av` (audio-video pair, `<column>` is `<audio>__<video>`). Names are
+lower case with `[0-9a-z_]` only.
+
+| Modality | Features (per source column) | Learned on TRAIN |
+|---|---|---|
+| text | `tfidf_0000..` (word 1-2 grams, optional char 2-4) or `svd_000..`; `char_count`, `word_count`, `mean_word_length`, `upper_ratio`, `digit_ratio`, `punct_ratio`, `space_ratio` | vocabulary, IDF, SVD |
+| image | Stage 8 frame features (`rgb_mean_r`, `luma_hist_0`, `laplacian_var`, `grid_luma_0`, ...); optional `emb_0000..` | - |
+| audio | Stage 7 summary (`mfcc_00_mean`, `mfcc_delta_00_std`, `zcr_mean`, `rms_std`, `spectral_centroid_mean`, `duration_seconds`, `n_frames`) | - |
+| video | Stage 8 clip features (`frame_<f>_<stat>`, `motion_<f>_<stat>`, `clip_scene_cuts`, `clip_duration_seconds`, ...); optional `emb_0000_<stat>` | - |
+| av | `rms_mean`, `rms_std`, `rms_max`, `silent_window_ratio`, `rms_motion_corr` from the 9.2 sync windows | - |
+| tab | numeric `value`; categorical `is_<category>` + `is_other` | categories (top 50) |
+
+Standardisation (mean/std per feature) is fitted on TRAIN and stored in
+`feature_state.json` under `state.scaler`; it is not applied. Columns
+that are constant in TRAIN are listed under `state.constant_in_train`.
+Labels are never used.
+
+### Usage
+
+```python
+from src.multimodal import (MultimodalFeatureConfig,
+                            extract_multimodal_features,
+                            load_multimodal_features, select_feature_columns)
+
+result = extract_multimodal_features(
+    "outputs/mm_prep", "outputs/mm_features",
+    MultimodalFeatureConfig(text_svd_components=64, missing_fill="zero"))
+frame, manifest, state = load_multimodal_features("outputs/mm_features")
+audio_cols = select_feature_columns(manifest, modality="audio")
+```
+
+CLI:
+
+```
+python -m src.multimodal.multimodal_features outputs\mm_prep --output outputs\mm_features --text-svd 64
+```
+
+Options: `--modalities text,image,...`, `--missing-fill zero|nan`,
+`--text-max-features`, `--text-svd`, `--char-ngrams`, `--n-mfcc`,
+`--backbone NAME --backbone-weights LOCAL_FILE` (PyTorch, local weights
+only, never downloaded), `--no-av`.
+
+### Outputs
+
+```
+<output>/features.csv           id columns + all features
+<output>/feature_manifest.json  one entry per feature: name, modality, column, kind
+<output>/feature_state.json     config, TRAIN-fitted state, scaler, counts, warnings
+<output>/audit_log.jsonl        decisions
+```
+
+The output folder must be new or empty and outside the Phase 9.2
+folder. The 9.2 files are fingerprinted before and after
+(`inputs_unchanged`).
+
+### Missing modalities
+
+A masked or missing modality gets `missing_fill` (0.0 by default, or
+NaN) in all of its feature columns and 0 in its mask columns, so the
+table always has the same columns. With `zero`, a model can only tell
+"missing" from "zero" through the mask columns.
+
+### Phase 9.3 known limitations
+
+- Hand-crafted features only by default; backbone embeddings need
+  PyTorch, torchvision, and a local weights file, and were only tested
+  with a fake embedder.
+- TF-IDF is dense in `features.csv` (`text_max_features`, default 256,
+  per text column); use `text_svd_components` for compact text features.
+- Audio features are computed on the fixed-length 9.2 audio array (after
+  trim, crop/pad, and peak normalisation), so loudness features are
+  relative.
+- The A/V correlation uses the clip motion series; it is 0.0 when either
+  series is constant (for example with a single frame).
+- Feature selection and model training are out of scope (Phase 9.4+).
+- Synthetic tests only; not wired into the orchestrator or agent tools.
+  Stage 9 is NOT READY.
+
+## Phase 9.4 - Classic Fusion Baselines
+
+Module: `src/multimodal/multimodal_fusion.py`
+Tests: `tests/test_multimodal_fusion.py` (8 synthetic tests)
+
+Phase 9.4 reads a Phase 9.3 feature folder (read-only) and compares
+classic fusion strategies. Every model is the Stage 7
+`AudioBaselineClassifier` (StandardScaler + logistic regression, linear
+SVC, random forest, or LightGBM when it is installed) and every metric
+comes from the Stage 7 `evaluate_audio_predictions`. No new required
+dependency; LightGBM stays optional (skipped with a warning).
+
+### Rules
+
+- Fit on TRAIN only; evaluate on VALID only; TEST rows are only
+  predicted (no labels needed).
+- Valid labels are never used for fitting, weighting, or stacking.
+  Out-of-fold scores come from grouped, stratified folds on TRAIN
+  (`group_id` from Phase 9.2 keeps shared content in one fold).
+- Non-finite feature values are filled with the TRAIN median.
+- The best experiment is picked on VALID, so its score is optimistic
+  (`best_is_optimistic: true` in the report).
+
+### Experiments (`fusion_results.csv`)
+
+| experiment | what it is |
+|---|---|
+| `majority` | TRAIN class prior (reference) |
+| `early:<model>` | all modality features + `mask__` columns in one model, per configured model |
+| `only_model:<modality>` | the per-modality model used by late fusion, on its own |
+| `late_mean` | mean of per-modality probabilities over the modalities present in the row |
+| `late_weighted` | same, weighted by each modality's out-of-fold TRAIN score |
+| `late_stacking` | logistic-regression meta-model on out-of-fold TRAIN probabilities + presence flags |
+| `only:<modality>` / `drop:<modality>` | early-fusion ablation: one modality alone / one modality removed |
+| `missing:<modality>` | early model on VALID with that modality blanked (fill value, masks 0): robustness |
+
+### Missing modalities
+
+- Early fusion sees the `mask__` columns as features (`include_masks`).
+- Each late-fusion model is fitted only on TRAIN rows where its
+  modality is present. At prediction time a modality that is missing in
+  a row is left out of the average; a row with no modality at all gets
+  the TRAIN class prior. Stacking replaces a missing modality's
+  probabilities with the prior and also sees the presence flags.
+- The `av` group counts as present only when audio and video are both
+  present.
+
+### Usage
+
+```python
+from src.multimodal import MultimodalFusionConfig, run_multimodal_fusion
+
+result = run_multimodal_fusion(
+    "outputs/mm_features", "outputs/mm_fusion",
+    MultimodalFusionConfig(models=("logistic_regression", "lightgbm")))
+print(result.report["best_experiment"], result.report["drop_modality_delta"])
+```
+
+CLI:
+
+```
+python -m src.multimodal.multimodal_fusion outputs\mm_features --output outputs\mm_fusion --models logistic_regression,lightgbm
+```
+
+Options: `--late-model`, `--late-methods mean,weighted,stacking`,
+`--no-ablation`, `--no-missing-check`, `--no-masks`, `--folds`,
+`--metric`, `--class-weight balanced`, `--seed`.
+
+### Outputs
+
+```
+<output>/fusion_results.csv     one row per experiment with VALID metrics
+<output>/fusion_report.json     config, rows, presence per split, OOF weights, best experiment,
+                                drop-modality deltas, best evaluation (per class, confusion matrix),
+                                feature importance, warnings, disclaimer
+<output>/valid_predictions.csv  best experiment on VALID (label, prediction, prob_<class>)
+<output>/test_predictions.csv   best experiment on TEST (prediction, prob_<class>), not a submission file
+```
+
+### Phase 9.4 known limitations
+
+- Classification only (no regression or multi-label targets).
+- No hyperparameter search; the defaults are the Stage 7 defaults.
+- Stacking and OOF weights need at least 2 TRAIN rows per class in
+  each fold; they are skipped with a warning otherwise.
+- `linear_svc` decision scores are turned into pseudo-probabilities with
+  a softmax for fusion.
+- Best-experiment selection on VALID is optimistic; no separate holdout.
+- `test_predictions.csv` is not a competition submission (no format
+  mapping); not wired into the orchestrator or agent tools.
+- Synthetic tests only. Stage 9 is NOT READY.
+
+## Phase 9.5 - Neural Fusion
+
+Module: `src/multimodal/multimodal_neural.py`
+Tests: `tests/test_multimodal_neural_core.py` (10 tests, no PyTorch
+needed) and `tests/test_multimodal_neural_training.py` (3 tests, skipped
+when PyTorch is not installed)
+
+Phase 9.5 trains small neural fusion models on the Phase 9.3 feature
+table and compares them with the Phase 9.4 classical baselines.
+PyTorch is imported lazily, like the Stage 7/8 neural phases; nothing is
+installed or downloaded. Without PyTorch the module still imports, and
+`run_neural_fusion` stops with `MultimodalNeuralDependencyError` before
+it writes any output. The model runs on CPU or a local CUDA GPU
+(`device="auto"`, `cpu`, `cuda`, `cuda:N`; optional AMP on CUDA).
+
+### Model
+
+- Inputs: one block per modality group (`text`, `image`, `audio`,
+  `video`, `tabular`, `av`) from the Phase 9.3 manifest, plus the
+  modality's `mask__` columns (`include_masks`). Each block is
+  standardised with TRAIN statistics from rows where that modality is
+  present; missing rows are zeros.
+- Encoders: one MLP per modality (`encoder_layers` x
+  [Linear, LayerNorm, ReLU, Dropout] -> `embed_dim`). A missing modality
+  is replaced by a learned "missing" embedding.
+- Fusion (`fusions`, all three by default):
+  - `concat`: all modality embeddings + presence flags -> MLP head.
+  - `gated`: a learned gate score per modality, softmax over the PRESENT
+    modalities only, weighted sum -> head.
+  - `attention`: one multi-head self-attention layer over modality tokens
+    (plus a learned modality embedding); missing modalities are masked out
+    as keys; masked mean pooling -> head.
+- Modality dropout (`modality_dropout`, default 0.2): during training,
+  present modalities are hidden at random; every row keeps at least one
+  modality it actually has.
+
+### Training and selection
+
+- Fit on TRAIN only. Early stopping on a grouped (by Phase 9.2
+  `group_id`), stratified holdout carved from TRAIN (`holdout_fraction`,
+  monitor `loss` or `macro_f1`).
+- VALID is used only to compare the variants and to pick the best one
+  (optimistic, reported). TEST rows are only predicted.
+- `missing:<modality>:<fusion>` rows in the results: each variant scored
+  on VALID with that modality removed (robustness check).
+- `baseline_dir` (a Phase 9.4 output folder) adds
+  `comparison_with_9_4.csv` and `baseline_comparison` in the report.
+
+### Usage
+
+```python
+from src.multimodal import NeuralFusionConfig, run_neural_fusion
+
+result = run_neural_fusion(
+    "outputs/mm_features", "outputs/mm_neural",
+    NeuralFusionConfig(device="auto", epochs=60, modality_dropout=0.2),
+    baseline_dir="outputs/mm_fusion")
+```
+
+CLI:
+
+```
+python -m src.multimodal.multimodal_neural outputs\mm_features --output outputs\mm_neural --baseline-dir outputs\mm_fusion --device auto
+```
+
+Options: `--fusions concat,gated,attention`, `--epochs`, `--batch-size`,
+`--hidden-dim`, `--embed-dim`, `--modality-dropout`, `--dropout`,
+`--learning-rate`, `--class-weight balanced`, `--amp`, `--seed`. The CLI
+returns exit code 2 with a clear message when PyTorch is missing.
+
+### Outputs
+
+```
+<output>/neural_fusion_results.csv   VALID metrics per variant + missing-modality checks + majority
+<output>/neural_fusion_report.json   config, rows, best variant, training history, resources, versions
+<output>/valid_predictions.csv       best variant on VALID
+<output>/test_predictions.csv        best variant on TEST (not a submission file)
+<output>/comparison_with_9_4.csv     only with baseline_dir
+<output>/models/<fusion>/            neural_fusion_weights.pt + neural_fusion_model.json (incl. TRAIN normaliser)
+```
+
+`load_neural_fusion_classifier(folder, device)` reloads a saved variant
+(weights loaded with `weights_only=True`).
+
+### Phase 9.5 known limitations
+
+- The PyTorch training tests were NOT run in the build container (no
+  PyTorch there); only the NumPy parts (config, inputs, masks, modality
+  dropout, holdout, baseline comparison, missing-PyTorch path) were run.
+  The training tests run on a machine with PyTorch.
+- Encoders are MLPs on the pooled Phase 9.3 features; Phase 9.3 does not
+  store per-frame or per-window sequences, so no temporal (GRU/TCN)
+  encoder from Stage 7/8 is used here.
+- No hyperparameter search; small datasets often favour Phase 9.4.
+- Classification only; best variant chosen on VALID (optimistic).
+- Not wired into the orchestrator or agent tools. Stage 9 is NOT READY.
+
+## Phase 9.6 - End-to-End Pipeline, Submission and Integration
+
+Module: `src/multimodal/multimodal_pipeline.py`; agent tools:
+`src/agent/multimodal_tools.py`.
+Tests: `tests/test_multimodal_pipeline.py` (10 tests, 1 of them needs
+PyTorch) and `tests/test_multimodal_integration.py` (4 tests).
+
+One command goes from data to a submission file; every artifact is
+written to a NEW or empty folder and the inputs are only read.
+
+1. Source detection: CSV manifest or per-sample folder (runs Phase 9.2,
+   then 9.3), Phase 9.2 output folder (runs 9.3), or Phase 9.3 feature
+   folder (used as is).
+2. Phase 9.4 classical fusion (early/late fusion, ablations,
+   missing-modality checks).
+3. Phase 9.5 neural fusion: `--neural auto` (only when PyTorch is
+   installed), `on` (required; stops before writing anything when
+   PyTorch is missing) or `off`.
+4. Strategy selection on VALID with the Stage 7.6 rule: candidates are
+   the 9.4 early/late strategies (family `baseline`) and the best 9.5
+   variant (family `neural`); the neural model must beat the best
+   classical strategy by `--min-improvement` (default 0.01); cautions
+   when the choice does not beat the majority reference or valid has
+   fewer than 30 samples.
+5. Evaluation of the chosen strategy on VALID: metrics, per-class
+   report, confusion matrix, top confusions, misclassified samples,
+   per-modality scores (single-modality model, early fusion with only /
+   without the modality, modality blanked on VALID), and metrics per
+   combination of available modalities (for example `text+image` vs.
+   `image`).
+6. Test predictions from the chosen strategy (fitted on TRAIN only; no
+   refit in this phase). Test samples listed by Phase 9.2 but without
+   features get the most frequent TRAIN label with `fallback=True`
+   (`--missing-test majority`) or stop the run (`--missing-test error`).
+7. Submission with the Stage 7.6 submission code, the same layout as the
+   Stage 7/8 pipelines: id from the sample id (`--id-source auto`
+   matches a sample submission by id, stem, or row), sample-submission
+   row and column order, optional `--label-mapping`, validation and
+   read-back. Test labels are never used.
+
+Outputs: `pipeline_report.json`, `summary.txt`, `evaluation.json`,
+`confusion_matrix.csv`, `per_class_metrics.csv`,
+`per_modality_metrics.csv`, `missing_combination_errors.csv`,
+`valid_predictions.csv` (with `available_modalities`, `correct`),
+`valid_errors.csv`, `test_predictions.csv`, `submission.csv`,
+`submission_report.json`, and the stage folders `prepared/`,
+`features/`, `fusion/`, `neural/` (when it ran).
+
+```powershell
+# CSV manifest with text, image and audio columns
+.\.venv\Scripts\python.exe -m src.multimodal.multimodal_pipeline D:\data\train.csv --output D:\work\mm_run `
+    --modality text=caption --modality image=image_path --modality audio=audio_path `
+    --id-column id --label-column label --split-column split `
+    --sample-submission D:\data\sample_submission.csv --neural auto
+# reuse an existing Phase 9.3 feature folder, neural fusion on GPU
+.\.venv\Scripts\python.exe -m src.multimodal.multimodal_pipeline D:\work\mm_features --output D:\work\mm_run2 `
+    --neural on --device auto
+```
+
+### Integration
+
+- Orchestrator: new command `/multimodal SOURCE --output FOLDER [options]`
+  (same options as the CLI) and a `/help` entry. It runs the pipeline in
+  the foreground and prints the summary.
+- Agent tools (read-only, opt-in through
+  `create_default_tool_registry(include_multimodal=True)`, which the
+  orchestrator's agent now uses): `detect_multimodal_dataset` (which
+  modalities a manifest/folder has and which stage pipeline fits) and
+  `summarize_multimodal_run` (chosen strategy, metrics, per-modality
+  scores, errors per missing-modality combination, submission). The
+  agent cannot start a pipeline run; runs that write files stay a user
+  command. The default registry still has the three original tools.
+- `route_multimodal_dataset` is the dataset router: one modality points
+  to the Stage 4-8 pipeline, two or more to Stage 9. `src/router` (LLM
+  provider routing) is unchanged; it has nothing modality-specific.
+
+### Phase 9.6 known limitations
+
+- Classification only (one label per sample); one validation split, no
+  cross-validation or hyperparameter search.
+- No refit on train + valid: VALID scores describe the submitted
+  models, but the models never saw VALID labels.
+- The neural path of the pipeline needs PyTorch and is covered by a
+  test that is skipped without PyTorch.
+- The agent tools are read-only; the pipeline is started by the user.
+- Tests use synthetic data; no claim about real-world or leaderboard
+  accuracy.
+
+Stage 9 status: NOT READY until the full regression passes on the
+project machine; then run `mark_stage9_ready.ps1` (separate script).

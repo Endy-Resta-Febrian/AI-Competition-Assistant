@@ -149,3 +149,229 @@ later are not started. Stage 9 is NOT READY.
   channel statistics.
 - Exact-content grouping only; near duplicates may cross splits.
 - Synthetic tests only; not wired into the orchestrator or agent tools.
+
+## Phase 9.3 - Classic Feature Extraction (draft)
+
+### Status
+- Phase 9.3 status: DRAFT (COMPLETE only after the full regression
+  passes on the project machine)
+- Stage 9 status: NOT READY
+
+### Files
+- New: `src/multimodal/multimodal_features.py`
+- New: `tests/test_multimodal_features.py` (9 tests)
+- Changed: `src/multimodal/__init__.py` (Phase 9.3 exports)
+- Changed: `docs/multimodal/README.md` (Phase 9.3 section appended)
+
+### Scope delivered
+- One feature table per Phase 9.2 folder, uniform names
+  `<modality>__<column>__<feature>` plus `mask__` columns, and a feature
+  manifest (name, modality, column, kind).
+- Text: TF-IDF (vocabulary/IDF on TRAIN), optional SVD (TRAIN), text
+  statistics.
+- Image and video: Stage 8 hand-crafted features; optional local
+  backbone embeddings (lazy PyTorch, local weights only).
+- Audio: Stage 7 MFCC/delta/spectral summary features.
+- Audio-video: RMS statistics of the sync windows and RMS-motion
+  correlation.
+- Tabular: numeric value; one-hot of TRAIN categories with `is_other`.
+- Missing modalities: fill value (zero or NaN) plus masks.
+- TRAIN-only standardisation statistics recorded (not applied); labels
+  never used; Phase 9.2 folder read-only (fingerprint check).
+
+### Container verification (not the project machine)
+- `tests/test_multimodal_features.py`: 9 tests OK.
+- Full discovery in the build container: 1779 tests, skipped 51,
+  7 errors, all `No module named 'torch'` (vision modules; torch is not
+  installed there). No failures.
+
+### Project machine regression
+- Command:
+  `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"`
+- Tests run: TODO
+- Skipped: TODO
+- Result line: TODO
+- Duration: TODO
+
+### Backup
+- Backup directory: TODO
+
+### Phase 9.3 known limitations
+- Backbone embeddings only tested with a fake embedder.
+- TF-IDF stored dense; use SVD for compact text features.
+- Audio features use the normalised fixed-length 9.2 audio.
+- No feature selection or model training yet (Phase 9.4+).
+- Synthetic tests only; not wired into the orchestrator or agent tools.
+
+## Phase 9.4 - Classic Fusion Baselines (draft)
+
+### Status
+- Phase 9.4 status: DRAFT (COMPLETE only after the full regression
+  passes on the project machine)
+- Stage 9 status: NOT READY
+
+### Files
+- New: `src/multimodal/multimodal_fusion.py`
+- New: `tests/test_multimodal_fusion.py` (8 tests)
+- Changed: `src/multimodal/__init__.py` (Phase 9.4 exports)
+- Changed: `docs/multimodal/README.md` (Phase 9.4 section appended)
+
+### Scope delivered
+- Early fusion: all Phase 9.3 features plus mask columns in one model
+  (logistic regression, linear SVC, random forest, LightGBM optional).
+- Late fusion: one model per modality (fitted on TRAIN rows where the
+  modality is present), combined by presence-aware mean, out-of-fold
+  weighted mean, or stacking on out-of-fold TRAIN probabilities.
+- Ablations per modality (only / drop) and missing-modality robustness
+  (modality blanked on VALID).
+- Fit on TRAIN only, evaluate on VALID, predict TEST; valid labels never
+  used for fitting; grouped OOF folds; optimistic best-score flag.
+- Outputs: fusion_results.csv, fusion_report.json,
+  valid_predictions.csv, test_predictions.csv.
+
+### Container verification (not the project machine)
+- `tests/test_multimodal_fusion.py`: 8 tests OK (includes a Phase
+  9.2 -> 9.3 -> 9.4 integration test).
+- Full discovery in the build container: 1787 tests, skipped 51,
+  7 errors, all `No module named 'torch'` (vision modules; torch is not
+  installed there). No failures.
+
+### Project machine regression
+- Command:
+  `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"`
+- Tests run: TODO
+- Skipped: TODO
+- Result line: TODO
+- Duration: TODO
+
+### Backup
+- Backup directory: TODO
+
+### Phase 9.4 known limitations
+- Classification only; no hyperparameter search.
+- Stacking/OOF weights skipped when a class has too few TRAIN rows.
+- Best experiment chosen on VALID (optimistic); no submission mapping.
+- Synthetic tests only; not wired into the orchestrator or agent tools.
+
+## Phase 9.5 - Neural Fusion (draft)
+
+### Status
+- Phase 9.5 status: DRAFT (COMPLETE only after the full regression,
+  including the PyTorch training tests, passes on the project machine)
+- Stage 9 status: NOT READY
+
+### Files
+- New: `src/multimodal/multimodal_neural.py`
+- New: `tests/test_multimodal_neural_core.py` (10 tests, no PyTorch)
+- New: `tests/test_multimodal_neural_training.py` (3 tests, PyTorch)
+- Changed: `src/multimodal/__init__.py` (Phase 9.5 exports)
+- Changed: `docs/multimodal/README.md` (Phase 9.5 section appended)
+
+### Scope delivered
+- Per-modality MLP encoders on Phase 9.3 feature groups with TRAIN-only
+  standardisation and learned missing embeddings.
+- Fusion variants: concat, gated (softmax over present modalities),
+  light self-attention with key masking.
+- Modality dropout (always keeps one real modality per row).
+- TRAIN-only fitting, early stopping on a grouped TRAIN holdout,
+  selection on VALID, TEST predictions, missing-modality robustness,
+  comparison with Phase 9.4, saved weights and reload.
+- Lazy PyTorch; clean error (exit code 2 in the CLI) and no output when
+  PyTorch is missing; CPU and local CUDA (optional AMP).
+
+### Container verification (not the project machine)
+- `tests/test_multimodal_neural_core.py`: 10 tests OK.
+- `tests/test_multimodal_neural_training.py`: 3 tests SKIPPED (PyTorch
+  is not installed in the build container). The training code has NOT
+  been executed yet.
+- Full discovery in the build container: 1800 tests, skipped 54,
+  7 errors, all `No module named 'torch'` (vision modules). No failures.
+
+### Project machine regression
+- Command:
+  `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"`
+- PyTorch training tests ran (not skipped): TODO
+- Tests run: TODO
+- Skipped: TODO
+- Result line: TODO
+- Duration: TODO
+
+### Backup
+- Backup directory: TODO
+
+### Phase 9.5 known limitations
+- Training path unverified until it runs with PyTorch on the project
+  machine.
+- MLP encoders on pooled features only (no temporal encoders).
+- No hyperparameter search; classification only; VALID selection is
+  optimistic.
+- Not wired into the orchestrator or agent tools.
+
+## Phase 9.6 - End-to-End Pipeline, Submission and Integration (draft)
+
+### Status
+- Phase 9.6 status: DRAFT (COMPLETE only after the full regression
+  passes on the project machine)
+- Stage 9 status: NOT READY. After the regression passes, run the
+  separate `mark_stage9_ready.ps1` script; the installer does not
+  change the ROADMAP.
+
+### Files
+- New: `src/multimodal/multimodal_pipeline.py`
+- New: `src/agent/multimodal_tools.py`
+- New: `tests/test_multimodal_pipeline.py` (10 tests, 1 needs PyTorch)
+- New: `tests/test_multimodal_integration.py` (4 tests)
+- Changed: `src/multimodal/__init__.py` (Phase 9.6 exports)
+- Patched (exact anchors, each found exactly once):
+  `src/agent/tools.py` (`include_multimodal=False` option),
+  `src/orchestrator/app.py` (`/multimodal` command, help entry, agent
+  registry with the multimodal tools)
+- Changed: `docs/multimodal/README.md` (Phase 9.6 section appended)
+
+### Scope delivered
+- One entry point from a manifest / sample folder / 9.2 / 9.3 folder to
+  a submission; Phase 9.4 and optional 9.5; Stage 7.6 selection rule on
+  VALID; evaluation per class, per modality and per missing-modality
+  combination; Stage 7.6 submission layout; test fallback.
+- Read-only agent tools (opt-in) and an orchestrator command.
+
+### Container verification (not the project machine)
+- `tests/test_multimodal_pipeline.py` + `tests/test_multimodal_integration.py`:
+  14 tests; 13 OK, 1 skipped (needs PyTorch).
+- Existing agent/orchestrator tests pass with the patched files.
+- Full discovery in the build container: 1814 tests, skipped 55,
+  7 errors, all `No module named 'torch'` (vision modules). No failures.
+- Not tested in the container: anything that needs PyTorch (Phase 9.5
+  training and the neural path of the pipeline), and the PowerShell
+  installer itself (no PowerShell there; its embedded files and patch
+  logic were checked with Python).
+
+### Project machine regression
+- Command:
+  `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"`
+- Tests run: TODO
+- Skipped: TODO
+- Result line: TODO
+- Duration: TODO
+
+### Backup
+- Backup directory: TODO
+
+### Phase 9.6 known limitations
+- Classification only; no refit on train + valid; no cross-validation.
+- Agent tools are read-only; the pipeline is started by the user.
+- Synthetic tests only.
+
+## Current Decision - Stage 9
+
+Stage 9 - Multimodal Intelligence is READY as of 2026-12-10.
+
+Evidence: Phase 9.1-9.6 capabilities above, and the full regression run
+on the project machine: 1887 tests, `OK (skipped=9)` (skipped:
+9).
+
+READY covers the scope listed above (multimodal classification: loading
+and profiling, preprocessing and modality alignment, classic features,
+classical and neural fusion, strategy choice on validation, evaluation
+per modality and per missing-modality combination, submission). The
+known limitations of each phase still apply.

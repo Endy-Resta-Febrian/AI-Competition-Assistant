@@ -14,8 +14,8 @@ This document is the canonical index of the official 18 development stages. Deta
 | 6 | NLP / Text Intelligence | READY |
 | 7 | Audio Intelligence | READY |
 | 8 | Video Intelligence | READY |
-| 9 | Multimodal Intelligence | NEXT |
-| 10 | Hugging Face Model Discovery | PENDING |
+| 9 | Multimodal Intelligence | READY |
+| 10 | Hugging Face Model Discovery | NEXT |
 | 11 | Model Intelligence & Recommendation | PENDING |
 | 12 | Model Installation & Local Runtime | PENDING |
 | 13 | Shared Training & Evaluation | PENDING |
@@ -34,15 +34,19 @@ This document is the canonical index of the official 18 development stages. Deta
 
 A feature-level PASS does not automatically make its entire phase READY.
 
-## Next Development Priority - Stage 9
+## Next Development Priority - Stage 10
 
-Stage 8 - Video Intelligence was marked READY on 2026-12-10 after the
-Phase 8.6 installer's full regression passed (1791 tests, skipped:
+Stage 9 - Multimodal Intelligence was marked READY on 2026-12-10 after the
+Phase 9.6 installer's full regression passed (1887 tests, skipped:
 9).
 
-The next official development priority is Stage 9 - Multimodal
-Intelligence.
+The next official development priority is Stage 10 - Hugging Face Model
+Discovery.
 
+Stage 9 references:
+
+- [Multimodal Documentation](multimodal/README.md)
+- [Phase 9 Checkpoint](checkpoints/phase-9-multimodal-2026-12-10.md)
 Stage 8 references:
 
 - [Video Documentation](video/README.md)

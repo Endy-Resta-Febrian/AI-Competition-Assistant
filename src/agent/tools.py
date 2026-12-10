@@ -327,7 +327,7 @@ def _resolve_allowed_path(raw_path, allowed_roots):
     return resolved
 
 
-def create_default_tool_registry(allowed_roots=None):
+def create_default_tool_registry(allowed_roots=None, include_multimodal=False):
     """Create the registry containing three initial read-only tools."""
 
     registry = ToolRegistry(
@@ -459,5 +459,11 @@ def create_default_tool_registry(allowed_roots=None):
             read_only=True,
         )
     )
+
+    if include_multimodal:
+        # Phase 9.6: read-only Stage 9 multimodal tools (opt-in).
+        from src.agent.multimodal_tools import register_multimodal_tools
+
+        register_multimodal_tools(registry)
 
     return registry
