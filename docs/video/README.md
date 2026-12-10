@@ -1,7 +1,8 @@
 # Video Intelligence (Stage 8)
 
 Status: Phase 8.1 (dataset loader, file inspector, and dataset
-profiler) is implemented. Stage 8 is IN PROGRESS and NOT READY.
+profiler) and Phase 8.2 (frame decoding, sampling, and leakage-safe
+frame cache) are implemented. Stage 8 is IN PROGRESS and NOT READY.
 
 ## Phase 8.1 - Loader, Inspector, Profiler
 
@@ -105,8 +106,8 @@ save_video_profile(report, "D:/reports/video_profile")
 
 ### Known limitations
 
-- Metadata only: no frame is decoded, so black, frozen or blurry frames
-  and decode errors inside the stream are not detected yet (Phase 8.2).
+- The profiler reads metadata only; black/frozen frames and decode
+  errors are detected by Phase 8.2 when frames are extracted.
 - Exact (byte-identical) duplicates only; no near-duplicate video check.
 - MKV/WebM frame counts are estimates from duration x frame rate.
 - MPEG-TS/PS, WMV, FLV, OGV need FFmpeg/OpenCV/PyAV; the backend paths are
@@ -116,25 +117,124 @@ save_video_profile(report, "D:/reports/video_profile")
 - Synthetic tests validate code paths, not real-dataset behaviour.
 - Not wired into the orchestrator or agent tools.
 
+## Phase 8.2 - Frame Extraction and Preprocessing
+
+Modules in `src/video/`:
+
+| Module | Purpose |
+|---|---|
+| `video_frames.py` | `decode_clip`: decode one video into N RGB frames (time-based sampling, rotation, resize, black/frozen statistics); decoder detection; frame transforms. |
+| `video_preprocessor.py` | `prepare_video_frames`: profile (8.1) -> quarantine by copy -> train/valid split -> decode every clip -> `.npz` frame cache + manifests + state + audit log; `load_frame_manifest`, `load_clip_frames`; CLI. |
+
+### Decoders
+
+Decoding compressed video (H.264, HEVC, VP9, AV1, MPEG-2...) needs ONE
+optional decoder in the virtual environment. Nothing is installed
+automatically and nothing is downloaded at run time.
+
+| Decoder | How to get it | Notes |
+|---|---|---|
+| `av` (PyAV) - recommended | `.\.venv\Scripts\python.exe -m pip install av` | Bundles FFmpeg, no other dependency, exact frame timestamps (variable frame rate is sampled by time). |
+| `cv2` (OpenCV) | `.\.venv\Scripts\python.exe -m pip install opencv-python-headless` | Depends on NumPy (pip may upgrade it). Timestamps from OpenCV. |
+| `ffmpeg` | FFmpeg executable on PATH | Raw RGB through a pipe; timestamps from the frame rate (flag `vfr_sampled_by_index` for VFR files). |
+| `builtin` | always available | AVI with uncompressed RGB (24/32-bit, top-down or bottom-up) or MJPEG frames only (NumPy + Pillow). |
+
+`decoder="auto"` uses `builtin` first for AVI files and then `av`,
+`cv2`, `ffmpeg` in that order. All decoders were cross-checked during
+development: they return identical frames for the same sample times on
+real H.264/VP9/MJPEG/MPEG-2 files (MP4, MOV, MKV, WebM, AVI, MPG,
+rotated, fragmented). Without a decoder, files that need one are
+quarantined with reason `decoder_missing` and the warning tells what to
+install. Known issue: OpenCV can crash on bottom-up uncompressed AVI; the
+built-in reader handles those files in `auto` mode.
+
+### Sampling and transforms
+
+- `num_frames`: an int, or `"auto"` = the largest of 8/16/32 frames that
+  every TRAIN clip provides according to its metadata (valid/test never
+  influence it).
+- `sampling="uniform"`: one frame at the centre of each of N equal time
+  segments; `"center"`: N consecutive frames around the middle. For each
+  target time the frame on screen at that time is used; times are
+  relative to the first decoded frame. Short clips repeat frames (flag
+  `frames_repeated`).
+- The container rotation (clockwise, Phase 8.1) is applied, then
+  `resize_mode` `letterbox` (default, black padding), `center_crop`,
+  `stretch`, or `none`; `frame_size` default 224.
+- Clip flags: `black_video` (all sampled frames darker than
+  `black_threshold`, quarantined by default), `black_frames`,
+  `frozen_video` (no motion between sampled frames, flag only unless
+  `quarantine_frozen`), `rotation_applied`, `frames_repeated`,
+  `duration_from_decode`, `vfr_sampled_by_index`.
+
+### Leakage safety
+
+- Split names are mapped (`train`, `valid`/`val`/`dev`, `test`); test
+  labels are dropped and never written.
+- Train/valid split with a recorded seed, stratified by label when
+  possible and grouped by SHA-256 so identical files never land on both
+  sides (Phase 7.2 split helper). A predefined `valid` split is kept.
+- Only TRAIN clips decide `num_frames="auto"` and the recorded
+  per-channel mean/std (`train_channel_stats`, pixel values in [0, 1]).
+- Originals are never modified; their size and modification time are
+  checked after the run.
+
+### Outputs
+
+```
+OUT/
+  frames/<split>/<label>/<row>_<name>.npz   frames uint8 (N, H, W, 3), timestamps, source_indices, target_times
+  frames_manifest.csv                        one row per cached clip (split, label, path, decoder, flags, brightness, motion)
+  split_manifest.csv                         every usable file with its split
+  quarantine_manifest.csv                    copied problem files and reasons
+  quarantine/files/...                       copies (originals untouched)
+  frames_state.json                          config, num_frames, frame shape, train-only channel stats, split info, counts
+  audit_log.jsonl                            every decision
+```
+
+### Usage
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install av
+.\.venv\Scripts\python.exe -m src.video.video_preprocessor D:\data\videos --output D:\work\video_frames --num-frames auto --frame-size 224 --seed 42
+.\.venv\Scripts\python.exe -m src.video.video_preprocessor D:\data\train.csv --path-column file --label-column label --output D:\work\video_frames_112 --frame-size 112 --num-frames 16 --decoder av
+```
+
+Python:
+
+```python
+from src.video import VideoFrameConfig, prepare_video_frames, load_frame_manifest, load_clip_frames
+result = prepare_video_frames("D:/data/videos", "D:/work/video_frames", VideoFrameConfig(num_frames=16, frame_size=112))
+manifest, state = load_frame_manifest("D:/work/video_frames")
+clip = load_clip_frames("D:/work/video_frames", manifest["frames_path"][0])["frames"]
+```
+
+### Phase 8.2 limitations
+
+- Decoding is sequential from the start of each clip up to the last
+  sampled time (no seeking): long videos are slow. Fine for typical
+  competition clips; very long videos should be cut first.
+- Disk use: 16 frames x 224 x 224 x 3 bytes is about 2.4 MB per clip
+  before compression; use `--frame-size 112` for large datasets.
+- Black/frozen checks look at the sampled frames only.
+- Backend decoders are tested only where installed (3 tests skip
+  otherwise); the built-in AVI reader is always tested.
+- No augmentation (that belongs to training in Phase 8.5).
+
 ## Planned sub-phases (not implemented)
 
-- 8.2 Frame extraction and preprocessing: decode with an optional backend
-  (OpenCV, PyAV or FFmpeg) plus a built-in reader for uncompressed and
-  MJPEG AVI; time-based uniform sampling of N frames per clip (handles
-  variable frame rate and rotation), resize/letterbox, frame cache,
-  black/frozen-frame checks, quarantine applied, SHA-256-grouped
-  stratified train/valid split, JSONL audit log.
-- 8.3 Clip features: per-frame features (colour/brightness statistics,
+- 8.3 Clip features: per-frame colour/brightness statistics,
   frame-difference motion statistics, optional embeddings from a local
-  Stage 5 vision backbone, no downloads) pooled over time (mean, std,
-  max) into a tabular feature matrix; cache; train-only statistics.
+  Stage 5 vision backbone (no downloads), pooled over time (mean, std,
+  max) into a tabular feature matrix; train-only statistics; reads the
+  Phase 8.2 cache.
 - 8.4 Classical baseline on the 8.3 clip features (majority reference,
   logistic regression, linear SVC, random forest, optional LightGBM);
   validation metrics, per-class report, confusion matrix.
 - 8.5 Optional local temporal model (PyTorch lazy import, trained from
   scratch, no downloads): small temporal CNN/GRU on frame-feature
-  sequences or a tiny 3D CNN on sampled frames; early stopping on a
-  train holdout; comparison with 8.4.
+  sequences or a tiny 3D CNN on the cached frames; train-only
+  augmentation; early stopping on a train holdout; comparison with 8.4.
 - 8.6 End-to-end pipeline, competition metrics, submission, CLI;
   Stage 8 READY only after a passing full regression.
 

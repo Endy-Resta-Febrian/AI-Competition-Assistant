@@ -264,8 +264,13 @@ def write_synthetic_avi(
     audio_sample_rate=8000,
     truncate=False,
     seed=0,
+    codec="raw",
+    jpeg_quality=95,
+    bottom_up=False,
 ):
-    """Write an uncompressed RGB AVI (BI_RGB, bottom-up BGR rows).
+    """Write an AVI with uncompressed RGB (BI_RGB BGR rows, top-down by
+    default like FFmpeg, ``bottom_up=True`` for the classic layout) or,
+    with ``codec="mjpeg"``, JPEG-compressed frames (Pillow).
 
     ``frames`` may be an array (n, height, width, 3) of RGB uint8; by
     default ``synthetic_frames`` is used. ``truncate`` cuts the last
@@ -279,9 +284,33 @@ def write_synthetic_avi(
         raise ValueError("frames must have shape (n, height, width, 3).")
     num_frames, height, width = (int(frames.shape[0]), int(frames.shape[1]),
                                  int(frames.shape[2]))
+    if codec not in ("raw", "mjpeg"):
+        raise ValueError("codec must be 'raw' or 'mjpeg'.")
     row_bytes = width * 3
     stride = (row_bytes + 3) & ~3
     frame_size = stride * height
+    payloads = []
+    for frame in frames:
+        if codec == "raw":
+            bgr = frame[::-1, :, ::-1] if bottom_up else frame[:, :, ::-1]
+            rows = bgr.reshape(height, row_bytes)
+            if stride != row_bytes:
+                rows = np.pad(rows, ((0, 0), (0, stride - row_bytes)))
+            payloads.append(rows.tobytes())
+        else:
+            import io
+
+            from PIL import Image
+
+            buffer = io.BytesIO()
+            Image.fromarray(frame).save(buffer, format="JPEG",
+                                        quality=int(jpeg_quality))
+            payloads.append(buffer.getvalue())
+    if codec == "mjpeg":
+        frame_size = max(len(p) for p in payloads) if payloads else 0
+    fourcc = b"DIB " if codec == "raw" else b"MJPG"
+    compression = 0 if codec == "raw" else struct.unpack("<I", b"MJPG")[0]
+    chunk_id = b"00db" if codec == "raw" else b"00dc"
     scale, rate = 1000, int(round(float(fps) * 1000))
     usec = int(round(1_000_000 / float(fps)))
 
@@ -289,12 +318,14 @@ def write_synthetic_avi(
         "<10I", usec, frame_size * rate // scale, 0, 0x10, num_frames,
         0, 2 if with_audio else 1, frame_size, width, height,
     ) + b"\x00" * 16
-    strh_v = b"vids" + b"DIB " + struct.pack(
+    strh_v = b"vids" + fourcc + struct.pack(
         "<IHHIIIIIIIIhhhh", 0, 0, 0, 0, scale, rate, 0, num_frames,
         frame_size, 0xFFFFFFFF, 0, 0, 0, width, height,
     )
     strf_v = struct.pack(
-        "<IiiHHIIiiII", 40, width, height, 1, 24, 0, frame_size,
+        "<IiiHHIIiiII", 40, width,
+        height if (bottom_up or codec == "mjpeg") else -height, 1, 24,
+        compression, frame_size,
         0, 0, 0, 0,
     )
     strl = _riff_list(b"strl", _riff_chunk(b"strh", strh_v)
@@ -317,14 +348,10 @@ def write_synthetic_avi(
     movi_parts = []
     index_entries = []
     offset = 4
-    for frame in frames:
-        bgr = frame[::-1, :, ::-1]
-        rows = bgr.reshape(height, row_bytes)
-        if stride != row_bytes:
-            rows = np.pad(rows, ((0, 0), (0, stride - row_bytes)))
-        chunk = _riff_chunk(b"00db", rows.tobytes())
-        index_entries.append(struct.pack("<4sIII", b"00db", 0x10, offset,
-                                          frame_size))
+    for payload in payloads:
+        chunk = _riff_chunk(chunk_id, payload)
+        index_entries.append(struct.pack("<4sIII", chunk_id, 0x10, offset,
+                                          len(payload)))
         movi_parts.append(chunk)
         offset += len(chunk)
         if with_audio:

@@ -6,9 +6,25 @@ container metadata is parsed with the standard library; other containers
 use an optional backend (ffprobe, OpenCV, or PyAV) when one is present.
 No frame is decoded in Phase 8.1. ``video_synthetic`` writes tiny valid
 test videos without an encoder.
+Phase 8.2: frame decoding (optional PyAV, OpenCV or FFmpeg; built-in
+reader for uncompressed/MJPEG AVI), time-based frame sampling, rotation,
+resize, black/frozen checks, and a leakage-safe frame cache (quarantine
+by copy, SHA-256-grouped split, train-only statistics, audit log).
 All components are read-only with respect to the original dataset.
 """
 
+from src.video.video_frames import (
+    ClipFrames,
+    VideoDecodeError,
+    VideoDecoderMissingError,
+    available_video_decoders,
+    decode_clip,
+    frame_statistics,
+    resize_frame,
+    rotate_frame,
+    select_frames,
+    target_times,
+)
 from src.video.video_inspector import (
     ALL_STATUSES,
     SUPPORTED_VIDEO_EXTENSIONS,
@@ -23,6 +39,14 @@ from src.video.video_inspector import (
     sniff_video_format,
 )
 from src.video.video_loader import VideoDataset, load_video_dataset
+from src.video.video_preprocessor import (
+    PreparedVideoFrames,
+    VideoFrameConfig,
+    VideoPreprocessingAuditLog,
+    load_clip_frames,
+    load_frame_manifest,
+    prepare_video_frames,
+)
 from src.video.video_profiler import (
     VideoProfiler,
     format_video_profile_summary,
@@ -40,6 +64,22 @@ from src.video.video_synthetic import (
 
 __all__ = [
     "ALL_STATUSES",
+    "ClipFrames",
+    "PreparedVideoFrames",
+    "VideoDecodeError",
+    "VideoDecoderMissingError",
+    "VideoFrameConfig",
+    "VideoPreprocessingAuditLog",
+    "available_video_decoders",
+    "decode_clip",
+    "frame_statistics",
+    "load_clip_frames",
+    "load_frame_manifest",
+    "prepare_video_frames",
+    "resize_frame",
+    "rotate_frame",
+    "select_frames",
+    "target_times",
     "SUPPORTED_VIDEO_EXTENSIONS",
     "VideoDataset",
     "VideoFormatError",
