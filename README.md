@@ -22,7 +22,8 @@ A modular, local-first AI assistant for machine learning and data science compet
 | 6 | NLP / Text Intelligence | READY |
 | 7 | Audio Intelligence | READY |
 | 8 | Video Intelligence | READY |
-| 9-18 | Future development | PENDING |
+| 9 | Multimodal Intelligence | READY |
+| 10-18 | Future development | PENDING |
 
 See [Master Roadmap](docs/ROADMAP.md). Phase status is governed by the corresponding checkpoint and fresh regression evidence.
 

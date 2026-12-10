@@ -162,7 +162,9 @@ class CompetitionAssistant:
 
 
 
-            self.agent_registry = create_default_tool_registry()
+            self.agent_registry = create_default_tool_registry(
+                include_multimodal=True,
+            )
 
 
 
@@ -436,6 +438,31 @@ class CompetitionAssistant:
         print(f"Report        : {results.get('report_path', 'Not saved')}")
         return results
 
+
+    def run_multimodal(self, raw_arguments):
+        """Phase 9.6: Stage 9 multimodal pipeline (writes only to --output)."""
+        if not raw_arguments:
+            print(
+                "Gunakan: /multimodal SOURCE --output FOLDER "
+                "[--modality MODALITY=COL] [--id-column ID] "
+                "[--label-column LABEL] [--split-column SPLIT] "
+                "[--sample-submission CSV] [--neural auto|on|off]"
+            )
+            return None
+        from src.multimodal.multimodal_pipeline import main as multimodal_main
+
+        try:
+            tokens = shlex.split(raw_arguments, posix=False)
+            tokens = [token.strip('"').strip("'") for token in tokens]
+            code = multimodal_main(tokens)
+        except SystemExit as exit_error:
+            code = exit_error.code
+        except Exception as error:
+            print(f"\nMultimodal pipeline error: {error}")
+            return None
+        if code not in (0, None):
+            print(f"\nMultimodal pipeline berhenti (kode {code}).")
+        return code
 
     def run_regression(self, file_path, target):
 
@@ -1122,6 +1149,8 @@ Perintah:
 
                               Menjalankan ML regression lengkap
 
+  /multimodal SOURCE --output FOLDER [opsi]
+                              Pipeline multimodal Stage 9 (fusi + submission)
   /technical-evaluation PATH_TO_SPEC.json
 
                               Menjalankan evaluasi teknis kompetisi
@@ -1451,6 +1480,12 @@ Contoh:
                     continue
 
 
+
+                if command == "/multimodal" or command.startswith(
+                    "/multimodal "
+                ):
+                    self.run_multimodal(command[len("/multimodal"):].strip())
+                    continue
 
                 if command == "/dataset-intelligence":
                     print(
