@@ -2,8 +2,9 @@
 
 Status: Stage 7 is IN PROGRESS. Phase 7.1 (dataset loader, file
 inspector, and dataset profiler), Phase 7.2 (audio preprocessing),
-Phase 7.3 (feature extraction), and Phase 7.4 (classical baseline) are
-implemented. Stage 7 is NOT READY.
+Phase 7.3 (feature extraction), Phase 7.4 (classical baseline), and
+Phase 7.5 (local neural model, optional PyTorch) are implemented.
+Stage 7 is NOT READY.
 
 ## Phase 7.1 - Loader, Inspector, Profiler
 
@@ -255,15 +256,59 @@ Options: `--models`, `--metrics`, `--primary-metric`, `--seed`,
 - Reported metrics are validation metrics on the data provided. They are
   not a claim about real-world or leaderboard accuracy. Tests use
   synthetic tones of different frequencies, which are easy to separate.
-- Summary features discard temporal order; a neural model on log-mel
-  spectrograms is planned for Phase 7.5.
+- Summary features discard temporal order; Phase 7.5 adds a small CNN on
+  log-mel spectrograms.
 - Trained models are not saved to disk; the next phase can refit them from
   the recorded configuration and seed.
 - Not wired into the orchestrator or agent tools.
 
+## Phase 7.5 - Local Neural Audio Model (small CNN on log-mel)
+
+Module: `src/audio/audio_neural.py`. PyTorch is OPTIONAL and imported
+lazily: without it, config, input loading, estimates and the comparison
+still work, and training raises `AudioNeuralDependencyError` with a clear
+message. Nothing is downloaded, no cloud service is used, and initial
+weights can only come from a local file.
+
+| Piece | Purpose |
+|---|---|
+| `load_log_mel_inputs` | Log-mel spectrogram for every row of a Phase 7.3 output folder, aligned with `features.csv`: saved `frames/` first, then the `.npz` cache, else recomputed from `source_path` with the exact Phase 7.3 config (sha256 checked). Same rows and split as the Phase 7.4 baseline. |
+| `AudioNeuralConfig` | Validated options recorded in every report: `seed`, `device` (`auto`, `cpu`, `cuda`, `cuda:N`), `epochs`, `batch_size`, `learning_rate`, `weight_decay`, `channels`, `dropout`, `max_frames`, `holdout_fraction`, `early_stopping_patience`, `monitor` (`loss`, `accuracy`, `macro_f1`), `class_weight`, `augment_time_shift`, `augment_noise_std`, `use_amp`, `max_memory_fraction`, `init_weights_path`. |
+| `AudioNeuralClassifier` | Small 2-D CNN trained from scratch (Conv-BatchNorm-ReLU-MaxPool blocks, global average pooling, linear head). Per-mel-band normalisation from the train fit part only. Early stopping on a holdout taken from TRAIN (grouped by file), never from valid; the best epoch is restored. Augmentation (random time shift, Gaussian noise) on training batches only. `predict_proba`, `predict`, `release`, `save`. |
+| `estimate_cnn_parameters`, `estimate_cnn_memory_mb` | Exact parameter count and rough training/inference VRAM/RAM estimate; on CUDA, training stops early with `MemoryError` when the estimate exceeds `max_memory_fraction` of free memory. |
+| `run_audio_neural` | Fit on train, evaluate on valid with the Phase 7.4 metrics (accuracy, macro/weighted F1, per-class report, confusion matrix; per-file averaging of segment probabilities), predict test with labels blanked. Report holds seed, config, history, resources, leakage guards, Phase 7.3 `config_id`, versions. Only one model is in memory at a time; the model is released after prediction unless `keep_model=True`. |
+| `load_audio_baseline_report`, `compare_with_audio_baseline` | Read a Phase 7.4 `baseline_report.json` (or pick the recommended model from a 7.4 output folder) and compare metrics on the same validation split; mismatched rows, level, labels or `config_id` make `comparable` false. |
+| `save_audio_neural_artifacts`, `load_audio_neural_classifier` | `neural_report.json`, `training_history.csv`, `valid_predictions.csv`, `test_predictions.csv`, `comparison_with_baseline.json`, optional `model/` (`model_state.pt` + `model_metadata.json`) in a NEW or empty folder; loading uses `torch.load(weights_only=True)` from a local folder. |
+
+CLI:
+
+```
+.\.venv\Scripts\python.exe -m src.audio.audio_neural D:/work/audio_features --output D:/work/audio_neural --baseline D:/work/audio_baseline --epochs 30 --batch-size 32 --device auto --seed 42
+```
+
+Options: `--baseline`, `--baseline-model`, `--metrics`, `--level`,
+`--seed`, `--device`, `--epochs`, `--batch-size`, `--learning-rate`,
+`--weight-decay`, `--channels` (e.g. `16,32,64`), `--dropout`,
+`--max-frames`, `--holdout-fraction`, `--patience`, `--monitor`,
+`--class-weight`, `--time-shift`, `--noise-std`, `--amp`,
+`--init-weights`, `--frame-source` (`auto`, `frames`, `cache`,
+`recompute`), `--save-model`.
+
+### Phase 7.5 limitations
+
+- Trained from scratch without pretraining. On small datasets a CNN
+  usually does NOT beat the Phase 7.4 classical baseline; use the
+  comparison before choosing it.
+- One validation split; small metric differences can be noise. Reported
+  metrics are not a claim about real-world or leaderboard accuracy.
+  Tests use synthetic tones and synthetic spectrograms.
+- Memory figures are estimates, not measurements (peak CUDA memory is
+  recorded after training on GPU).
+- Inputs are cropped (start kept) or zero-padded to `max_frames`; long
+  recordings should be chunked in Phase 7.2.
+- Not wired into the orchestrator or agent tools.
+
 ## Planned sub-phases (not implemented)
 
-- 7.5 Local neural model: small CNN on log-mel (optional torch, scratch
-  init, CPU/GPU), optional local pretrained folder, no downloads.
 - 7.6 End-to-end pipeline, competition metrics, submission file, CLI,
   readiness; Stage 7 READY only after a passing full regression.

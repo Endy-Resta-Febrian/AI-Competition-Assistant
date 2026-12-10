@@ -2,7 +2,7 @@
 
 Date: 2026-12-10
 
-Stage 7 status: IN PROGRESS. Phase 7.1, Phase 7.2, Phase 7.3, and Phase 7.4 are complete.
+Stage 7 status: IN PROGRESS. Phase 7.1, Phase 7.2, Phase 7.3, Phase 7.4, and Phase 7.5 are complete.
 Stage 7 is NOT READY.
 
 ## Completed Capability - Audio Loader, Inspector and Profiler (Phase 7.1)
@@ -227,11 +227,74 @@ Stage 7 is NOT READY.
 - Trained models are not saved to disk (refit from the recorded config).
 - Not wired into the orchestrator or agent tools.
 
+## Completed Capability - Local Neural Audio Model (Phase 7.5)
+
+### Implementation
+- Added `src/audio/audio_neural.py` (PyTorch OPTIONAL via lazy import with a
+  clear `AudioNeuralDependencyError`; no new dependency, no download, no
+  cloud; initial weights only from a local file):
+  - `load_log_mel_inputs`: log-mel spectrogram for every row of the Phase
+    7.3 output folder, aligned with `features.csv` (saved frames, then the
+    `.npz` cache, else recomputed from `source_path` with the exact 7.3
+    config and a sha256 check). Same rows and split as Phase 7.4.
+  - `AudioNeuralConfig`: validated, JSON-serializable options (seed,
+    device auto/cpu/cuda, epochs, batch size, learning rate, weight decay,
+    CNN channels, dropout, max_frames, holdout fraction, patience, monitor,
+    class weight, time-shift/noise augmentation, AMP, memory fraction,
+    local init weights).
+  - `AudioNeuralClassifier`: small CNN trained from scratch on log-mel;
+    per-mel-band normalisation from the train fit part only; early
+    stopping on a holdout from TRAIN grouped by file (valid never used),
+    best epoch restored; augmentation on training batches only;
+    `release()`; only one neural model in memory at a time.
+  - `estimate_cnn_parameters` / `estimate_cnn_memory_mb`: exact parameter
+    count and rough VRAM/RAM estimate; CUDA training refuses to start when
+    the estimate exceeds `max_memory_fraction` of free memory.
+  - `run_audio_neural`: train, validate with the Phase 7.4 metrics
+    (accuracy, macro/weighted F1, per-class report, confusion matrix,
+    per-file averaging), predict test with labels blanked; JSON report
+    with seed, config, history, resources, leakage guards, versions.
+  - `compare_with_audio_baseline` / `load_audio_baseline_report`: metric
+    differences against a Phase 7.4 report on the same validation split
+    with comparability checks.
+  - `save_audio_neural_artifacts`, `load_audio_neural_classifier`, CLI
+    `python -m src.audio.audio_neural FEATURES_DIR --output OUT_DIR
+    [--baseline BASELINE_DIR]`; never overwrites.
+- Updated `src/audio/__init__.py` exports and `docs/audio/README.md`.
+- Added tests: `tests/test_audio_neural_core.py` (no torch needed) and
+  `tests/test_audio_neural_training.py` (skipped without torch; the CUDA
+  test is skipped without a GPU) - 34 tests: config validation,
+  estimates, missing-torch error, log-mel loading (frames/cache/recompute
+  agree), comparison checks, determinism, early stopping from train only,
+  augmentation, one model in memory, save/load and local init weights,
+  test labels never used, end-to-end synthetic tones through Phase 7.2 ->
+  7.3 -> 7.4 + 7.5, CLI.
+
+### Regression Test Verification
+- Command:
+  `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"`
+- Tests run: 1605
+- Skipped: 6
+- Result line: `OK (skipped=6)`
+- Duration: 215.6 seconds.
+- PyTorch in .venv: torch 2.14.1+cu130, CUDA available: True
+- Phase 7.5 status: COMPLETE (full regression passed)
+
+### Backup
+- Backup directory: `D:\AI-Competition-Assistant-Backups\Phase7\phase7_5_audio_neural_20261210_080559`
+
+### Known Limitations
+- Trained from scratch without pretraining: on small datasets a CNN usually
+  does not beat the Phase 7.4 classical baseline. Use the comparison.
+- One validation split; metrics are not a claim about real-world or
+  leaderboard accuracy. Tests use synthetic tones and spectrograms.
+- Memory figures are estimates, not measurements.
+- Inputs are cropped or zero-padded to max_frames.
+- Not wired into the orchestrator or agent tools.
+
 ## Planned Next Sub-phases (not implemented)
-- 7.5 Local neural model: small CNN on log-mel (optional torch, no
-  downloads).
 - 7.6 End-to-end pipeline, competition metrics, submission, CLI,
   readiness. Stage 7 READY only after a passing full regression.
 
 ## Current Decision
-Phase 7.1, Phase 7.2, Phase 7.3, and Phase 7.4 are complete (full regression passed). Stage 7 - Audio Intelligence stays IN PROGRESS. Next: Phase 7.5 local neural audio model.
+Phase 7.1, Phase 7.2, Phase 7.3, Phase 7.4, and Phase 7.5 are complete (full regression passed). Stage 7 - Audio Intelligence stays IN PROGRESS. Next: Phase 7.6 end-to-end pipeline and submission.

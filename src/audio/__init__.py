@@ -11,6 +11,11 @@ Phase 7.4: classical baseline on the 7.3 features (majority reference,
 logistic regression, linear SVC, random forest, optional LightGBM) with
 train-only scaling, per-file score averaging, validation metrics, and
 test predictions without test labels.
+Phase 7.5: optional local neural model (small CNN trained from scratch on
+the log-mel spectrograms of the 7.3 rows; PyTorch imported lazily, no
+downloads) with train-only normalisation, early stopping on a holdout
+from train, the same validation metrics as 7.4, and a comparison with
+the 7.4 baseline.
 All components are read-only with respect to the original dataset.
 """
 
@@ -68,6 +73,23 @@ from src.audio.audio_preprocessor import (
     trim_silence,
     write_wav,
 )
+from src.audio.audio_neural import (
+    AudioLogMelData,
+    AudioNeuralClassifier,
+    AudioNeuralConfig,
+    AudioNeuralDependencyError,
+    AudioNeuralResult,
+    check_audio_neural_dependencies,
+    compare_with_audio_baseline,
+    estimate_cnn_memory_mb,
+    estimate_cnn_parameters,
+    load_audio_baseline_report,
+    load_audio_neural_classifier,
+    load_log_mel_inputs,
+    run_audio_neural,
+    save_audio_neural_artifacts,
+    torch_available,
+)
 from src.audio.audio_profiler import (
     AudioProfiler,
     format_audio_profile_summary,
@@ -90,6 +112,11 @@ __all__ = [
     "AudioFeatureExtractor",
     "AudioFeatureResult",
     "AudioFormatError",
+    "AudioLogMelData",
+    "AudioNeuralClassifier",
+    "AudioNeuralConfig",
+    "AudioNeuralDependencyError",
+    "AudioNeuralResult",
     "AudioPreprocessingAuditLog",
     "AudioPreprocessingConfig",
     "AudioPreprocessor",
@@ -99,9 +126,13 @@ __all__ = [
     "SUPPORTED_AUDIO_EXTENSIONS",
     "aggregate_segment_scores",
     "available_audio_backends",
+    "check_audio_neural_dependencies",
     "chunk_signal",
+    "compare_with_audio_baseline",
     "compute_deltas",
     "decode_audio",
+    "estimate_cnn_memory_mb",
+    "estimate_cnn_parameters",
     "evaluate_audio_predictions",
     "extract_audio_features",
     "file_sha256",
@@ -109,8 +140,11 @@ __all__ = [
     "fix_length",
     "format_audio_profile_summary",
     "inspect_audio_file",
+    "load_audio_baseline_report",
     "load_audio_dataset",
+    "load_audio_neural_classifier",
     "load_feature_table",
+    "load_log_mel_inputs",
     "log_mel_spectrogram",
     "mel_filterbank",
     "mfcc",
@@ -123,12 +157,15 @@ __all__ = [
     "resample_audio",
     "run_audio_baseline",
     "run_audio_baselines",
+    "run_audio_neural",
     "save_audio_baseline_artifacts",
+    "save_audio_neural_artifacts",
     "save_audio_profile",
     "select_usable_records",
     "split_audio_train_valid",
     "stft_power",
     "to_mono",
+    "torch_available",
     "trim_silence",
     "write_wav",
 ]

@@ -66,8 +66,9 @@ See [NLP Documentation](docs/nlp/README.md).
 - Phase 7.2: leakage-safe audio preprocessing (decode, mono, resample, silence trim, peak/RMS normalisation, fixed length or chunks), SHA-256-grouped stratified train/valid split with recorded seed, quarantine by copy, processed WAV output to a separate folder, JSONL audit log: `python -m src.audio.audio_preprocessor`.
 - Phase 7.3: audio feature extraction with NumPy/SciPy only (STFT, mel filterbank, log-mel, MFCC + deltas, ZCR, spectral centroid/rolloff, RMS) summarised into a tabular feature matrix with recorded parameters, optional .npz cache, train-only scaler statistics, quarantine of failed files: `python -m src.audio.audio_features`.
 - Phase 7.4: classical audio baseline on the Phase 7.3 features (majority-class reference, LogisticRegression, LinearSVC, RandomForest, optional LightGBM) with train-only scaling, per-file score averaging, validation accuracy/macro F1/weighted F1, per-class report and confusion matrix, test predictions without test labels, model comparison and a simple recommendation: `python -m src.audio.audio_baseline`.
+- Phase 7.5: optional local neural audio model (small CNN trained from scratch on log-mel spectrograms of the Phase 7.3 rows; PyTorch lazy import, no downloads) with train-only normalisation, early stopping on a holdout from train, optional train-only augmentation, VRAM/RAM estimate, one model in memory at a time, the Phase 7.4 validation metrics, and a comparison with the Phase 7.4 baseline: `python -m src.audio.audio_neural`.
 
-Stage 7 is not READY: a local neural model and submission are planned for Phase 7.5 onward.
+Stage 7 is not READY: the end-to-end pipeline and submission are planned for Phase 7.6.
 
 See [Audio Documentation](docs/audio/README.md).
 
