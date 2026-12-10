@@ -523,3 +523,19 @@ NOT changed by this delivery.
 - The agent tools are cache-only; the agent cannot refresh the cache.
 - `/model-discovery` splits arguments like `/multimodal` (Windows-style
   quoting); paths with spaces need quotes.
+
+## Current Decision - Stage 10
+
+Stage 10 - Hugging Face Model Discovery is READY as of 2026-12-11.
+
+Evidence: Phase 10.1-10.6 capabilities above, and the full regression run
+on the project machine: 2025 tests, `OK (skipped=9)` (skipped:
+9).
+
+READY covers the scope listed above (metadata-only model discovery from
+the Hub API and local folders, task-based ranking, heuristic license
+review, competition policy check from the user-filled policy file,
+hardware fit estimate, combined report, read-only agent tools and the
+/model-discovery command). It is not legal advice, UNKNOWN is never
+permission, live Hub access and GPU behaviour were not covered by the
+offline tests, and the known limitations of each phase still apply.
