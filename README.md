@@ -21,7 +21,8 @@ A modular, local-first AI assistant for machine learning and data science compet
 | 5 | Computer Vision Intelligence | READY |
 | 6 | NLP / Text Intelligence | READY |
 | 7 | Audio Intelligence | READY |
-| 8-18 | Future development | PENDING |
+| 8 | Video Intelligence | IN PROGRESS |
+| 9-18 | Future development | PENDING |
 
 See [Master Roadmap](docs/ROADMAP.md). Phase status is governed by the corresponding checkpoint and fresh regression evidence.
 
@@ -72,6 +73,13 @@ See [NLP Documentation](docs/nlp/README.md).
 Stage 7 is READY (2026-12-10, full regression 1638 tests, skipped: 6). Important boundaries: classification only; single validation split; synthetic tests validate execution paths, not real-world accuracy; not wired into the interactive orchestrator or agent tools.
 
 See [Audio Documentation](docs/audio/README.md).
+
+### Video Intelligence (Stage 8, in progress)
+- Phase 8.1: video dataset loader (folder or CSV manifest), file inspector (MP4/MOV, AVI, MKV/WebM metadata built-in; MPEG-TS/PS, WMV, FLV, OGV with optional ffprobe/OpenCV/PyAV), and read-only profiler with resolution, frame-rate, rotation, duration, frame-count, label-imbalance, exact-duplicate, frame-sampling-hint, and quarantine (copy-only) reports: `python -m src.video.video_profiler`.
+
+Stage 8 is not READY: frame extraction, features, models, and submission are planned for Phase 8.2 onward.
+
+See [Video Documentation](docs/video/README.md).
 
 ## Technology Stack
 
@@ -165,6 +173,7 @@ AI-Competition-Assistant/
 - [Master Roadmap](docs/ROADMAP.md)
 - [Vision Architecture and Workflow](docs/vision/README.md)
 - [Audio Documentation (Stage 7)](docs/audio/README.md)
+- [Video Documentation (Stage 8, in progress)](docs/video/README.md)
 - [Agent Architecture](docs/agent/ARCHITECTURE.md)
 - [Agent Security](docs/agent/SECURITY.md)
 
