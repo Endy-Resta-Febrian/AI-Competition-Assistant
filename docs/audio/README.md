@@ -1,8 +1,8 @@
 # Audio Intelligence (Stage 7)
 
 Status: Stage 7 is IN PROGRESS. Phase 7.1 (dataset loader, file
-inspector, and dataset profiler) and Phase 7.2 (audio preprocessing) are
-implemented. Stage 7 is NOT READY.
+inspector, and dataset profiler), Phase 7.2 (audio preprocessing), and
+Phase 7.3 (feature extraction) are implemented. Stage 7 is NOT READY.
 
 ## Phase 7.1 - Loader, Inspector, Profiler
 
@@ -156,10 +156,72 @@ manifests `--path-column`, `--label-column`, `--split-column`,
   optional backend is installed; synthetic tests use WAV files.
 - Not wired into the orchestrator or agent tools.
 
+## Phase 7.3 - Audio Feature Extraction
+
+Module: `src/audio/audio_features.py`. NumPy and SciPy only; `librosa` and
+`torchaudio` are not required (they are used only by optional comparison
+tests when installed).
+
+| Piece | Purpose |
+|---|---|
+| `stft_power` | Framed, windowed real FFT (Hann default, centre padding) returning a power or magnitude spectrogram `(n_fft // 2 + 1, n_frames)`; `1 + len // hop` frames when centred. |
+| `mel_filterbank` | Triangular mel filters `(n_mels, n_fft // 2 + 1)`, Slaney (default) or HTK mel scale, optional Slaney area normalisation, `fmin`/`fmax`. |
+| `power_to_db` / `log_mel_spectrogram` | `10 * log10(max(S, amin) / ref)` with optional `top_db` clipping (default 80 dB). |
+| `mfcc` | Orthonormal DCT-II (`scipy.fft.dct`) of the log-mel spectrogram, first `n_mfcc` coefficients, optional liftering. |
+| `compute_deltas` | Savitzky-Golay first/second derivative over time (`width` 9, `mode="interp"`). |
+| Frame descriptors | `zero_crossing_rate`, `rms_energy`, `spectral_centroid` (Hz), `spectral_rolloff` (Hz, 85 % default). Silent frames give 0, never NaN. |
+| `AudioFeatureConfig` | Validated, JSON-serializable parameters (`sample_rate`, `n_fft`, `hop_length`, `win_length`, `window`, `n_mels`, `fmin`, `fmax`, `mel_scale`, `top_db`, `n_mfcc`, `lifter`, delta options, `stats`) with a stable `config_id` hash. |
+| `AudioFeatureExtractor` | Frame-level arrays and a fixed-length summary vector: per-coefficient statistics (default mean and std) of MFCC, MFCC delta, log-mel bands, ZCR, RMS, centroid, rolloff, plus `duration_seconds` and `n_frames`. Column names such as `mfcc_00_mean`, `logmel_23_std`, `zcr_mean`. |
+| `extract_audio_features` | Dataset helper: reads a Phase 7.2 output folder (`processed_manifest.csv`), a CSV manifest, or a folder of audio files, and writes the feature table to a NEW output folder. |
+
+Outputs in the (new, empty) output folder:
+
+```
+features.csv              id columns (row, segment, split, label, relative_path,
+                          source_path, sample_rate, sha256) + feature columns
+feature_matrix.npz        X (float64), feature_names, row, segment, split, label
+feature_names.json        column order of X
+feature_scaler.json       mean/std per feature fitted on TRAIN rows only (not applied)
+feature_failures.csv      files that failed, with reason and quarantine copy
+quarantine/files/...      copies of failed files (originals untouched)
+feature_state.json        config, config_id, counts, cache stats, library versions
+audit_log.jsonl           every decision
+cache/<sha256>_<config_id>.npz   optional frame-level cache (--cache)
+frames/row<r>_seg<s>.npz         optional frame-level arrays (--save-frames)
+```
+
+Rules: input files are only read (size and mtime are checked before and
+after, `originals_unchanged`); the output folder must be new or empty and
+outside the source folder; labels of rows with split `test` are never
+written; failures are quarantined with reason `missing`,
+`dependency_missing`, `decode_failed`, or `feature_failed`. The results
+are deterministic for the same input and configuration.
+
+CLI:
+
+```
+.\.venv\Scripts\python.exe -m src.audio.audio_features D:/work/audio_prepared --output D:/work/audio_features --n-fft 512 --hop-length 160 --n-mels 40 --n-mfcc 13 --cache
+```
+
+Options: `--sample-rate`, `--n-fft`, `--hop-length`, `--win-length`,
+`--window`, `--n-mels`, `--n-mfcc`, `--fmin`, `--fmax`, `--mel-scale`,
+`--top-db`, `--no-delta`, `--delta2`, `--no-log-mel-stats`, `--stats`
+(comma list of mean, std, min, max, median), `--cache`, `--cache-dir`,
+`--save-frames`, and for CSV manifests `--path-column`, `--label-column`,
+`--split-column`, `--audio-root`.
+
+### Phase 7.3 limitations
+
+- Features are generic signal descriptors; they say nothing about the
+  accuracy a model will reach on a real competition dataset.
+- Tests use synthetic sine/noise signals. Agreement with librosa is
+  checked only when librosa is installed (not part of the default
+  environment).
+- Summary statistics discard temporal order; sequence models come later.
+- Not wired into the orchestrator or agent tools.
+
 ## Planned sub-phases (not implemented)
 
-- 7.3 Feature extraction: log-mel spectrogram and MFCC with NumPy/SciPy,
-  feature cache on D:, statistics fitted on train only.
 - 7.4 Classical baseline: MFCC summary statistics + scikit-learn /
   LightGBM, metrics and majority-class reference.
 - 7.5 Local neural model: small CNN on log-mel (optional torch, scratch

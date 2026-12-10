@@ -2,7 +2,7 @@
 
 Date: 2026-12-10
 
-Stage 7 status: IN PROGRESS. Phase 7.1 and Phase 7.2 are complete.
+Stage 7 status: IN PROGRESS. Phase 7.1, Phase 7.2, and Phase 7.3 are complete.
 Stage 7 is NOT READY.
 
 ## Completed Capability - Audio Loader, Inspector and Profiler (Phase 7.1)
@@ -110,14 +110,69 @@ Stage 7 is NOT READY.
 - Duplicate grouping uses exact SHA-256 only (no near-duplicate audio).
 - Not wired into the orchestrator or agent tools.
 
+## Completed Capability - Audio Feature Extraction (Phase 7.3)
+
+### Implementation
+- Added `src/audio/audio_features.py` (NumPy/SciPy only, no new
+  dependency; librosa/torchaudio are optional and only used by comparison
+  tests when installed):
+  - `stft_power` (framed, windowed real FFT, centre padding),
+    `mel_filterbank` (Slaney or HTK mel scale, Slaney area norm),
+    `power_to_db` (amin, top_db), `log_mel_spectrogram`, `mfcc`
+    (orthonormal DCT-II, optional lifter), `compute_deltas`
+    (Savitzky-Golay, delta and delta-delta).
+  - Frame descriptors: `zero_crossing_rate`, `rms_energy`,
+    `spectral_centroid`, `spectral_rolloff` (silence gives 0, not NaN).
+  - `AudioFeatureConfig`: validated, JSON-serializable parameters
+    (n_fft, hop_length, win_length, window, n_mels, fmin, fmax, mel
+    scale, top_db, n_mfcc, lifter, delta options, summary stats) with a
+    stable `config_id` hash recorded in every output.
+  - `AudioFeatureExtractor`: frame-level arrays and a fixed-length
+    summary vector (default mean/std per MFCC, MFCC delta, log-mel band,
+    ZCR, RMS, centroid, rolloff, plus duration and frame count) with
+    stable column names.
+  - `extract_audio_features` + CLI `python -m src.audio.audio_features`:
+    reads a Phase 7.2 output folder (`processed_manifest.csv`), a CSV
+    manifest, or an audio folder; writes `features.csv`,
+    `feature_matrix.npz`, `feature_names.json`, `feature_scaler.json`
+    (mean/std fitted on TRAIN rows only, not applied),
+    `feature_failures.csv`, `feature_state.json`, and `audit_log.jsonl`
+    to a new folder; optional `.npz` cache keyed by SHA-256 + config_id;
+    failed files are copied to `quarantine/` with a reason; test labels
+    are never written; input files are only read (checked before/after).
+- Updated `src/audio/__init__.py` exports and `docs/audio/README.md`.
+- Added tests: `tests/test_audio_features_signal.py`,
+  `tests/test_audio_features_pipeline.py` (37 tests, synthetic sine/noise
+  signals with values derived by hand, determinism, cache, quarantine,
+  CLI; librosa/torchaudio comparisons are skipped when not installed).
+
+### Regression Test Verification
+- Command:
+  `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"`
+- Tests run: 1546
+- Skipped: 5
+- Result line: `OK (skipped=5)`
+- Duration: 83.3 seconds.
+- Phase 7.3 status: COMPLETE (full regression passed)
+
+### Backup
+- Backup directory: `D:\AI-Competition-Assistant-Backups\Phase7\phase7_3_audio_features_20261210_072322`
+
+### Known Limitations
+- Features are generic signal descriptors; no claim is made about the
+  accuracy any model will reach on a real competition dataset.
+- Tests use synthetic signals; agreement with librosa is only checked
+  when librosa is installed (not part of the default environment).
+- Summary statistics discard temporal order.
+- Not wired into the orchestrator or agent tools.
+
 ## Planned Next Sub-phases (not implemented)
-- 7.3 Feature extraction: log-mel spectrogram and MFCC (NumPy/SciPy),
-  feature cache, train-only statistics.
-- 7.4 Classical baseline: MFCC statistics + scikit-learn/LightGBM.
+- 7.4 Classical baseline: MFCC summary statistics + scikit-learn/LightGBM,
+  metrics and majority-class reference.
 - 7.5 Local neural model: small CNN on log-mel (optional torch, no
   downloads).
 - 7.6 End-to-end pipeline, competition metrics, submission, CLI,
   readiness. Stage 7 READY only after a passing full regression.
 
 ## Current Decision
-Phase 7.1 and Phase 7.2 are complete (full regression passed). Stage 7 - Audio Intelligence stays IN PROGRESS. Next: Phase 7.3 audio feature extraction.
+Phase 7.1, Phase 7.2, and Phase 7.3 are complete (full regression passed). Stage 7 - Audio Intelligence stays IN PROGRESS. Next: Phase 7.4 classical audio baseline.

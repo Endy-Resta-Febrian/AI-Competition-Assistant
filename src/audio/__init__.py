@@ -4,9 +4,25 @@ Phase 7.1: dataset loader, single-file inspector, and dataset profiler.
 Phase 7.2: leakage-safe preprocessing (decode, mono, resample, trim,
 normalize, fixed length or chunks), hash-grouped split, quarantine copies,
 and a JSONL audit log. Processed audio is written to a separate folder.
+Phase 7.3: NumPy/SciPy feature extraction (log-mel spectrogram, MFCC with
+deltas, ZCR, spectral centroid/rolloff, RMS) summarised into a tabular
+feature matrix, optional .npz cache, train-only scaler statistics.
 All components are read-only with respect to the original dataset.
 """
 
+from src.audio.audio_features import (
+    AudioFeatureConfig,
+    AudioFeatureError,
+    AudioFeatureExtractor,
+    AudioFeatureResult,
+    compute_deltas,
+    extract_audio_features,
+    fit_feature_scaler,
+    log_mel_spectrogram,
+    mel_filterbank,
+    mfcc,
+    stft_power,
+)
 from src.audio.audio_inspector import (
     ALL_STATUSES,
     SUPPORTED_AUDIO_EXTENSIONS,
@@ -51,6 +67,10 @@ __all__ = [
     "AudioDataset",
     "AudioDecodeError",
     "AudioDependencyError",
+    "AudioFeatureConfig",
+    "AudioFeatureError",
+    "AudioFeatureExtractor",
+    "AudioFeatureResult",
     "AudioFormatError",
     "AudioPreprocessingAuditLog",
     "AudioPreprocessingConfig",
@@ -61,12 +81,18 @@ __all__ = [
     "SUPPORTED_AUDIO_EXTENSIONS",
     "available_audio_backends",
     "chunk_signal",
+    "compute_deltas",
     "decode_audio",
+    "extract_audio_features",
     "file_sha256",
+    "fit_feature_scaler",
     "fix_length",
     "format_audio_profile_summary",
     "inspect_audio_file",
     "load_audio_dataset",
+    "log_mel_spectrogram",
+    "mel_filterbank",
+    "mfcc",
     "normalize_amplitude",
     "parse_flac_streaminfo",
     "parse_wav_header",
@@ -77,6 +103,7 @@ __all__ = [
     "save_audio_profile",
     "select_usable_records",
     "split_audio_train_valid",
+    "stft_power",
     "to_mono",
     "trim_silence",
     "write_wav",
