@@ -1,8 +1,8 @@
 # Video Intelligence (Stage 8)
 
 Status: Phase 8.1 (dataset loader, file inspector, and dataset
-profiler) and Phase 8.2 (frame decoding, sampling, and leakage-safe
-frame cache) are implemented. Stage 8 is IN PROGRESS and NOT READY.
+profiler), Phase 8.2 (frame decoding, sampling, and leakage-safe
+frame cache), and Phase 8.3 (clip features) are implemented. Stage 8 is IN PROGRESS and NOT READY.
 
 ## Phase 8.1 - Loader, Inspector, Profiler
 
@@ -221,20 +221,108 @@ clip = load_clip_frames("D:/work/video_frames", manifest["frames_path"][0])["fra
   otherwise); the built-in AVI reader is always tested.
 - No augmentation (that belongs to training in Phase 8.5).
 
+## Phase 8.3 - Clip Features
+
+Module: `src/video/video_features.py`. Reads a Phase 8.2 output folder
+(`frames_manifest.csv`, `frames_state.json`, `frames/*.npz`) and turns
+every cached clip into one fixed-length feature vector. The frame cache
+and the original dataset are only read. No decoder is needed; PyTorch is
+needed only for the optional backbone embeddings.
+
+### Features
+
+Per sampled frame (43 with the defaults), computed with NumPy:
+
+- colour: RGB mean/std, luma mean/std, saturation mean/std,
+  colourfulness (Hasler-Suesstrunk);
+- histograms: luma (`hist_bins`, default 8) and per channel
+  (`channel_hist_bins`, default 4), normalised;
+- texture: Laplacian variance (sharpness), mean gradient magnitude,
+  edge density (gradient above `edge_threshold`);
+- layout: mean luma of a `grid` x `grid` grid (default 3x3).
+
+Between consecutive sampled frames (13): mean/std absolute luma
+difference, fraction of changed pixels (`change_threshold`), luma
+histogram distance, and the mean difference per grid cell.
+
+Temporal pooling: frame features use `mean, std, min, max, slope` (slope
+of a least-squares line over normalised time), motion features use
+`mean, std, max`. Clip-level values: number of scene cuts (histogram
+distance above `scene_cut_threshold`), duration, display aspect ratio
+(swapped for 90/270 rotation), number of frames. Default total: 258
+features. Names: `frame_<feature>_<stat>`, `motion_<feature>_<stat>`,
+`clip_*`, `emb_<index>_<stat>`.
+
+### Optional local backbone embeddings
+
+`--backbone` (resnet18/34/50, mobilenet_v3_small/large, efficientnet_b0)
+with `--backbone-weights` pointing to a LOCAL file: a plain state dict or
+a Stage 5 checkpoint (`model_state_dict`). The model is built by
+torchvision with `weights=None`, the file is read with
+`torch.load(weights_only=True)`, the classification head is dropped, and
+missing backbone keys are an error. Nothing is downloaded. Input
+normalisation is ImageNet (`imagenet`) or the Phase 8.2 train-only
+channel statistics (`train`). Penultimate embeddings per frame are pooled
+with `mean, std, max`. The weights SHA-256 is recorded. External or
+pretrained weights may be restricted by competition rules: check before
+using them.
+
+### Leakage safety
+
+- Features of one clip use only that clip's frames.
+- `feature_scaler.json` (mean/std per feature) is fitted on TRAIN rows
+  only and is not applied to the saved features.
+- Test rows keep an empty label.
+- Backbone normalisation `train` uses the 8.2 train-only statistics.
+
+### Outputs
+
+- `features.csv`: `row, segment (0), split, label, relative_path,
+  frames_path, sha256, sequence_path` + features. Same layout as the
+  Stage 7.3 audio features, so `src.audio.audio_baseline` reads it.
+- `feature_names.json`, `feature_matrix.npz` (X, names, row, split).
+- `sequences/<row>.npz`: per-frame matrix (frame features + motion to the
+  previous frame, zeros for the first) and embeddings, for the 8.5
+  temporal model (`--no-sequences` to skip).
+- `feature_scaler.json`, `failures.csv`, `feature_state.json`
+  (config, `config_id`, feature groups, backbone info, counts),
+  `audit_log.jsonl`.
+
+### Usage
+
+```powershell
+.\.venv\Scripts\python.exe -m src.video.video_features OUTPUT_8_2 --output OUTPUT_8_3
+# optional local backbone (no downloads)
+.\.venv\Scripts\python.exe -m src.video.video_features OUTPUT_8_2 --output OUTPUT_8_3b `
+    --backbone mobilenet_v3_small --backbone-weights path\to\best_model.pt --device auto
+# Stage 7.4 baselines already read this layout
+.\.venv\Scripts\python.exe -m src.audio.audio_baseline OUTPUT_8_3 --output BASELINE_DIR
+```
+
+```python
+from src.video import VideoFeatureConfig, extract_video_features
+result = extract_video_features("out_frames", "out_features",
+                                VideoFeatureConfig(grid=3))
+```
+
+### Phase 8.3 limitations
+
+- Motion is frame differencing on sampled frames, not optical flow;
+  camera motion and object motion are not separated.
+- Features depend on the 8.2 sampling (frame count, size, resize mode);
+  change those and re-run 8.3.
+- Backbone embeddings run one frame at a time through a 2D image model;
+  there is no temporal (video) backbone.
+
 ## Planned sub-phases (not implemented)
 
-- 8.3 Clip features: per-frame colour/brightness statistics,
-  frame-difference motion statistics, optional embeddings from a local
-  Stage 5 vision backbone (no downloads), pooled over time (mean, std,
-  max) into a tabular feature matrix; train-only statistics; reads the
-  Phase 8.2 cache.
 - 8.4 Classical baseline on the 8.3 clip features (majority reference,
   logistic regression, linear SVC, random forest, optional LightGBM);
   validation metrics, per-class report, confusion matrix.
 - 8.5 Optional local temporal model (PyTorch lazy import, trained from
-  scratch, no downloads): small temporal CNN/GRU on frame-feature
-  sequences or a tiny 3D CNN on the cached frames; train-only
-  augmentation; early stopping on a train holdout; comparison with 8.4.
+  scratch, no downloads): small temporal CNN/GRU on the 8.3 sequences or
+  a tiny 3D CNN on the cached frames; train-only augmentation; early
+  stopping on a train holdout; comparison with 8.4.
 - 8.6 End-to-end pipeline, competition metrics, submission, CLI;
   Stage 8 READY only after a passing full regression.
 

@@ -10,9 +10,31 @@ Phase 8.2: frame decoding (optional PyAV, OpenCV or FFmpeg; built-in
 reader for uncompressed/MJPEG AVI), time-based frame sampling, rotation,
 resize, black/frozen checks, and a leakage-safe frame cache (quarantine
 by copy, SHA-256-grouped split, train-only statistics, audit log).
+Phase 8.3: clip-level features from the 8.2 frame cache (per-frame
+colour/texture/layout statistics, frame-difference motion, scene cuts,
+temporal pooling, optional embeddings from a LOCAL torchvision backbone
+checkpoint), written in the Stage 7.3 features.csv layout so the Stage 7.4
+baselines can read it, plus per-clip sequences for a temporal model.
 All components are read-only with respect to the original dataset.
 """
 
+from src.video.video_features import (
+    BACKBONES,
+    LocalBackboneEmbedder,
+    VideoFeatureConfig,
+    VideoFeatureError,
+    VideoFeatureResult,
+    clip_feature_names,
+    compute_clip_features,
+    compute_frame_features,
+    compute_motion_features,
+    extract_video_features,
+    fit_feature_scaler,
+    format_features_summary,
+    frame_feature_names,
+    load_sequence,
+    motion_feature_names,
+)
 from src.video.video_frames import (
     ClipFrames,
     VideoDecodeError,
@@ -64,6 +86,21 @@ from src.video.video_synthetic import (
 
 __all__ = [
     "ALL_STATUSES",
+    "BACKBONES",
+    "LocalBackboneEmbedder",
+    "VideoFeatureConfig",
+    "VideoFeatureError",
+    "VideoFeatureResult",
+    "clip_feature_names",
+    "compute_clip_features",
+    "compute_frame_features",
+    "compute_motion_features",
+    "extract_video_features",
+    "fit_feature_scaler",
+    "format_features_summary",
+    "frame_feature_names",
+    "load_sequence",
+    "motion_feature_names",
     "ClipFrames",
     "PreparedVideoFrames",
     "VideoDecodeError",

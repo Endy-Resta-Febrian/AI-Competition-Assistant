@@ -2,7 +2,7 @@
 
 Date: 2026-12-10
 
-Stage 8 status: IN PROGRESS. Phase 8.1 and Phase 8.2 are complete.
+Stage 8 status: IN PROGRESS. Phase 8.1, 8.2 and 8.3 are complete.
 Stage 8 is NOT READY.
 
 ## Completed Capability - Video Loader, Inspector and Profiler (Phase 8.1)
@@ -127,18 +127,73 @@ Stage 8 is NOT READY.
 - Synthetic tests validate code paths, not real-dataset behaviour.
 - Not wired into the orchestrator or agent tools.
 
+## Completed Capability - Video Clip Features (Phase 8.3)
+
+### Implementation
+- Added `src/video/video_features.py`: `extract_video_features` reads a
+  Phase 8.2 frame cache (read only) and writes one fixed-length vector
+  per clip. Per sampled frame (NumPy): RGB/luma/saturation mean and std,
+  colourfulness, luma and per-channel histograms, Laplacian variance,
+  gradient magnitude, edge density, grid luma layout. Between sampled
+  frames: absolute-difference mean/std, changed-pixel fraction,
+  histogram distance, per-cell difference. Temporal pooling: mean, std,
+  min, max, slope (frames) and mean, std, max (motion); scene-cut count,
+  duration, rotation-aware aspect ratio, frame count. 258 features with
+  the defaults; `config_id` hash recorded.
+- Optional `LocalBackboneEmbedder`: torchvision resnet18/34/50,
+  mobilenet_v3_small/large, efficientnet_b0 built with `weights=None`,
+  weights from a LOCAL file only (plain state dict or Stage 5
+  `model_state_dict`, `torch.load(weights_only=True)`), head dropped,
+  missing keys rejected, SHA-256 recorded, ImageNet or Phase 8.2
+  train-only normalisation; per-frame embeddings pooled mean/std/max.
+  PyTorch is imported lazily; nothing is downloaded.
+- Leakage safety: features use only the clip's own frames; the
+  `feature_scaler.json` statistics are fitted on TRAIN rows only and not
+  applied; test labels stay empty.
+- Outputs use the Stage 7.3 layout (`features.csv` with row, segment,
+  split, label, relative_path, ... + `feature_names.json`,
+  `feature_state.json`) so `src.audio.audio_baseline.load_feature_table`
+  and the Stage 7.4 baselines read them unchanged (verified by a test).
+  Also `feature_matrix.npz`, per-clip `sequences/*.npz` for the 8.5
+  temporal model, `failures.csv`, JSONL audit log. CLI
+  `python -m src.video.video_features`.
+- Updated `src/video/__init__.py` and `docs/video/README.md`.
+- Added tests: `tests/test_video_features_core.py`,
+  `tests/test_video_features_extract.py` (29 tests). Backbone
+  tests use a random-init mobilenet_v3_small saved to a temp folder and
+  run only where torch and torchvision exist. Torch on this machine:
+  torch=yes, torchvision=yes
+
+### Regression Test Verification
+- Command:
+  `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"`
+- Tests run: 1749
+- Skipped: 9
+- Result line: `OK (skipped=9)`
+- Duration: 124.3 seconds.
+- Phase 8.3 status: COMPLETE (full regression passed)
+
+### Backup
+- Backup directory: `D:\AI-Competition-Assistant-Backups\Phase8\phase8_3_video_features_20261210_094213`
+
+### Known Limitations
+- Motion is frame differencing on the sampled frames, not optical flow;
+  camera and object motion are not separated.
+- Features depend on the Phase 8.2 sampling settings.
+- Backbone embeddings come from a 2D image model per frame; no video
+  backbone. External/pretrained weights may be restricted by competition
+  rules.
+- Synthetic tests validate code paths, not real-dataset behaviour.
+- Not wired into the orchestrator or agent tools.
+
 ## Planned Next Sub-phases (not implemented)
-- 8.3 Clip features from the Phase 8.2 cache: per-frame colour and
-  brightness statistics, frame-difference motion statistics, optional
-  embeddings from a local Stage 5 vision backbone (no downloads), pooled
-  over time into a tabular feature matrix; train-only statistics.
 - 8.4 Classical baseline on the 8.3 clip features (majority reference,
   logistic regression, linear SVC, random forest, optional LightGBM);
   validation metrics, per-class report, confusion matrix.
 - 8.5 Optional local temporal model (PyTorch lazy import, trained from
-  scratch): small temporal CNN/GRU on frame-feature sequences or a tiny
-  3D CNN on cached frames; train-only augmentation; early stopping on a
-  train holdout; comparison with 8.4.
+  scratch): small temporal CNN/GRU on the 8.3 sequences or a tiny 3D CNN
+  on cached frames; train-only augmentation; early stopping on a train
+  holdout; comparison with 8.4.
 - 8.6 End-to-end pipeline, competition metrics, submission, CLI,
   readiness. Stage 8 READY only after a passing full regression.
 
@@ -146,4 +201,4 @@ Out of Stage 8 scope: object detection/tracking in video, temporal action
 localisation, fusion with the audio track (Stage 9 Multimodal).
 
 ## Current Decision
-Phase 8.1 and Phase 8.2 are complete (full regression passed). Stage 8 - Video Intelligence is IN PROGRESS, not READY. Next: Phase 8.3 clip features.
+Phase 8.1, 8.2 and 8.3 are complete (full regression passed). Stage 8 - Video Intelligence is IN PROGRESS, not READY. Next: Phase 8.4 classical baseline on the clip features.
