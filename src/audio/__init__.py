@@ -16,6 +16,10 @@ the log-mel spectrograms of the 7.3 rows; PyTorch imported lazily, no
 downloads) with train-only normalisation, early stopping on a holdout
 from train, the same validation metrics as 7.4, and a comparison with
 the 7.4 baseline.
+Phase 7.6: end-to-end pipeline (raw audio, 7.2 or 7.3 output -> features ->
+7.4 baselines + optional 7.5 CNN -> model choice on valid -> refit ->
+file-level test predictions) with evaluation outputs and validated
+submission files.
 All components are read-only with respect to the original dataset.
 """
 
@@ -90,6 +94,16 @@ from src.audio.audio_neural import (
     save_audio_neural_artifacts,
     torch_available,
 )
+from src.audio.audio_pipeline import (
+    AudioPipelineConfig,
+    AudioPipelineResult,
+    detect_audio_source,
+    format_audio_pipeline_summary,
+    load_audio_pipeline_model,
+    resolve_audio_metric,
+    run_audio_pipeline,
+    select_audio_model,
+)
 from src.audio.audio_profiler import (
     AudioProfiler,
     format_audio_profile_summary,
@@ -97,6 +111,14 @@ from src.audio.audio_profiler import (
     quarantine_audio_files,
     save_audio_profile,
     select_usable_records,
+)
+from src.audio.audio_submission import (
+    AudioSubmissionConfig,
+    audio_file_ids,
+    build_audio_submission,
+    read_sample_submission,
+    save_audio_submission,
+    validate_audio_submission,
 )
 
 __all__ = [
@@ -117,20 +139,26 @@ __all__ = [
     "AudioNeuralConfig",
     "AudioNeuralDependencyError",
     "AudioNeuralResult",
+    "AudioPipelineConfig",
+    "AudioPipelineResult",
     "AudioPreprocessingAuditLog",
     "AudioPreprocessingConfig",
     "AudioPreprocessor",
     "AudioProfiler",
     "AudioSplitResult",
+    "AudioSubmissionConfig",
     "PreparedAudioData",
     "SUPPORTED_AUDIO_EXTENSIONS",
     "aggregate_segment_scores",
+    "audio_file_ids",
     "available_audio_backends",
+    "build_audio_submission",
     "check_audio_neural_dependencies",
     "chunk_signal",
     "compare_with_audio_baseline",
     "compute_deltas",
     "decode_audio",
+    "detect_audio_source",
     "estimate_cnn_memory_mb",
     "estimate_cnn_parameters",
     "evaluate_audio_predictions",
@@ -138,11 +166,13 @@ __all__ = [
     "file_sha256",
     "fit_feature_scaler",
     "fix_length",
+    "format_audio_pipeline_summary",
     "format_audio_profile_summary",
     "inspect_audio_file",
     "load_audio_baseline_report",
     "load_audio_dataset",
     "load_audio_neural_classifier",
+    "load_audio_pipeline_model",
     "load_feature_table",
     "load_log_mel_inputs",
     "log_mel_spectrogram",
@@ -154,18 +184,24 @@ __all__ = [
     "prepare_audio_dataset",
     "profile_audio_dataset",
     "quarantine_audio_files",
+    "read_sample_submission",
     "resample_audio",
+    "resolve_audio_metric",
     "run_audio_baseline",
     "run_audio_baselines",
     "run_audio_neural",
+    "run_audio_pipeline",
     "save_audio_baseline_artifacts",
     "save_audio_neural_artifacts",
     "save_audio_profile",
+    "save_audio_submission",
+    "select_audio_model",
     "select_usable_records",
     "split_audio_train_valid",
     "stft_power",
     "to_mono",
     "torch_available",
     "trim_silence",
+    "validate_audio_submission",
     "write_wav",
 ]

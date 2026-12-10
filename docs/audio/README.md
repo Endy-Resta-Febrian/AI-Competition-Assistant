@@ -1,10 +1,11 @@
 # Audio Intelligence (Stage 7)
 
-Status: Stage 7 is IN PROGRESS. Phase 7.1 (dataset loader, file
-inspector, and dataset profiler), Phase 7.2 (audio preprocessing),
-Phase 7.3 (feature extraction), Phase 7.4 (classical baseline), and
-Phase 7.5 (local neural model, optional PyTorch) are implemented.
-Stage 7 is NOT READY.
+Status: Phase 7.1 (dataset loader, file inspector, and dataset
+profiler), Phase 7.2 (audio preprocessing), Phase 7.3 (feature
+extraction), Phase 7.4 (classical baseline), Phase 7.5 (local neural
+model, optional PyTorch), and Phase 7.6 (end-to-end pipeline and
+submission) are implemented.
+Stage 7 is READY (2026-12-10, full regression 1638 tests, skipped: 6).
 
 ## Phase 7.1 - Loader, Inspector, Profiler
 
@@ -308,7 +309,86 @@ Options: `--baseline`, `--baseline-model`, `--metrics`, `--level`,
   recordings should be chunked in Phase 7.2.
 - Not wired into the orchestrator or agent tools.
 
-## Planned sub-phases (not implemented)
+## Phase 7.6 - End-to-end Pipeline, Evaluation and Submission
 
-- 7.6 End-to-end pipeline, competition metrics, submission file, CLI,
-  readiness; Stage 7 READY only after a passing full regression.
+Modules: `src/audio/audio_pipeline.py` and `src/audio/audio_submission.py`.
+No new dependency, nothing is downloaded. Inputs are only read; every
+output goes to a NEW or empty folder.
+
+Steps of `run_audio_pipeline(source, output_dir, config)`:
+
+1. Source detection (`detect_audio_source`): a raw audio folder or CSV
+   manifest runs Phase 7.2 (`prepared/`); a Phase 7.2 output folder
+   (`processed_manifest.csv`) runs Phase 7.3 (`features/`, with the
+   `.npz` cache so Phase 7.5 can reuse the log-mel); a Phase 7.3 output
+   folder (`features.csv`) is used as is.
+2. Phase 7.4 baselines with the majority reference (`baseline/`).
+3. Phase 7.5 small CNN (`neural/`) when `neural="auto"` and PyTorch can
+   be imported, or always with `neural="on"` (fails clearly without
+   PyTorch); `neural="off"` skips it. Same train/valid/test rows as 7.4.
+4. Model choice on VALID (`select_audio_model`): highest primary metric;
+   ties go to the simpler model; the CNN must beat the best baseline by
+   `min_improvement` (default 0.01), otherwise the baseline is chosen.
+   Cautions when the choice does not beat the majority reference by more
+   than 0.02 or when valid has fewer than 30 files.
+5. Refit of the chosen model: `refit="train_valid"` (default) fits it
+   again on train + valid with the recorded config and seed (Phase 7.4
+   models are not stored, so they are always refitted); `refit="train"`
+   keeps a model fitted on train only. Validation metrics always describe
+   the model fitted on train only.
+6. File-level test predictions (segment scores averaged per file; test
+   labels blanked and never read) and a validated submission
+   (`submission.csv`).
+7. Evaluation of the chosen model on valid: all six metrics, per-class
+   report, confusion matrix, most frequent confusions, misclassified
+   files.
+
+| Output | Content |
+|---|---|
+| `pipeline_report.json` | Status (`COMPLETED`, or `COMPLETED_NO_TEST_SPLIT` when there is no test split), source kind, config, per-step status and duration, file counts, baseline ranking, neural status, selection with reason and cautions, final model (fit on, segments), submission report, leakage guards, warnings. |
+| `summary.txt` | Short text summary (also printed by the CLI). |
+| `evaluation.json`, `per_class_metrics.csv`, `confusion_matrix.csv` | Validation evaluation of the chosen model. |
+| `valid_predictions.csv`, `valid_errors.csv` | Validation predictions of the chosen model; misclassified files only. |
+| `test_predictions.csv` | One row per test file: `submission_id`, `row`, `segments`, `relative_path`, `prediction`, `confidence`, `proba_<class>` (when the model gives probabilities). |
+| `submission.csv`, `submission_report.json` | Submission and its checks. |
+| `final_model/` | Only with `save_model=True` / `--save-model`: `final_model.json` plus `baseline_model.joblib` (pickle: load only files you created) or `neural/` (Phase 7.5 format). `load_audio_pipeline_model` reads it. |
+
+Submission (`AudioSubmissionConfig`): `id_column` (default `id`),
+`target_column` (default `label`), `id_source` (`auto`, `filename`,
+`stem`, `relative_path`, `row`), optional `label_mapping` and
+`allowed_labels`. With a sample submission, `auto` picks the id kind
+whose id set equals the sample ids, and the sample's row and column order
+are kept (a two-column sample also gives the column names). Without a
+sample, `auto` means the file name. Checks: row count, id set, unique
+ids, no missing targets, allowed labels; the file is read back after
+writing and never overwritten.
+
+Competition metric names: `resolve_audio_metric` accepts the Phase 7.4
+names and aliases such as `f1_macro`, `acc`, `balanced_acc`, `uar`
+(= macro recall). Every metric is "higher is better".
+
+CLI:
+
+```
+.\.venv\Scripts\python.exe -m src.audio.audio_pipeline D:/data/audio_competition --output D:/work/audio_run_01 --sample-submission D:/data/audio_competition/sample_submission.csv --primary-metric macro_f1 --neural auto --epochs 30 --device auto --seed 42
+```
+
+Options: `--sample-submission`, `--id-column`, `--target-column`,
+`--id-source`, `--label-mapping` (JSON text or file), `--metrics`,
+`--primary-metric`, `--models`, `--class-weight`, `--level`, `--seed`,
+`--neural` (`auto`, `on`, `off`), `--epochs`, `--batch-size`, `--device`,
+`--min-improvement`, `--refit` (`train_valid`, `train`), `--valid-size`
+(raw source only), `--save-model`.
+
+### Phase 7.6 limitations
+
+- Classification only (one label per file). One validation split, no
+  cross-validation or hyper-parameter search; small valid sets give
+  noisy model choices.
+- Validation metrics are measured on the data provided and describe the
+  model fitted on train only; the refitted model has no held-out score.
+  Nothing here is a claim about real-world or leaderboard accuracy.
+  Tests use synthetic tones.
+- Phase 7.2/7.3 run with their default settings unless a config is
+  passed in Python (the CLI exposes only the common options).
+- Not wired into the orchestrator or agent tools.

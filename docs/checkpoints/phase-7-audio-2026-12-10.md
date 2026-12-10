@@ -2,8 +2,7 @@
 
 Date: 2026-12-10
 
-Stage 7 status: IN PROGRESS. Phase 7.1, Phase 7.2, Phase 7.3, Phase 7.4, and Phase 7.5 are complete.
-Stage 7 is NOT READY.
+Stage 7 status: READY. Phase 7.1 to Phase 7.6 are complete.
 
 ## Completed Capability - Audio Loader, Inspector and Profiler (Phase 7.1)
 
@@ -292,9 +291,80 @@ Stage 7 is NOT READY.
 - Inputs are cropped or zero-padded to max_frames.
 - Not wired into the orchestrator or agent tools.
 
-## Planned Next Sub-phases (not implemented)
-- 7.6 End-to-end pipeline, competition metrics, submission, CLI,
-  readiness. Stage 7 READY only after a passing full regression.
+## Completed Capability - Audio Pipeline, Evaluation and Submission (Phase 7.6)
+
+### Implementation
+- Added `src/audio/audio_pipeline.py` (no new dependency, no download):
+  - `detect_audio_source`: raw audio folder / CSV manifest, Phase 7.2
+    output folder, or Phase 7.3 output folder.
+  - `run_audio_pipeline`: (Phase 7.2 preprocessing) -> Phase 7.3 features
+    (with the `.npz` cache) -> Phase 7.4 baselines with the majority
+    reference -> Phase 7.5 small CNN (`neural` = auto/on/off; auto runs it
+    only when PyTorch imports) -> model choice on valid -> refit of the
+    chosen model on train + valid (default) or train only -> file-level
+    test predictions with test labels blanked -> validated submission ->
+    evaluation outputs. Every output goes to a new or empty folder;
+    inputs are only read.
+  - `select_audio_model`: highest validation primary metric, ties to the
+    simpler model, the CNN must beat the best baseline by
+    `min_improvement` (default 0.01); cautions when the choice does not
+    beat the majority reference by more than 0.02 or valid is small.
+  - `resolve_audio_metric`: competition metric names and aliases
+    (`f1_macro`, `acc`, `uar`, ...) mapped to the Phase 7.4 metrics.
+  - Evaluation of the chosen model on valid: six metrics, per-class
+    report, confusion matrix, top confusions, misclassified files.
+  - `pipeline_report.json` (per-step status and duration, selection,
+    final model, leakage guards, warnings), `summary.txt`, optional
+    `final_model/` and `load_audio_pipeline_model`.
+  - CLI `python -m src.audio.audio_pipeline SOURCE --output OUT_DIR
+    [--sample-submission CSV]`.
+- Added `src/audio/audio_submission.py`: `AudioSubmissionConfig`
+  (id/target columns, id source filename/stem/relative_path/row/auto,
+  label mapping, allowed labels), `build_audio_submission` (sample
+  submission order and columns, automatic id kind matching the sample),
+  `validate_audio_submission`, `save_audio_submission` (no overwrite,
+  read-back check), `read_sample_submission`.
+- Updated `src/audio/__init__.py` exports and `docs/audio/README.md`.
+- Added tests: `tests/test_audio_submission.py` and
+  `tests/test_audio_pipeline.py` (neural tests skipped without torch) -
+  33 tests: metric aliases, selection rule, config validation,
+  source detection, raw -> 7.2 -> 7.3 -> 7.4 -> refit -> submission on
+  synthetic tones, 7.2/7.3 sources, sample submission order and ids,
+  label mapping, refit modes, saved final model, no test split, no
+  overwrite, inputs unchanged, missing-torch handling, CLI, CNN path.
+
+### Regression Test Verification
+- Command:
+  `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"`
+- Tests run: 1638
+- Skipped: 6
+- Result line: `OK (skipped=6)`
+- Duration: 185.7 seconds.
+- PyTorch in .venv: torch 2.14.1+cu130, CUDA available: True
+- Phase 7.6 status: COMPLETE (full regression passed)
+
+### Backup
+- Backup directory: `D:\AI-Competition-Assistant-Backups\Phase7\phase7_6_audio_pipeline_20261210_083642`
+
+### Known Limitations
+- Classification only (one label per file); one validation split, no
+  cross-validation or hyper-parameter search.
+- Validation metrics describe the model fitted on train only; the
+  refitted model has no held-out score. No claim about real-world or
+  leaderboard accuracy. Tests use synthetic tones.
+- Not wired into the orchestrator or agent tools.
 
 ## Current Decision
-Phase 7.1, Phase 7.2, Phase 7.3, Phase 7.4, and Phase 7.5 are complete (full regression passed). Stage 7 - Audio Intelligence stays IN PROGRESS. Next: Phase 7.6 end-to-end pipeline and submission.
+
+Stage 7 - Audio Intelligence is READY as of 2026-12-10.
+
+Evidence: Phase 7.1-7.6 capabilities above, and the full regression run
+by the Phase 7.6 installer: 1638 tests, `OK (skipped=6)` (skipped:
+6).
+
+READY covers the scope listed above (audio classification: loading,
+profiling, preprocessing, features, classical baseline, optional local
+CNN, model choice on validation, refit, submission). The known
+limitations still apply.
+
+Next official stage: Stage 8 - Video Intelligence.

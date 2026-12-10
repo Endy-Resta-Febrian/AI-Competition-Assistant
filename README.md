@@ -20,7 +20,7 @@ A modular, local-first AI assistant for machine learning and data science compet
 | 4 | Tabular Intelligence | READY |
 | 5 | Computer Vision Intelligence | READY |
 | 6 | NLP / Text Intelligence | READY |
-| 7 | Audio Intelligence | IN PROGRESS |
+| 7 | Audio Intelligence | READY |
 | 8-18 | Future development | PENDING |
 
 See [Master Roadmap](docs/ROADMAP.md). Phase status is governed by the corresponding checkpoint and fresh regression evidence.
@@ -61,14 +61,15 @@ Important boundaries: classification only; single validation split; synthetic te
 
 See [NLP Documentation](docs/nlp/README.md).
 
-### Audio Intelligence (Stage 7, in progress)
+### Audio Intelligence (Stage 7)
 - Phase 7.1: audio dataset loader (folder or CSV manifest), file inspector (WAV/FLAC built-in, MP3/OGG with optional backend), and read-only profiler with duration, sample-rate, label-imbalance, exact-duplicate, and quarantine (copy-only) reports: `python -m src.audio.audio_profiler`.
 - Phase 7.2: leakage-safe audio preprocessing (decode, mono, resample, silence trim, peak/RMS normalisation, fixed length or chunks), SHA-256-grouped stratified train/valid split with recorded seed, quarantine by copy, processed WAV output to a separate folder, JSONL audit log: `python -m src.audio.audio_preprocessor`.
 - Phase 7.3: audio feature extraction with NumPy/SciPy only (STFT, mel filterbank, log-mel, MFCC + deltas, ZCR, spectral centroid/rolloff, RMS) summarised into a tabular feature matrix with recorded parameters, optional .npz cache, train-only scaler statistics, quarantine of failed files: `python -m src.audio.audio_features`.
 - Phase 7.4: classical audio baseline on the Phase 7.3 features (majority-class reference, LogisticRegression, LinearSVC, RandomForest, optional LightGBM) with train-only scaling, per-file score averaging, validation accuracy/macro F1/weighted F1, per-class report and confusion matrix, test predictions without test labels, model comparison and a simple recommendation: `python -m src.audio.audio_baseline`.
 - Phase 7.5: optional local neural audio model (small CNN trained from scratch on log-mel spectrograms of the Phase 7.3 rows; PyTorch lazy import, no downloads) with train-only normalisation, early stopping on a holdout from train, optional train-only augmentation, VRAM/RAM estimate, one model in memory at a time, the Phase 7.4 validation metrics, and a comparison with the Phase 7.4 baseline: `python -m src.audio.audio_neural`.
+- Phase 7.6: end-to-end audio pipeline (raw audio, Phase 7.2 or 7.3 output -> features -> classical baselines + optional CNN -> model choice on validation -> refit on train + valid -> file-level test predictions) with competition metric names, evaluation outputs (per-class report, confusion matrix, misclassified files), and validated submission files (sample-submission order, id from file name/stem/path): `python -m src.audio.audio_pipeline`.
 
-Stage 7 is not READY: the end-to-end pipeline and submission are planned for Phase 7.6.
+Stage 7 is READY (2026-12-10, full regression 1638 tests, skipped: 6). Important boundaries: classification only; single validation split; synthetic tests validate execution paths, not real-world accuracy; not wired into the interactive orchestrator or agent tools.
 
 See [Audio Documentation](docs/audio/README.md).
 
@@ -163,7 +164,7 @@ AI-Competition-Assistant/
 - [Documentation Index](docs/README.md)
 - [Master Roadmap](docs/ROADMAP.md)
 - [Vision Architecture and Workflow](docs/vision/README.md)
-- [Audio Documentation (Stage 7, in progress)](docs/audio/README.md)
+- [Audio Documentation (Stage 7)](docs/audio/README.md)
 - [Agent Architecture](docs/agent/ARCHITECTURE.md)
 - [Agent Security](docs/agent/SECURITY.md)
 
