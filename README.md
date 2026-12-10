@@ -20,7 +20,8 @@ A modular, local-first AI assistant for machine learning and data science compet
 | 4 | Tabular Intelligence | READY |
 | 5 | Computer Vision Intelligence | READY |
 | 6 | NLP / Text Intelligence | READY |
-| 7-18 | Future development | PENDING |
+| 7 | Audio Intelligence | IN PROGRESS |
+| 8-18 | Future development | PENDING |
 
 See [Master Roadmap](docs/ROADMAP.md). Phase status is governed by the corresponding checkpoint and fresh regression evidence.
 
@@ -59,6 +60,14 @@ See [Vision Documentation](docs/vision/README.md).
 Important boundaries: classification only; single validation split; synthetic tests validate execution paths, not real-world accuracy; not wired into the interactive orchestrator or agent tools.
 
 See [NLP Documentation](docs/nlp/README.md).
+
+### Audio Intelligence (Stage 7, in progress)
+- Phase 7.1: audio dataset loader (folder or CSV manifest), file inspector (WAV/FLAC built-in, MP3/OGG with optional backend), and read-only profiler with duration, sample-rate, label-imbalance, exact-duplicate, and quarantine (copy-only) reports: `python -m src.audio.audio_profiler`.
+- Phase 7.2: leakage-safe audio preprocessing (decode, mono, resample, silence trim, peak/RMS normalisation, fixed length or chunks), SHA-256-grouped stratified train/valid split with recorded seed, quarantine by copy, processed WAV output to a separate folder, JSONL audit log: `python -m src.audio.audio_preprocessor`.
+
+Stage 7 is not READY: features, models, and submission are planned for Phase 7.3 onward.
+
+See [Audio Documentation](docs/audio/README.md).
 
 ## Technology Stack
 
@@ -151,6 +160,7 @@ AI-Competition-Assistant/
 - [Documentation Index](docs/README.md)
 - [Master Roadmap](docs/ROADMAP.md)
 - [Vision Architecture and Workflow](docs/vision/README.md)
+- [Audio Documentation (Stage 7, in progress)](docs/audio/README.md)
 - [Agent Architecture](docs/agent/ARCHITECTURE.md)
 - [Agent Security](docs/agent/SECURITY.md)
 

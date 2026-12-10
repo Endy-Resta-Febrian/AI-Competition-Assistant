@@ -12,7 +12,7 @@ This document is the canonical index of the official 18 development stages. Deta
 | 4 | Tabular Intelligence | READY |
 | 5 | Computer Vision Intelligence | READY |
 | 6 | NLP / Text Intelligence | READY |
-| 7 | Audio Intelligence | NEXT |
+| 7 | Audio Intelligence | IN PROGRESS |
 | 8 | Video Intelligence | PENDING |
 | 9 | Multimodal Intelligence | PENDING |
 | 10 | Hugging Face Model Discovery | PENDING |
@@ -36,11 +36,21 @@ A feature-level PASS does not automatically make its entire phase READY.
 
 ## Next Development Priority - Stage 7
 
-Stage 6 - NLP / Text Intelligence was marked READY on 2026-12-10 after the
-Phase 6.7 installer's full regression passed (1431 tests, skipped:
+Stage 7 - Audio Intelligence is IN PROGRESS. Phase 7.1 (audio dataset
+loader, file inspector, and profiler) is complete. Phase 7.2 (audio
+preprocessing: resample, mono, trim, normalisation, fixed length or
+chunks, hash-grouped split, quarantine, audit log) was completed on
+2026-12-10 with a passing full regression (1509 tests, skipped:
 3).
+Stage 7 is NOT READY.
 
-The next official development priority is Stage 7 - Audio Intelligence.
+Next: Phase 7.3 features (log-mel, MFCC), then 7.4 classical baseline,
+7.5 local neural model, 7.6 end-to-end pipeline and submission.
+
+Stage 7 references:
+
+- [Audio Documentation](audio/README.md)
+- [Phase 7 Checkpoint](checkpoints/phase-7-audio-2026-12-10.md)
 
 Stage 6 references:
 

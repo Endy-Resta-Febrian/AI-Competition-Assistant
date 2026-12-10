@@ -1,0 +1,123 @@
+# Phase 7 - Audio Intelligence Checkpoint
+
+Date: 2026-12-10
+
+Stage 7 status: IN PROGRESS. Phase 7.1 and Phase 7.2 are complete.
+Stage 7 is NOT READY.
+
+## Completed Capability - Audio Loader, Inspector and Profiler (Phase 7.1)
+
+### Implementation
+- Added `src/audio/__init__.py`.
+- Added `src/audio/audio_inspector.py`: read-only single-file inspection
+  (status, container, codec, sample rate, channels, bit depth, frames,
+  duration, SHA-256, peak/RMS amplitude). WAV (PCM 8/16/24/32-bit, IEEE
+  float, WAVE_FORMAT_EXTENSIBLE) and FLAC headers are parsed with the
+  standard library; MP3/OGG use optional `soundfile`, `torchaudio`, or
+  `librosa` through lazy imports, otherwise status `dependency_missing`.
+- Added `src/audio/audio_loader.py`: `AudioDataset` and
+  `load_audio_dataset` for folder datasets (labels from class folders,
+  optional split folders) and CSV manifests (path, label, split columns,
+  `audio_root`, absolute paths). Missing files, empty paths, unsupported
+  extensions, duplicate manifest rows, and missing labels are reported.
+  The index/manifest columns are profiled with `UniversalSchemaProfiler`.
+- Added `src/audio/audio_profiler.py`: `AudioProfiler` report with status
+  counts, metadata distributions, duration statistics (overall and per
+  label), label distribution and imbalance ratio, per-split distribution,
+  exact duplicates by SHA-256 (same-label, cross-label, cross-split),
+  quality flags (too short, too long, silent, truncated), quarantine
+  candidates, and readiness. `quarantine_audio_files` copies candidates
+  and writes a manifest; originals are never modified or deleted.
+  CLI: `python -m src.audio.audio_profiler`.
+- Added `docs/audio/README.md`.
+- Added tests: `tests/test_audio_inspector.py`,
+  `tests/test_audio_loader.py`, `tests/test_audio_profiler.py`
+  (synthetic WAV and FLAC files created in temporary folders).
+- No new required dependency.
+
+### Regression Test Verification
+- Command:
+  `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"`
+- Tests run: 1478
+- Skipped: 3
+- Result line: `OK (skipped=3)`
+- Duration: 70.9 seconds.
+- Phase 7.1 status: COMPLETE (full regression passed)
+
+### Backup
+- Backup directory: `D:\AI-Competition-Assistant-Backups\Phase7\phase7_1_audio_profiler_20261210_015145`
+
+### Known Limitations
+- Exact (byte-identical) duplicates only; no near-duplicate audio check.
+- Silence check uses whole-file peak amplitude only.
+- MP3/OGG decoding with a real backend is not covered by the tests.
+- Synthetic tests validate code paths, not real-dataset behaviour.
+- Not wired into the orchestrator or agent tools.
+
+## Completed Capability - Audio Preprocessing (Phase 7.2)
+
+### Implementation
+- Added `src/audio/audio_preprocessor.py`:
+  - `decode_audio`: WAV (PCM 8/16/24/32-bit, IEEE float) decoded with the
+    standard library and NumPy; FLAC/MP3/OGG through optional
+    `soundfile`, `torchaudio`, or `librosa` (lazy import,
+    `AudioDependencyError` with an install hint when none is installed).
+  - Signal steps: `to_mono` (mean/first/keep), `resample_audio`
+    (SciPy polyphase or NumPy linear), `trim_silence` (RMS threshold),
+    `normalize_amplitude` (peak/RMS/none, gain cap, peak limiter),
+    `fix_length` (crop/pad) and `chunk_signal` (fixed chunks, optional hop),
+    `write_wav` (PCM16 or float32, never overwrites).
+  - `AudioPreprocessingConfig`: validated, JSON-serializable settings.
+  - `AudioPreprocessor`: `fit` receives TRAIN file paths only and never
+    labels; learns target sample rate (`auto` = most common train rate),
+    target duration (`auto` = percentile of trimmed train durations) and
+    RMS target (`auto` = median train RMS). `transform_file` applies the
+    frozen state to train, valid, and test.
+  - `split_audio_train_valid`: reproducible split, seed recorded,
+    stratified by label when possible, files with identical SHA-256
+    grouped so they never cross train/valid. Predefined `valid` splits are
+    respected; duplicates shared with test are reported as warnings.
+  - `prepare_audio_dataset` + CLI `python -m src.audio.audio_preprocessor`:
+    profile (7.1), copy problem files into `quarantine/` (never deleted),
+    split, fit on train only, write processed WAV files to a separate new
+    folder, drop test labels before any step, write
+    `processed_manifest.csv`, `split_manifest.csv`,
+    `quarantine_manifest.csv`, `preprocessing_state.json`, and
+    `audit_log.jsonl`, then verify originals are unchanged (size + mtime).
+- Updated `src/audio/__init__.py` exports and `docs/audio/README.md`.
+- Added tests: `tests/test_audio_preprocessor_signal.py`,
+  `tests/test_audio_preprocessor_pipeline.py` (31 tests, synthetic WAV
+  files in temporary folders).
+- No new required dependency (NumPy, pandas, SciPy, scikit-learn only).
+
+### Regression Test Verification
+- Command:
+  `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"`
+- Tests run: 1509
+- Skipped: 3
+- Result line: `OK (skipped=3)`
+- Duration: 57.7 seconds.
+- Phase 7.2 status: COMPLETE (full regression passed)
+
+### Backup
+- Backup directory: `D:\AI-Competition-Assistant-Backups\Phase7\phase7_2_audio_preprocessor_20261210_024326`
+
+### Known Limitations
+- Silence trimming is energy based (no voice activity detection).
+- Loudness normalisation is peak/RMS, not LUFS.
+- Real FLAC/MP3/OGG decoding is only exercised when an optional backend
+  is installed; the synthetic tests use WAV files.
+- Duplicate grouping uses exact SHA-256 only (no near-duplicate audio).
+- Not wired into the orchestrator or agent tools.
+
+## Planned Next Sub-phases (not implemented)
+- 7.3 Feature extraction: log-mel spectrogram and MFCC (NumPy/SciPy),
+  feature cache, train-only statistics.
+- 7.4 Classical baseline: MFCC statistics + scikit-learn/LightGBM.
+- 7.5 Local neural model: small CNN on log-mel (optional torch, no
+  downloads).
+- 7.6 End-to-end pipeline, competition metrics, submission, CLI,
+  readiness. Stage 7 READY only after a passing full regression.
+
+## Current Decision
+Phase 7.1 and Phase 7.2 are complete (full regression passed). Stage 7 - Audio Intelligence stays IN PROGRESS. Next: Phase 7.3 audio feature extraction.

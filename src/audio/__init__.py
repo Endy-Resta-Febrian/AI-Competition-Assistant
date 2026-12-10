@@ -1,0 +1,83 @@
+"""Audio intelligence components (Stage 7).
+
+Phase 7.1: dataset loader, single-file inspector, and dataset profiler.
+Phase 7.2: leakage-safe preprocessing (decode, mono, resample, trim,
+normalize, fixed length or chunks), hash-grouped split, quarantine copies,
+and a JSONL audit log. Processed audio is written to a separate folder.
+All components are read-only with respect to the original dataset.
+"""
+
+from src.audio.audio_inspector import (
+    ALL_STATUSES,
+    SUPPORTED_AUDIO_EXTENSIONS,
+    AudioFormatError,
+    available_audio_backends,
+    file_sha256,
+    inspect_audio_file,
+    parse_flac_streaminfo,
+    parse_wav_header,
+)
+from src.audio.audio_loader import AudioDataset, load_audio_dataset
+from src.audio.audio_preprocessor import (
+    AudioDecodeError,
+    AudioDependencyError,
+    AudioPreprocessingAuditLog,
+    AudioPreprocessingConfig,
+    AudioPreprocessor,
+    AudioSplitResult,
+    PreparedAudioData,
+    chunk_signal,
+    decode_audio,
+    fix_length,
+    normalize_amplitude,
+    prepare_audio_dataset,
+    resample_audio,
+    split_audio_train_valid,
+    to_mono,
+    trim_silence,
+    write_wav,
+)
+from src.audio.audio_profiler import (
+    AudioProfiler,
+    format_audio_profile_summary,
+    profile_audio_dataset,
+    quarantine_audio_files,
+    save_audio_profile,
+    select_usable_records,
+)
+
+__all__ = [
+    "ALL_STATUSES",
+    "AudioDataset",
+    "AudioDecodeError",
+    "AudioDependencyError",
+    "AudioFormatError",
+    "AudioPreprocessingAuditLog",
+    "AudioPreprocessingConfig",
+    "AudioPreprocessor",
+    "AudioProfiler",
+    "AudioSplitResult",
+    "PreparedAudioData",
+    "SUPPORTED_AUDIO_EXTENSIONS",
+    "available_audio_backends",
+    "chunk_signal",
+    "decode_audio",
+    "file_sha256",
+    "fix_length",
+    "format_audio_profile_summary",
+    "inspect_audio_file",
+    "load_audio_dataset",
+    "normalize_amplitude",
+    "parse_flac_streaminfo",
+    "parse_wav_header",
+    "prepare_audio_dataset",
+    "profile_audio_dataset",
+    "quarantine_audio_files",
+    "resample_audio",
+    "save_audio_profile",
+    "select_usable_records",
+    "split_audio_train_valid",
+    "to_mono",
+    "trim_silence",
+    "write_wav",
+]
