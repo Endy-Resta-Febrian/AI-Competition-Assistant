@@ -15,9 +15,26 @@ colour/texture/layout statistics, frame-difference motion, scene cuts,
 temporal pooling, optional embeddings from a LOCAL torchvision backbone
 checkpoint), written in the Stage 7.3 features.csv layout so the Stage 7.4
 baselines can read it, plus per-clip sequences for a temporal model.
+Phase 8.4: classical baseline on the 8.3 clip features, reusing the Stage
+7.4 models and metrics, with feature-group selection, train-median
+imputation, an optional feature-group ablation, a confusion matrix and a
+per-class report.
 All components are read-only with respect to the original dataset.
 """
 
+from src.video.video_baseline import (
+    FEATURE_GROUPS,
+    VideoBaselineError,
+    VideoBaselineRun,
+    format_video_baseline_summary,
+    impute_with_train_median,
+    load_video_feature_table,
+    run_feature_group_ablation,
+    run_video_baseline_folder,
+    run_video_baselines,
+    save_video_baseline_artifacts,
+    select_feature_groups,
+)
 from src.video.video_features import (
     BACKBONES,
     LocalBackboneEmbedder,
@@ -87,10 +104,21 @@ from src.video.video_synthetic import (
 __all__ = [
     "ALL_STATUSES",
     "BACKBONES",
+    "FEATURE_GROUPS",
     "LocalBackboneEmbedder",
     "VideoFeatureConfig",
     "VideoFeatureError",
     "VideoFeatureResult",
+    "VideoBaselineError",
+    "VideoBaselineRun",
+    "format_video_baseline_summary",
+    "impute_with_train_median",
+    "load_video_feature_table",
+    "run_feature_group_ablation",
+    "run_video_baseline_folder",
+    "run_video_baselines",
+    "save_video_baseline_artifacts",
+    "select_feature_groups",
     "clip_feature_names",
     "compute_clip_features",
     "compute_frame_features",

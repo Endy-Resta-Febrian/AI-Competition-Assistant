@@ -2,7 +2,8 @@
 
 Status: Phase 8.1 (dataset loader, file inspector, and dataset
 profiler), Phase 8.2 (frame decoding, sampling, and leakage-safe
-frame cache), and Phase 8.3 (clip features) are implemented. Stage 8 is IN PROGRESS and NOT READY.
+frame cache), Phase 8.3 (clip features), and Phase 8.4 (classical
+baseline) are implemented. Stage 8 is IN PROGRESS and NOT READY.
 
 ## Phase 8.1 - Loader, Inspector, Profiler
 
@@ -314,11 +315,49 @@ result = extract_video_features("out_frames", "out_features",
 - Backbone embeddings run one frame at a time through a 2D image model;
   there is no temporal (video) backbone.
 
+## Phase 8.4 - Classical Baseline
+
+Module: `src/video/video_baseline.py`. Trains and ranks classical models
+on a Phase 8.3 feature folder. The models, metrics, ranking rule and
+per-model artifacts are the Stage 7.4 audio baseline
+(`src.audio.audio_baseline`), reused unchanged because the 8.3 table has
+the same layout (one row per clip).
+
+- Models: majority-class reference, logistic regression, linear SVC,
+  random forest, LightGBM (optional, skipped with a note when it is not
+  installed). The StandardScaler is fitted inside each model on TRAIN
+  rows only.
+- Feature groups: `--feature-groups frame,motion,clip,embedding` (by
+  column prefix; default all).
+- Missing values (for example an unknown duration) are filled with the
+  TRAIN median of the column; a column with no finite train value is
+  dropped. Both are recorded in the summary.
+- `--ablation`: one model (`--ablation-model`, default logistic
+  regression) fitted on each feature group alone and on all groups,
+  ranked on validation.
+- Test labels are blanked before prediction and never read.
+- Recommendation: the best model must beat the majority reference by more
+  than 0.02 on the primary validation metric.
+
+Outputs (new or empty folder): `comparison.json`, one folder per model
+(`baseline_report.json`, `valid_predictions.csv`, `test_predictions.csv`),
+`video_baseline_summary.json` (ranking, recommendation, imputation,
+feature groups, 8.3 config_id/backbone, leakage guards),
+`confusion_matrix.csv` and `per_class_report.csv` for the recommended
+model, and `feature_group_ablation.json` with `--ablation`.
+
+```powershell
+.\.venv\Scripts\python.exe -m src.video.video_baseline OUTPUT_8_3 --output OUTPUT_8_4 --ablation
+.\.venv\Scripts\python.exe -m src.video.video_baseline OUTPUT_8_3 --output OUTPUT_8_4b `
+    --models logistic_regression,random_forest --feature-groups motion,clip --class-weight balanced
+```
+
+Limitations: one train/valid split (no cross-validation); validation
+metrics on small datasets are noisy; no model is saved to disk (Phase 8.6
+refits the selected model).
+
 ## Planned sub-phases (not implemented)
 
-- 8.4 Classical baseline on the 8.3 clip features (majority reference,
-  logistic regression, linear SVC, random forest, optional LightGBM);
-  validation metrics, per-class report, confusion matrix.
 - 8.5 Optional local temporal model (PyTorch lazy import, trained from
   scratch, no downloads): small temporal CNN/GRU on the 8.3 sequences or
   a tiny 3D CNN on the cached frames; train-only augmentation; early

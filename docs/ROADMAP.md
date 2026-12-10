@@ -38,13 +38,13 @@ A feature-level PASS does not automatically make its entire phase READY.
 
 Stage 8 - Video Intelligence is IN PROGRESS. Phase 8.1 (video dataset
 loader, file inspector, and profiler), Phase 8.2 (frame extraction
-and preprocessing), and Phase 8.3 (clip features) are complete; Phase
-8.3 was completed on 2026-12-10
-with a passing full regression (1749 tests, skipped: 9).
+and preprocessing), Phase 8.3 (clip features), and Phase 8.4 (classical
+baseline) are complete; Phase 8.4 was completed on 2026-12-10
+with a passing full regression (1759 tests, skipped: 9).
 Stage 8 is NOT READY.
 
-Next: Phase 8.4 classical baseline on the clip features, then 8.5
-optional temporal model, 8.6 end-to-end pipeline and submission.
+Next: Phase 8.5 optional temporal model, then 8.6 end-to-end pipeline
+and submission.
 
 Stage 8 references:
 

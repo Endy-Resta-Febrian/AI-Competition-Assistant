@@ -78,8 +78,9 @@ See [Audio Documentation](docs/audio/README.md).
 - Phase 8.1: video dataset loader (folder or CSV manifest), file inspector (MP4/MOV, AVI, MKV/WebM metadata built-in; MPEG-TS/PS, WMV, FLV, OGV with optional ffprobe/OpenCV/PyAV), and read-only profiler with resolution, frame-rate, rotation, duration, frame-count, label-imbalance, exact-duplicate, frame-sampling-hint, and quarantine (copy-only) reports: `python -m src.video.video_profiler`.
 - Phase 8.2: video frame extraction (optional PyAV/OpenCV/FFmpeg decoders, built-in reader for uncompressed/MJPEG AVI), time-based frame sampling with rotation and resize, black/frozen checks, and a leakage-safe .npz frame cache (quarantine by copy, SHA-256-grouped split, train-only frame count and channel statistics, audit log): `python -m src.video.video_preprocessor`.
 - Phase 8.3: video clip features from the 8.2 frame cache (colour, histogram, texture and layout statistics per frame, frame-difference motion, scene cuts, temporal pooling, optional embeddings from a LOCAL torchvision backbone file), written in the Stage 7.3 features.csv layout with a train-only scaler and per-clip sequences: `python -m src.video.video_features`.
+- Phase 8.4: classical video baseline on the 8.3 clip features (Stage 7.4 models reused: majority reference, logistic regression, linear SVC, random forest, optional LightGBM), feature-group selection and ablation, train-median imputation, confusion matrix and per-class report: `python -m src.video.video_baseline`.
 
-Stage 8 is not READY: models and submission are planned for Phase 8.4 onward.
+Stage 8 is not READY: the temporal model and submission are planned for Phase 8.5 onward.
 
 See [Video Documentation](docs/video/README.md).
 

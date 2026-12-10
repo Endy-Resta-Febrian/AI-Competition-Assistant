@@ -2,7 +2,7 @@
 
 Date: 2026-12-10
 
-Stage 8 status: IN PROGRESS. Phase 8.1, 8.2 and 8.3 are complete.
+Stage 8 status: IN PROGRESS. Phase 8.1 to 8.4 are complete.
 Stage 8 is NOT READY.
 
 ## Completed Capability - Video Loader, Inspector and Profiler (Phase 8.1)
@@ -186,10 +186,50 @@ Stage 8 is NOT READY.
 - Synthetic tests validate code paths, not real-dataset behaviour.
 - Not wired into the orchestrator or agent tools.
 
+## Completed Capability - Video Classical Baseline (Phase 8.4)
+
+### Implementation
+- Added `src/video/video_baseline.py`: `run_video_baselines` ranks the
+  Stage 7.4 models (majority reference, logistic regression, linear SVC,
+  random forest, optional LightGBM) on the Phase 8.3 clip features by a
+  validation metric, reusing `src.audio.audio_baseline` unchanged
+  (scaler and model fitted on TRAIN only, test labels blanked, majority
+  reference margin 0.02 for the recommendation).
+- Video-specific: feature-group selection (frame/motion/clip/embedding),
+  train-median imputation of missing values (columns with no finite
+  train value dropped; recorded), optional feature-group ablation,
+  `video_baseline_summary.json`, `confusion_matrix.csv` and
+  `per_class_report.csv` for the recommended model, phase 8.4 tags in
+  every report; refuses feature folders of another phase.
+- `run_video_baseline_folder` and CLI
+  `python -m src.video.video_baseline FEATURES_8_3 --output OUT`
+  (`--models`, `--metrics`, `--feature-groups`, `--ablation`,
+  `--class-weight`).
+- Updated `src/video/__init__.py` and `docs/video/README.md`.
+- Added tests: `tests/test_video_baseline.py` (10 tests),
+  including an 8.2 -> 8.3 -> 8.4 end-to-end run with the built-in AVI
+  reader. LightGBM on this machine: lightgbm=yes
+
+### Regression Test Verification
+- Command:
+  `.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"`
+- Tests run: 1759
+- Skipped: 9
+- Result line: `OK (skipped=9)`
+- Duration: 120.5 seconds.
+- Phase 8.4 status: COMPLETE (full regression passed)
+
+### Backup
+- Backup directory: `D:\AI-Competition-Assistant-Backups\Phase8\phase8_4_video_baseline_20261210_095958`
+
+### Known Limitations
+- One train/valid split, no cross-validation; validation metrics on
+  small datasets are noisy.
+- Models are not saved to disk; Phase 8.6 refits the selected model.
+- Synthetic tests validate code paths, not real-dataset behaviour.
+- Not wired into the orchestrator or agent tools.
+
 ## Planned Next Sub-phases (not implemented)
-- 8.4 Classical baseline on the 8.3 clip features (majority reference,
-  logistic regression, linear SVC, random forest, optional LightGBM);
-  validation metrics, per-class report, confusion matrix.
 - 8.5 Optional local temporal model (PyTorch lazy import, trained from
   scratch): small temporal CNN/GRU on the 8.3 sequences or a tiny 3D CNN
   on cached frames; train-only augmentation; early stopping on a train
@@ -201,4 +241,4 @@ Out of Stage 8 scope: object detection/tracking in video, temporal action
 localisation, fusion with the audio track (Stage 9 Multimodal).
 
 ## Current Decision
-Phase 8.1, 8.2 and 8.3 are complete (full regression passed). Stage 8 - Video Intelligence is IN PROGRESS, not READY. Next: Phase 8.4 classical baseline on the clip features.
+Phase 8.1 to 8.4 are complete (full regression passed). Stage 8 - Video Intelligence is IN PROGRESS, not READY. Next: Phase 8.5 optional temporal model.
