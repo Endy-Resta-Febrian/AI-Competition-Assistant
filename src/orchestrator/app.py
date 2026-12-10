@@ -165,6 +165,7 @@ class CompetitionAssistant:
             self.agent_registry = create_default_tool_registry(
                 include_multimodal=True,
                 include_model_discovery=True,
+                include_model_recommendation=True,
             )
 
 
@@ -439,6 +440,30 @@ class CompetitionAssistant:
         print(f"Report        : {results.get('report_path', 'Not saved')}")
         return results
 
+
+    def run_model_recommendation(self, raw_arguments):
+        """Phase 11.6: Stage 11 model recommendation (offline; decide never downloads)."""
+        if not raw_arguments:
+            print(
+                "Gunakan: /model-recommend report --modality MODALITY --task TASK "
+                "[--policy POLICY.json] [--online] --output-dir FOLDER  "
+                "(juga: recommend, decide, verify, evidence, families, baselines)"
+            )
+            return None
+        from src.model_recommendation.cli import main as model_recommendation_main
+
+        try:
+            tokens = shlex.split(raw_arguments, posix=False)
+            tokens = [token.strip('"').strip("'") for token in tokens]
+            code = model_recommendation_main(tokens)
+        except SystemExit as exit_error:
+            code = exit_error.code
+        except Exception as error:
+            print(f"\nModel recommendation error: {error}")
+            return None
+        if code not in (0, None):
+            print(f"\nModel recommendation berhenti (kode {code}).")
+        return code
 
     def run_model_discovery(self, raw_arguments):
         """Phase 10.6: Stage 10 model discovery (metadata only; offline unless --online)."""
@@ -1178,6 +1203,8 @@ Perintah:
                               Pipeline multimodal Stage 9 (fusi + submission)
   /model-discovery report|discover|assess|policy|hardware [opsi]
                               Model discovery Stage 10 (metadata, offline default)
+  /model-recommend report|recommend|decide|verify|evidence|families|baselines [opsi]
+                              Rekomendasi model Stage 11 (offline, tanpa unduh)
   /technical-evaluation PATH_TO_SPEC.json
 
                               Menjalankan evaluasi teknis kompetisi
@@ -1507,6 +1534,14 @@ Contoh:
                     continue
 
 
+
+                if command == "/model-recommend" or command.startswith(
+                    "/model-recommend "
+                ):
+                    self.run_model_recommendation(
+                        command[len("/model-recommend"):].strip()
+                    )
+                    continue
 
                 if command == "/model-discovery" or command.startswith(
                     "/model-discovery "

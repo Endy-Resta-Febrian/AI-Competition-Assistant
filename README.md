@@ -24,8 +24,9 @@ A modular, local-first AI assistant for machine learning and data science compet
 | 8 | Video Intelligence | READY |
 | 9 | Multimodal Intelligence | READY |
 | 10 | Hugging Face Model Discovery | READY |
-| 11 | Model Intelligence & Recommendation | NEXT |
-| 12-18 | Future development | PENDING |
+| 11 | Model Intelligence & Recommendation | READY |
+| 12 | Model Installation & Local Runtime | NEXT |
+| 13-18 | Future development | PENDING |
 
 See [Master Roadmap](docs/ROADMAP.md). Phase status is governed by the corresponding checkpoint and fresh regression evidence.
 

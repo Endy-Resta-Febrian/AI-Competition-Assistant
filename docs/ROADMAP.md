@@ -16,8 +16,8 @@ This document is the canonical index of the official 18 development stages. Deta
 | 8 | Video Intelligence | READY |
 | 9 | Multimodal Intelligence | READY |
 | 10 | Hugging Face Model Discovery | READY |
-| 11 | Model Intelligence & Recommendation | NEXT |
-| 12 | Model Installation & Local Runtime | PENDING |
+| 11 | Model Intelligence & Recommendation | READY |
+| 12 | Model Installation & Local Runtime | NEXT |
 | 13 | Shared Training & Evaluation | PENDING |
 | 14 | Prediction & Submission | PENDING |
 | 15 | Notebook & Experiment Management | PENDING |
@@ -34,15 +34,20 @@ This document is the canonical index of the official 18 development stages. Deta
 
 A feature-level PASS does not automatically make its entire phase READY.
 
-## Next Development Priority - Stage 11
+## Next Development Priority - Stage 12
 
-Stage 10 - Hugging Face Model Discovery was marked READY on 2026-12-11 after
-the Phase 10.6 installer's full regression passed (2025 tests,
-skipped: 9).
+Stage 11 - Model Intelligence & Recommendation was marked READY on
+2026-12-11 after the Phase 11.6 installer's full regression passed
+(2082 tests, skipped: 9).
 
-The next official development priority is Stage 11 - Model Intelligence
-& Recommendation.
+The next official development priority is Stage 12 - Model Installation
+& Local Runtime. Its input is a verified Stage 11 decision folder
+(model_decision.json + install_manifest.json, status PENDING_STAGE_12).
 
+Stage 11 references:
+
+- [Model Recommendation Documentation](model_recommendation/README.md)
+- [Phase 11 Checkpoint](checkpoints/phase-11-model-recommendation-2026-12-10.md)
 Stage 10 references:
 
 * [Model Discovery Documentation](model_discovery/README.md)
