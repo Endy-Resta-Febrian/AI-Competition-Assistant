@@ -19,7 +19,7 @@ This document is the canonical index of the official 18 development stages. Deta
 | 11 | Model Intelligence & Recommendation | READY |
 | 12 | Model Installation & Local Runtime | READY |
 | 13 | Shared Training & Evaluation | READY |
-| 14 | Prediction & Submission | PENDING |
+| 14 | Prediction & Submission | READY |
 | 15 | Notebook & Experiment Management | PENDING |
 | 16 | Obsidian + Graphify Knowledge Management | PENDING |
 | 17 | Cross-Dataset & Cross-Modality Testing | PENDING |
@@ -34,18 +34,23 @@ This document is the canonical index of the official 18 development stages. Deta
 
 A feature-level PASS does not automatically make its entire phase READY.
 
-## Next Development Priority - Stage 14
+## Next Development Priority - Stage 15
 
-Stage 13 - Shared Training & Evaluation was marked READY on
-2026-12-11 after the Phase 13.6 installer's full regression passed
-(2191 tests, skipped: 10).
+Stage 14 - Prediction & Submission was marked READY on
+2026-12-11 after the Phase 14.6 installer's full regression passed
+(2286 tests, skipped: 10).
 
-The next stage is not planned yet. Its natural input is what Stage 13
-produces: run folders with validation summaries and best_run.json
-(Phase 13.5), which Stage 11 reads as evidence. The first real training
-run through a runner (see docs\shared_training\README.md, known limits)
-is the best test of Stage 13 and should come before new features.
+The next stage is not planned yet. Its natural input is what Stage 14
+produces: prediction folders, submission records, the submission ledger
+and the Stage 14 report. The first real prediction through a loader of an
+existing pipeline (see docs\prediction_submission\README.md, Stage 14
+scope and limits) is the best test of Stage 14 and should come before new
+features.
 
+Stage 14 references:
+
+* [Prediction & Submission Documentation](prediction_submission/README.md)
+* [Phase 14 Checkpoint](checkpoints/phase-14-prediction-submission-2026-12-11.md)
 Stage 13 references:
 
 * [Shared Training Documentation](shared_training/README.md)

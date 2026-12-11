@@ -331,7 +331,8 @@ def create_default_tool_registry(allowed_roots=None, include_multimodal=False,
                                  include_model_discovery=False,
                                  include_model_recommendation=False,
                                  include_model_installation=False,
-                                 include_shared_training=False):
+                                 include_shared_training=False,
+                                 include_prediction_submission=False):
     """Create the registry containing three initial read-only tools."""
 
     registry = ToolRegistry(
@@ -501,5 +502,13 @@ def create_default_tool_registry(allowed_roots=None, include_multimodal=False,
         )
 
         register_shared_training_tools(registry)
+
+    if include_prediction_submission:
+        # Phase 14.6: read-only Stage 14 prediction and submission tools (opt-in).
+        from src.agent.prediction_submission_tools import (
+            register_prediction_submission_tools,
+        )
+
+        register_prediction_submission_tools(registry)
 
     return registry
