@@ -330,7 +330,8 @@ def _resolve_allowed_path(raw_path, allowed_roots):
 def create_default_tool_registry(allowed_roots=None, include_multimodal=False,
                                  include_model_discovery=False,
                                  include_model_recommendation=False,
-                                 include_model_installation=False):
+                                 include_model_installation=False,
+                                 include_shared_training=False):
     """Create the registry containing three initial read-only tools."""
 
     registry = ToolRegistry(
@@ -492,5 +493,13 @@ def create_default_tool_registry(allowed_roots=None, include_multimodal=False,
         )
 
         register_model_installation_tools(registry)
+
+    if include_shared_training:
+        # Phase 13.6: read-only Stage 13 shared training tools (opt-in).
+        from src.agent.shared_training_tools import (
+            register_shared_training_tools,
+        )
+
+        register_shared_training_tools(registry)
 
     return registry

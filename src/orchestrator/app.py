@@ -167,6 +167,7 @@ class CompetitionAssistant:
                 include_model_discovery=True,
                 include_model_recommendation=True,
                 include_model_installation=True,
+                include_shared_training=True,
             )
 
 
@@ -441,6 +442,30 @@ class CompetitionAssistant:
         print(f"Report        : {results.get('report_path', 'Not saved')}")
         return results
 
+
+    def run_shared_training(self, raw_arguments):
+        """Phase 13.6: Stage 13 shared training (this command never trains by itself; a runner you name does)."""
+        if not raw_arguments:
+            print(
+                "Gunakan: /shared-training plan --run FOLDER  "
+                "(juga: template, validate, init, split, leakage, evaluate, run, resume, stop, status, "
+                "repeat, compare, report). Pelatihan hanya lewat run --runner paket.modul:fungsi"
+            )
+            return None
+        from src.shared_training.cli import main as shared_training_main
+
+        try:
+            tokens = shlex.split(raw_arguments, posix=False)
+            tokens = [token.strip('"').strip("'") for token in tokens]
+            code = shared_training_main(tokens)
+        except SystemExit as exit_error:
+            code = exit_error.code
+        except Exception as error:
+            print(f"\nShared training error: {error}")
+            return None
+        if code not in (0, None):
+            print(f"\nShared training berhenti (kode {code}).")
+        return code
 
     def run_model_installation(self, raw_arguments):
         """Phase 12.6: Stage 12 model installation (offline unless download --online --execute)."""
@@ -1232,6 +1257,8 @@ Perintah:
                               Rekomendasi model Stage 11 (offline, tanpa unduh)
   /model-install preflight|report|download|register|list|check|verify|usage|remove|clean [opsi]
                               Instalasi model Stage 12 (unduh hanya dengan --online --execute)
+  /shared-training template|validate|init|plan|split|leakage|evaluate|run|resume|stop|status|repeat|compare|report [opsi]
+                              Training bersama Stage 13 (tidak melatih sendiri; pelatihan lewat runner)
   /technical-evaluation PATH_TO_SPEC.json
 
                               Menjalankan evaluasi teknis kompetisi
@@ -1561,6 +1588,14 @@ Contoh:
                     continue
 
 
+
+                if command == "/shared-training" or command.startswith(
+                    "/shared-training "
+                ):
+                    self.run_shared_training(
+                        command[len("/shared-training"):].strip()
+                    )
+                    continue
 
                 if command == "/model-install" or command.startswith(
                     "/model-install "

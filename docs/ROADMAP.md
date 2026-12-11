@@ -18,7 +18,7 @@ This document is the canonical index of the official 18 development stages. Deta
 | 10 | Hugging Face Model Discovery | READY |
 | 11 | Model Intelligence & Recommendation | READY |
 | 12 | Model Installation & Local Runtime | READY |
-| 13 | Shared Training & Evaluation | NEXT |
+| 13 | Shared Training & Evaluation | READY |
 | 14 | Prediction & Submission | PENDING |
 | 15 | Notebook & Experiment Management | PENDING |
 | 16 | Obsidian + Graphify Knowledge Management | PENDING |
@@ -34,16 +34,22 @@ This document is the canonical index of the official 18 development stages. Deta
 
 A feature-level PASS does not automatically make its entire phase READY.
 
-## Next Development Priority - Stage 13
+## Next Development Priority - Stage 14
 
-Stage 12 - Model Installation & Local Runtime was marked READY on
-2026-12-11 after the Phase 12.6 installer's full regression passed
-(2125 tests, skipped: 10).
+Stage 13 - Shared Training & Evaluation was marked READY on
+2026-12-11 after the Phase 13.6 installer's full regression passed
+(2191 tests, skipped: 10).
 
-The next official development priority is Stage 13 - Shared Training &
-Evaluation. Its input is a registered, verified model (models\registry.json,
-Phase 12.2 / 12.4) or a non-pretrained baseline from a Stage 11 decision.
+The next stage is not planned yet. Its natural input is what Stage 13
+produces: run folders with validation summaries and best_run.json
+(Phase 13.5), which Stage 11 reads as evidence. The first real training
+run through a runner (see docs\shared_training\README.md, known limits)
+is the best test of Stage 13 and should come before new features.
 
+Stage 13 references:
+
+* [Shared Training Documentation](shared_training/README.md)
+* [Phase 13 Checkpoint](checkpoints/phase-13-shared-training-2026-12-11.md)
 Stage 12 references:
 
 * [Model Installation Documentation](model_installation/README.md)
