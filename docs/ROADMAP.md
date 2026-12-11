@@ -20,7 +20,7 @@ This document is the canonical index of the official 18 development stages. Deta
 | 12 | Model Installation & Local Runtime | READY |
 | 13 | Shared Training & Evaluation | READY |
 | 14 | Prediction & Submission | READY |
-| 15 | Notebook & Experiment Management | PENDING |
+| 15 | Notebook & Experiment Management | READY |
 | 16 | Obsidian + Graphify Knowledge Management | PENDING |
 | 17 | Cross-Dataset & Cross-Modality Testing | PENDING |
 | 18 | User Interface | PENDING |
@@ -34,19 +34,24 @@ This document is the canonical index of the official 18 development stages. Deta
 
 A feature-level PASS does not automatically make its entire phase READY.
 
-## Next Development Priority - Stage 15
+## Next Development Priority - Stage 16
 
-Stage 14 - Prediction & Submission was marked READY on
-2026-12-11 after the Phase 14.6 installer's full regression passed
-(2286 tests, skipped: 10).
+Stage 15 - Notebook & Experiment Management was marked READY on
+2026-12-11 after the Phase 15.6 installer's full regression passed
+(2363 tests, skipped: 10).
 
-The next stage is not planned yet. Its natural input is what Stage 14
-produces: prediction folders, submission records, the submission ledger
-and the Stage 14 report. The first real prediction through a loader of an
-existing pipeline (see docs\prediction_submission\README.md, Stage 14
-scope and limits) is the best test of Stage 14 and should come before new
-features.
+The next stage is Stage 16 - Obsidian + Graphify Knowledge Management. It
+is not planned in detail yet. Its natural input is what Stage 15 produces:
+the experiment registry, the lineage between data, runs, predictions and
+submissions, the reproducibility manifests, the notebooks and the Stage 15
+report. Using Stage 15 on a real competition (registering real runs,
+writing manifests and notebooks, reading the stale-record report) is the
+best test of Stage 15 and should come before new features.
 
+Stage 15 references:
+
+* [Experiment Management Documentation](experiment_management/README.md)
+* [Phase 15 Checkpoint](checkpoints/phase-15-experiment-management-2026-12-11.md)
 Stage 14 references:
 
 * [Prediction & Submission Documentation](prediction_submission/README.md)

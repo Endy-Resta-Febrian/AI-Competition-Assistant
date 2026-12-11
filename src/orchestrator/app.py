@@ -169,6 +169,7 @@ class CompetitionAssistant:
                 include_model_installation=True,
                 include_shared_training=True,
                 include_prediction_submission=True,
+                include_experiments=True,
             )
 
 
@@ -443,6 +444,31 @@ class CompetitionAssistant:
         print(f"Report        : {results.get('report_path', 'Not saved')}")
         return results
 
+
+    def run_experiments(self, raw_arguments):
+        """Phase 15.6: Stage 15 experiment management (local files only; notebooks are written, never run)."""
+        if not raw_arguments:
+            print(
+                "Gunakan: /experiments scan --registry FOLDER  "
+                "(juga: env, register, sync, tag, note, list, show, verify, manifest, verify-manifest, "
+                "reproduce-steps, notebook, notebook-check, lineage, query, stale, report). "
+                "Notebook hanya ditulis, tidak pernah dijalankan; tidak ada jaringan"
+            )
+            return None
+        from src.experiment_management.cli import main as experiments_main
+
+        try:
+            tokens = shlex.split(raw_arguments, posix=False)
+            tokens = [token.strip('"').strip("'") for token in tokens]
+            code = experiments_main(tokens)
+        except SystemExit as exit_error:
+            code = exit_error.code
+        except Exception as error:
+            print(f"\nExperiments error: {error}")
+            return None
+        if code not in (0, None):
+            print(f"\nExperiments berhenti (kode {code}).")
+        return code
 
     def run_prediction_submission(self, raw_arguments):
         """Phase 14.6: Stage 14 prediction and submission (local files only; a loader you name predicts, nothing is uploaded)."""
@@ -1288,6 +1314,8 @@ Perintah:
                               Training bersama Stage 13 (tidak melatih sendiri; pelatihan lewat runner)
   /submission template|from-source|validate|init|check|plan|run|resume|status|stop|determinism|map-propose|map-check|map-build|validate-submission|validate-file|blend-plan|blend-build|ledger-add|ledger-event|ledger-show|ledger-verify|report [opsi]
                               Prediksi dan submission Stage 14 (lokal, tanpa unggah; prediksi lewat loader)
+  /experiments env|register|scan|sync|tag|note|list|show|verify|manifest|verify-manifest|reproduce-steps|notebook|notebook-check|lineage|query|stale|report [opsi]
+                              Manajemen eksperimen dan notebook Stage 15 (lokal; notebook hanya ditulis, tidak dijalankan)
   /technical-evaluation PATH_TO_SPEC.json
 
                               Menjalankan evaluasi teknis kompetisi
@@ -1617,6 +1645,14 @@ Contoh:
                     continue
 
 
+
+                if command == "/experiments" or command.startswith(
+                    "/experiments "
+                ):
+                    self.run_experiments(
+                        command[len("/experiments"):].strip()
+                    )
+                    continue
 
                 if command == "/submission" or command.startswith(
                     "/submission "

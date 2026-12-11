@@ -332,7 +332,8 @@ def create_default_tool_registry(allowed_roots=None, include_multimodal=False,
                                  include_model_recommendation=False,
                                  include_model_installation=False,
                                  include_shared_training=False,
-                                 include_prediction_submission=False):
+                                 include_prediction_submission=False,
+                                 include_experiments=False):
     """Create the registry containing three initial read-only tools."""
 
     registry = ToolRegistry(
@@ -510,5 +511,13 @@ def create_default_tool_registry(allowed_roots=None, include_multimodal=False,
         )
 
         register_prediction_submission_tools(registry)
+
+    if include_experiments:
+        # Phase 15.6: read-only Stage 15 experiment management tools (opt-in).
+        from src.agent.experiment_management_tools import (
+            register_experiment_tools,
+        )
+
+        register_experiment_tools(registry)
 
     return registry

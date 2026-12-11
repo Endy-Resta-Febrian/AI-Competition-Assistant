@@ -28,7 +28,8 @@ A modular, local-first AI assistant for machine learning and data science compet
 | 12 | Model Installation & Local Runtime | READY |
 | 13 | Shared Training & Evaluation | READY |
 | 14 | Prediction & Submission | READY |
-| 15-18 | Future development | PENDING |
+| 15 | Notebook & Experiment Management | READY |
+| 16-18 | Future development | PENDING |
 
 See [Master Roadmap](docs/ROADMAP.md). Phase status is governed by the corresponding checkpoint and fresh regression evidence.
 
