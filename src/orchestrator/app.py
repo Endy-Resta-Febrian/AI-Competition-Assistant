@@ -166,6 +166,7 @@ class CompetitionAssistant:
                 include_multimodal=True,
                 include_model_discovery=True,
                 include_model_recommendation=True,
+                include_model_installation=True,
             )
 
 
@@ -440,6 +441,30 @@ class CompetitionAssistant:
         print(f"Report        : {results.get('report_path', 'Not saved')}")
         return results
 
+
+    def run_model_installation(self, raw_arguments):
+        """Phase 12.6: Stage 12 model installation (offline unless download --online --execute)."""
+        if not raw_arguments:
+            print(
+                "Gunakan: /model-install preflight --decision FOLDER --models-dir FOLDER  "
+                "(juga: report, download, register, list, check, verify, usage, remove, clean). "
+                "Unduhan hanya dengan: download ... --online --execute"
+            )
+            return None
+        from src.model_installation.cli import main as model_installation_main
+
+        try:
+            tokens = shlex.split(raw_arguments, posix=False)
+            tokens = [token.strip('"').strip("'") for token in tokens]
+            code = model_installation_main(tokens)
+        except SystemExit as exit_error:
+            code = exit_error.code
+        except Exception as error:
+            print(f"\nModel installation error: {error}")
+            return None
+        if code not in (0, None):
+            print(f"\nModel installation berhenti (kode {code}).")
+        return code
 
     def run_model_recommendation(self, raw_arguments):
         """Phase 11.6: Stage 11 model recommendation (offline; decide never downloads)."""
@@ -1205,6 +1230,8 @@ Perintah:
                               Model discovery Stage 10 (metadata, offline default)
   /model-recommend report|recommend|decide|verify|evidence|families|baselines [opsi]
                               Rekomendasi model Stage 11 (offline, tanpa unduh)
+  /model-install preflight|report|download|register|list|check|verify|usage|remove|clean [opsi]
+                              Instalasi model Stage 12 (unduh hanya dengan --online --execute)
   /technical-evaluation PATH_TO_SPEC.json
 
                               Menjalankan evaluasi teknis kompetisi
@@ -1534,6 +1561,14 @@ Contoh:
                     continue
 
 
+
+                if command == "/model-install" or command.startswith(
+                    "/model-install "
+                ):
+                    self.run_model_installation(
+                        command[len("/model-install"):].strip()
+                    )
+                    continue
 
                 if command == "/model-recommend" or command.startswith(
                     "/model-recommend "

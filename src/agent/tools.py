@@ -329,7 +329,8 @@ def _resolve_allowed_path(raw_path, allowed_roots):
 
 def create_default_tool_registry(allowed_roots=None, include_multimodal=False,
                                  include_model_discovery=False,
-                                 include_model_recommendation=False):
+                                 include_model_recommendation=False,
+                                 include_model_installation=False):
     """Create the registry containing three initial read-only tools."""
 
     registry = ToolRegistry(
@@ -483,5 +484,13 @@ def create_default_tool_registry(allowed_roots=None, include_multimodal=False,
         )
 
         register_model_recommendation_tools(registry)
+
+    if include_model_installation:
+        # Phase 12.6: read-only Stage 12 model installation tools (opt-in).
+        from src.agent.model_installation_tools import (
+            register_model_installation_tools,
+        )
+
+        register_model_installation_tools(registry)
 
     return registry
