@@ -333,7 +333,8 @@ def create_default_tool_registry(allowed_roots=None, include_multimodal=False,
                                  include_model_installation=False,
                                  include_shared_training=False,
                                  include_prediction_submission=False,
-                                 include_experiments=False):
+                                 include_experiments=False,
+                                 include_knowledge=False):
     """Create the registry containing three initial read-only tools."""
 
     registry = ToolRegistry(
@@ -519,5 +520,13 @@ def create_default_tool_registry(allowed_roots=None, include_multimodal=False,
         )
 
         register_experiment_tools(registry)
+
+    if include_knowledge:
+        # Phase 16.6: read-only Stage 16 knowledge management tools (opt-in).
+        from src.agent.knowledge_management_tools import (
+            register_knowledge_tools,
+        )
+
+        register_knowledge_tools(registry)
 
     return registry

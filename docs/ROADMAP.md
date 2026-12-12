@@ -21,7 +21,7 @@ This document is the canonical index of the official 18 development stages. Deta
 | 13 | Shared Training & Evaluation | READY |
 | 14 | Prediction & Submission | READY |
 | 15 | Notebook & Experiment Management | READY |
-| 16 | Obsidian + Graphify Knowledge Management | PENDING |
+| 16 | Obsidian + Graphify Knowledge Management | READY |
 | 17 | Cross-Dataset & Cross-Modality Testing | PENDING |
 | 18 | User Interface | PENDING |
 
@@ -34,19 +34,23 @@ This document is the canonical index of the official 18 development stages. Deta
 
 A feature-level PASS does not automatically make its entire phase READY.
 
-## Next Development Priority - Stage 16
+## Next Development Priority - Stage 17
 
-Stage 15 - Notebook & Experiment Management was marked READY on
-2026-12-11 after the Phase 15.6 installer's full regression passed
-(2363 tests, skipped: 10).
+Stage 16 - Obsidian + Graphify Knowledge Management was marked READY on
+2026-12-12 after the Phase 16.6 installer's full regression passed
+(2442 tests, skipped: 10).
 
-The next stage is Stage 16 - Obsidian + Graphify Knowledge Management. It
-is not planned in detail yet. Its natural input is what Stage 15 produces:
-the experiment registry, the lineage between data, runs, predictions and
-submissions, the reproducibility manifests, the notebooks and the Stage 15
-report. Using Stage 15 on a real competition (registering real runs,
-writing manifests and notebooks, reading the stale-record report) is the
-best test of Stage 15 and should come before new features.
+The next stage is Stage 17 - Cross-Dataset & Cross-Modality Testing. It is
+not planned in detail yet. Using Stage 16 on a real competition (building
+the graph from real records, writing and syncing a vault, keeping notes in
+Obsidian, running the guard before sharing) is the best test of Stage 16
+and should come before new features. Graphify stays a manual step that the
+user decides on, because it sends documents to an AI model.
+
+Stage 16 references:
+
+* [Knowledge Management Documentation](knowledge_management/README.md)
+* [Phase 16 Checkpoint](checkpoints/phase-16-knowledge-management-2026-12-11.md)
 
 Stage 15 references:
 

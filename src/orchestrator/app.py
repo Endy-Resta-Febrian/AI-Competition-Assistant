@@ -170,6 +170,7 @@ class CompetitionAssistant:
                 include_shared_training=True,
                 include_prediction_submission=True,
                 include_experiments=True,
+                include_knowledge=True,
             )
 
 
@@ -444,6 +445,31 @@ class CompetitionAssistant:
         print(f"Report        : {results.get('report_path', 'Not saved')}")
         return results
 
+
+    def run_knowledge(self, raw_arguments):
+        """Phase 16.6: Stage 16 knowledge management (local files only; your notes are kept; Graphify is never run)."""
+        if not raw_arguments:
+            print(
+                "Gunakan: /knowledge status --graph FOLDER [--vault FOLDER]  "
+                "(juga: build, check, show, vault, vault-verify, notes, sync, guard, find, lineage, path, report, "
+                "graphify-prepare). Teks '## My notes' Anda tidak pernah ditimpa; Graphify tidak pernah dijalankan; "
+                "tidak ada jaringan"
+            )
+            return None
+        from src.knowledge_management.cli import main as knowledge_main
+
+        try:
+            tokens = shlex.split(raw_arguments, posix=False)
+            tokens = [token.strip('"').strip("'") for token in tokens]
+            code = knowledge_main(tokens)
+        except SystemExit as exit_error:
+            code = exit_error.code
+        except Exception as error:
+            print(f"\nKnowledge error: {error}")
+            return None
+        if code not in (0, None):
+            print(f"\nKnowledge berhenti (kode {code}).")
+        return code
 
     def run_experiments(self, raw_arguments):
         """Phase 15.6: Stage 15 experiment management (local files only; notebooks are written, never run)."""
@@ -1316,6 +1342,8 @@ Perintah:
                               Prediksi dan submission Stage 14 (lokal, tanpa unggah; prediksi lewat loader)
   /experiments env|register|scan|sync|tag|note|list|show|verify|manifest|verify-manifest|reproduce-steps|notebook|notebook-check|lineage|query|stale|report [opsi]
                               Manajemen eksperimen dan notebook Stage 15 (lokal; notebook hanya ditulis, tidak dijalankan)
+  /knowledge build|check|show|vault|vault-verify|notes|sync|guard|find|lineage|path|report|graphify-prepare|status [opsi]
+                              Pengetahuan Stage 16: graf, vault Obsidian, catatan Anda aman (lokal; Graphify tidak dijalankan)
   /technical-evaluation PATH_TO_SPEC.json
 
                               Menjalankan evaluasi teknis kompetisi
@@ -1645,6 +1673,14 @@ Contoh:
                     continue
 
 
+
+                if command == "/knowledge" or command.startswith(
+                    "/knowledge "
+                ):
+                    self.run_knowledge(
+                        command[len("/knowledge"):].strip()
+                    )
+                    continue
 
                 if command == "/experiments" or command.startswith(
                     "/experiments "
