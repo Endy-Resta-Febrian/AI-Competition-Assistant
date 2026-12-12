@@ -171,6 +171,7 @@ class CompetitionAssistant:
                 include_prediction_submission=True,
                 include_experiments=True,
                 include_knowledge=True,
+                include_crosstest=True,
             )
 
 
@@ -445,6 +446,30 @@ class CompetitionAssistant:
         print(f"Report        : {results.get('report_path', 'Not saved')}")
         return results
 
+
+    def run_crosstest(self, raw_arguments):
+        """Phase 17.6: Stage 17 cross-dataset and cross-modality testing (local files only; test answers are read by the score step only)."""
+        if not raw_arguments:
+            print(
+                "Gunakan: /crosstest status [--fixtures FOLDER] [--run FOLDER]  "
+                "(juga: list, show, coverage, make, check, run, results, guard, matrix, compare, report, sweep). "
+                "Jawaban tes hanya dibaca langkah skor; tidak ada jaringan"
+            )
+            return None
+        from src.cross_testing.cli import main as crosstest_main
+
+        try:
+            tokens = shlex.split(raw_arguments, posix=False)
+            tokens = [token.strip('"').strip("'") for token in tokens]
+            code = crosstest_main(tokens)
+        except SystemExit as exit_error:
+            code = exit_error.code
+        except Exception as error:
+            print(f"\nCrosstest error: {error}")
+            return None
+        if code not in (0, None):
+            print(f"\nCrosstest berhenti (kode {code}).")
+        return code
 
     def run_knowledge(self, raw_arguments):
         """Phase 16.6: Stage 16 knowledge management (local files only; your notes are kept; Graphify is never run)."""
@@ -1344,6 +1369,8 @@ Perintah:
                               Manajemen eksperimen dan notebook Stage 15 (lokal; notebook hanya ditulis, tidak dijalankan)
   /knowledge build|check|show|vault|vault-verify|notes|sync|guard|find|lineage|path|report|graphify-prepare|status [opsi]
                               Pengetahuan Stage 16: graf, vault Obsidian, catatan Anda aman (lokal; Graphify tidak dijalankan)
+  /crosstest list|show|coverage|make|check|run|results|guard|matrix|compare|report|sweep|status [opsi]
+                              Pengujian lintas dataset dan modalitas Stage 17 (lokal; jawaban tes hanya dibaca langkah skor)
   /technical-evaluation PATH_TO_SPEC.json
 
                               Menjalankan evaluasi teknis kompetisi
@@ -1673,6 +1700,14 @@ Contoh:
                     continue
 
 
+
+                if command == "/crosstest" or command.startswith(
+                    "/crosstest "
+                ):
+                    self.run_crosstest(
+                        command[len("/crosstest"):].strip()
+                    )
+                    continue
 
                 if command == "/knowledge" or command.startswith(
                     "/knowledge "

@@ -334,7 +334,8 @@ def create_default_tool_registry(allowed_roots=None, include_multimodal=False,
                                  include_shared_training=False,
                                  include_prediction_submission=False,
                                  include_experiments=False,
-                                 include_knowledge=False):
+                                 include_knowledge=False,
+                                 include_crosstest=False):
     """Create the registry containing three initial read-only tools."""
 
     registry = ToolRegistry(
@@ -528,5 +529,13 @@ def create_default_tool_registry(allowed_roots=None, include_multimodal=False,
         )
 
         register_knowledge_tools(registry)
+
+    if include_crosstest:
+        # Phase 17.6: read-only Stage 17 cross-testing tools (opt-in).
+        from src.agent.cross_testing_tools import (
+            register_crosstest_tools,
+        )
+
+        register_crosstest_tools(registry)
 
     return registry

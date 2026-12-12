@@ -22,7 +22,7 @@ This document is the canonical index of the official 18 development stages. Deta
 | 14 | Prediction & Submission | READY |
 | 15 | Notebook & Experiment Management | READY |
 | 16 | Obsidian + Graphify Knowledge Management | READY |
-| 17 | Cross-Dataset & Cross-Modality Testing | PENDING |
+| 17 | Cross-Dataset & Cross-Modality Testing | READY |
 | 18 | User Interface | PENDING |
 
 ## Status Definitions
@@ -34,18 +34,23 @@ This document is the canonical index of the official 18 development stages. Deta
 
 A feature-level PASS does not automatically make its entire phase READY.
 
-## Next Development Priority - Stage 17
+## Next Development Priority - Stage 18
 
-Stage 16 - Obsidian + Graphify Knowledge Management was marked READY on
-2026-12-12 after the Phase 16.6 installer's full regression passed
-(2442 tests, skipped: 10).
+Stage 17 - Cross-Dataset & Cross-Modality Testing was marked READY on
+2026-12-13 after the Phase 17.6 installer's full regression passed
+(2519 tests, skipped: 11).
 
-The next stage is Stage 17 - Cross-Dataset & Cross-Modality Testing. It is
-not planned in detail yet. Using Stage 16 on a real competition (building
-the graph from real records, writing and syncing a vault, keeping notes in
-Obsidian, running the guard before sharing) is the best test of Stage 16
-and should come before new features. Graphify stays a manual step that the
-user decides on, because it sends documents to an AI model.
+The next stage is Stage 18 - User Interface. It is not planned in detail
+yet. Using Stage 17 on your own machine (a guarded run on the full fixtures
+that reaches ready in 'status', and a 'sweep' of the datasets you really
+use) is the best test of Stage 17 and should come before new features. The
+tests of Stage 17 use small synthetic data; a stage that works on them can
+still fail on a real competition dataset.
+
+Stage 17 references:
+
+* [Cross-Testing Documentation](cross_testing/README.md)
+* [Phase 17 Checkpoint](checkpoints/phase-17-cross-testing-2026-12-12.md)
 
 Stage 16 references:
 
