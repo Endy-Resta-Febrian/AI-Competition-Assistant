@@ -23,7 +23,7 @@ This document is the canonical index of the official 18 development stages. Deta
 | 15 | Notebook & Experiment Management | READY |
 | 16 | Obsidian + Graphify Knowledge Management | READY |
 | 17 | Cross-Dataset & Cross-Modality Testing | READY |
-| 18 | User Interface | PENDING |
+| 18 | User Interface | READY |
 
 ## Status Definitions
 
@@ -34,18 +34,23 @@ This document is the canonical index of the official 18 development stages. Deta
 
 A feature-level PASS does not automatically make its entire phase READY.
 
-## Next Development Priority - Stage 18
+## Next Development Priority - Testing on Real Datasets
 
-Stage 17 - Cross-Dataset & Cross-Modality Testing was marked READY on
-2026-12-13 after the Phase 17.6 installer's full regression passed
-(2519 tests, skipped: 11).
+Stage 18 - User Interface was marked READY on
+2026-12-13 after the Phase 18.6 installer's full regression passed
+(2595 tests, skipped: 11).
 
-The next stage is Stage 18 - User Interface. It is not planned in detail
-yet. Using Stage 17 on your own machine (a guarded run on the full fixtures
-that reaches ready in 'status', and a 'sweep' of the datasets you really
-use) is the best test of Stage 17 and should come before new features. The
-tests of Stage 17 use small synthetic data; a stage that works on them can
-still fail on a real competition dataset.
+All 18 official stages are READY. There is no Stage 19. The next work is
+not a new stage: it is testing the assistant on the datasets and objectives
+you really use (the 'sweep' of Stage 17, a guarded run, and the interface:
+python -m src.ui serve) and fixing what that shows. The tests of Stages 17
+and 18 use small synthetic data; a system that works on them can still fail
+on a real competition dataset.
+
+Stage 18 references:
+
+* [User Interface Documentation](ui/README.md)
+* [Phase 18 Checkpoint](checkpoints/phase-18-user-interface-2026-12-12.md)
 
 Stage 17 references:
 

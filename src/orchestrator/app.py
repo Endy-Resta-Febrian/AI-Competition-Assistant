@@ -172,6 +172,7 @@ class CompetitionAssistant:
                 include_experiments=True,
                 include_knowledge=True,
                 include_crosstest=True,
+                include_ui=True,
             )
 
 
@@ -446,6 +447,30 @@ class CompetitionAssistant:
         print(f"Report        : {results.get('report_path', 'Not saved')}")
         return results
 
+
+    def run_ui(self, raw_arguments):
+        """Phase 18.6: Stage 18 user interface (local 127.0.0.1; serve is read-only unless --allow-run, which starts only the Stage 17 commands in new folders)."""
+        if not raw_arguments:
+            print(
+                "Gunakan: /ui status  (juga: selftest, overview, datasets, dataset, competitions, families, installed, "
+                "check-model, hardware, runs, run-status, experiments, knowledge, crosstest, serve). "
+                "serve membuka http://127.0.0.1:8765/ dan berhenti dengan Ctrl+C; tanpa --allow-run hanya membaca"
+            )
+            return None
+        from src.ui.cli import main as ui_main
+
+        try:
+            tokens = shlex.split(raw_arguments, posix=False)
+            tokens = [token.strip('"').strip("'") for token in tokens]
+            code = ui_main(tokens)
+        except SystemExit as exit_error:
+            code = exit_error.code
+        except Exception as error:
+            print(f"\nUI error: {error}")
+            return None
+        if code not in (0, None):
+            print(f"\nUI berhenti (kode {code}).")
+        return code
 
     def run_crosstest(self, raw_arguments):
         """Phase 17.6: Stage 17 cross-dataset and cross-modality testing (local files only; test answers are read by the score step only)."""
@@ -1371,6 +1396,8 @@ Perintah:
                               Pengetahuan Stage 16: graf, vault Obsidian, catatan Anda aman (lokal; Graphify tidak dijalankan)
   /crosstest list|show|coverage|make|check|run|results|guard|matrix|compare|report|sweep|status [opsi]
                               Pengujian lintas dataset dan modalitas Stage 17 (lokal; jawaban tes hanya dibaca langkah skor)
+  /ui status|selftest|overview|datasets|dataset|competitions|families|installed|check-model|hardware|runs|run-status|experiments|knowledge|crosstest|serve [opsi]
+                              Antarmuka Stage 18 (lokal 127.0.0.1; serve hanya membaca, kecuali --allow-run untuk menjalankan job di folder baru)
   /technical-evaluation PATH_TO_SPEC.json
 
                               Menjalankan evaluasi teknis kompetisi
@@ -1700,6 +1727,14 @@ Contoh:
                     continue
 
 
+
+                if command == "/ui" or command.startswith(
+                    "/ui "
+                ):
+                    self.run_ui(
+                        command[len("/ui"):].strip()
+                    )
+                    continue
 
                 if command == "/crosstest" or command.startswith(
                     "/crosstest "

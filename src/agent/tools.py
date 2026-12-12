@@ -335,7 +335,8 @@ def create_default_tool_registry(allowed_roots=None, include_multimodal=False,
                                  include_prediction_submission=False,
                                  include_experiments=False,
                                  include_knowledge=False,
-                                 include_crosstest=False):
+                                 include_crosstest=False,
+                                 include_ui=False):
     """Create the registry containing three initial read-only tools."""
 
     registry = ToolRegistry(
@@ -537,5 +538,11 @@ def create_default_tool_registry(allowed_roots=None, include_multimodal=False,
         )
 
         register_crosstest_tools(registry)
+
+    if include_ui:
+        # Phase 18.6: read-only Stage 18 user-interface tools (opt-in).
+        from src.agent.ui_tools import register_ui_tools
+
+        register_ui_tools(registry)
 
     return registry
