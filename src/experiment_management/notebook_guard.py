@@ -42,7 +42,7 @@ SECRET_PATTERNS = (
     ("assigned secret", re.compile(r"""(?i)\b(?:api[_-]?key|secret|passwd|password|token|kaggle_key)\b\s*[:=]\s*['"][^'"\s]{8,}['"]""")),
     ("Kaggle credentials", re.compile(r'"username"\s*:\s*"[^"]+"\s*,\s*"key"\s*:\s*"[0-9a-f]{20,}"')),
 )
-ABSOLUTE_PATH = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:[\\/]|(?<![\w.:/-])/(?:home|Users|mnt|root|tmp|var|etc|opt)/|\\{2,4}[A-Za-z0-9_.-]+\\{1,2}[A-Za-z0-9_$.-]+")
+ABSOLUTE_PATH = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:[\\/]|(?<![\w.:/-])/(?:home|Users|mnt|root|tmp|var|etc|opt)/|(?<![\w\\.])\\{2,4}[A-Za-z0-9_.-]+\\{1,2}[A-Za-z0-9_$.-]+")
 LABEL_NAME = re.compile(r"(?i)(?:^|[^a-z])(?:y_true|y_test|test_?labels?|test_?y|test_?targets?|ground_?truth|solution|answers?)(?:[^a-z]|$)")
 LABEL_FILE = re.compile(r"(?i)(?:test[_-]?labels?|solution|answers?|ground[_-]?truth)[^/\\]*\.(?:csv|json|parquet|txt|npy)")
 RISKY_CALLS = {

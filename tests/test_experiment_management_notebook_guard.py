@@ -144,6 +144,10 @@ class PathTests(GuardBase):
             report = self.check(make_nb(text))
             self.assertIn("absolute_path", self.kinds(report, ng.FAIL), text)
 
+    def test_escaped_relative_windows_paths_are_fine(self):
+        report = self.check(make_nb('p = "data\\\\raw\\\\x.csv"\nq = r"artifacts\\runs\\x"'))
+        self.assertEqual(report["verdict"], ng.VERDICT_PASS, report["findings"])
+
     def test_relative_paths_and_urls_are_fine(self):
         report = self.check(make_nb('p = "../data/x.csv"\nq = "http://example.org/a"\nr = "a/home/b"'))
         self.assertEqual(report["verdict"], ng.VERDICT_PASS, report["findings"])
