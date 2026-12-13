@@ -90,3 +90,11 @@ reports/checkpoints/*.backup_*.md
 
 # Syntax error recovery backups
 *.syntax_error_backup_*
+
+# real-dataset tests: jangan commit data, cache, model, submission, log
+data/real/
+artifacts/arkavidia11/
+reports/real_data/
+*.pkl
+*.joblib
+*.cbm
