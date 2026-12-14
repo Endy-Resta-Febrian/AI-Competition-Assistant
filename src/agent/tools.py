@@ -336,7 +336,8 @@ def create_default_tool_registry(allowed_roots=None, include_multimodal=False,
                                  include_experiments=False,
                                  include_knowledge=False,
                                  include_crosstest=False,
-                                 include_ui=False):
+                                 include_ui=False,
+                                 include_task=False):
     """Create the registry containing three initial read-only tools."""
 
     registry = ToolRegistry(
@@ -544,5 +545,11 @@ def create_default_tool_registry(allowed_roots=None, include_multimodal=False,
         from src.agent.ui_tools import register_ui_tools
 
         register_ui_tools(registry)
+
+    if include_task:
+        # Phase 19: read-only multi-table task tools (opt-in).
+        from src.agent.task_tools import register_task_tools
+
+        register_task_tools(registry)
 
     return registry

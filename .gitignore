@@ -98,3 +98,6 @@ reports/real_data/
 *.pkl
 *.joblib
 *.cbm
+
+# task intelligence: jangan commit data, cache fitur, model, bundel
+artifacts/

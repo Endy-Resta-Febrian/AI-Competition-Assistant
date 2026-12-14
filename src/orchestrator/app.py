@@ -173,6 +173,7 @@ class CompetitionAssistant:
                 include_knowledge=True,
                 include_crosstest=True,
                 include_ui=True,
+                include_task=True,
             )
 
 
@@ -447,6 +448,30 @@ class CompetitionAssistant:
         print(f"Report        : {results.get('report_path', 'Not saved')}")
         return results
 
+
+    def run_task(self, raw_arguments):
+        """Phase 19: multi-table task intelligence. Code maps the tables; the main model (Qwen) only reads the competition text."""
+        if not raw_arguments:
+            print(
+                "Gunakan: /task understand --data FOLDER --context FILE --out FOLDER  "
+                "(juga: map, context, build, show, train, predict, notebook, check-llm). Model hanya membaca teks lomba, "
+                "tidak melihat isi data dan tidak membuat prediksi"
+            )
+            return None
+        from src.task_intelligence.cli import main as task_main
+
+        try:
+            tokens = shlex.split(raw_arguments, posix=False)
+            tokens = [token.strip('"').strip("'") for token in tokens]
+            code = task_main(tokens, client=getattr(self, "client", None))
+        except SystemExit as exit_error:
+            code = exit_error.code
+        except Exception as error:
+            print(f"\nTask error: {error}")
+            return None
+        if code not in (0, None):
+            print(f"\nTask berhenti (kode {code}).")
+        return code
 
     def run_ui(self, raw_arguments):
         """Phase 18.6: Stage 18 user interface (local 127.0.0.1; serve is read-only unless --allow-run, which starts only the Stage 17 commands in new folders)."""
@@ -1398,6 +1423,8 @@ Perintah:
                               Pengujian lintas dataset dan modalitas Stage 17 (lokal; jawaban tes hanya dibaca langkah skor)
   /ui status|selftest|overview|datasets|dataset|competitions|families|installed|check-model|hardware|runs|run-status|experiments|knowledge|crosstest|serve [opsi]
                               Antarmuka Stage 18 (lokal 127.0.0.1; serve hanya membaca, kecuali --allow-run untuk menjalankan job di folder baru)
+  /task map|context|understand|build|show|train|predict|notebook|check-llm [opsi]
+                              Multi-tabel: peta tabel dan relasi (kode), pemahaman task dari teks lomba (model utama/Qwen, JSON tervalidasi)
   /technical-evaluation PATH_TO_SPEC.json
 
                               Menjalankan evaluasi teknis kompetisi
@@ -1727,6 +1754,14 @@ Contoh:
                     continue
 
 
+
+                if command == "/task" or command.startswith(
+                    "/task "
+                ):
+                    self.run_task(
+                        command[len("/task"):].strip()
+                    )
+                    continue
 
                 if command == "/ui" or command.startswith(
                     "/ui "
