@@ -85,9 +85,45 @@ def _parser():
     t.add_argument("--pause", type=float, default=0.0, help="seconds to pause between aggregation blocks (lower CPU)")
     t.add_argument("--refit", action="store_true", help="refit on all train rows before predicting test")
     t.add_argument("--rebuild", action="store_true", help="ignore the cached features")
-    t.add_argument("--feature-set", default="core-1", choices=["core-1", "core-2"],
+    t.add_argument("--feature-set", default="core-1", choices=["core-1", "core-2", "core-3"],
                    help="core-1 (default); core-2 adds sequence features and pair keys (more columns, more RAM, "
-                        "no gain on a 150k sample)")
+                        "no gain on a 150k sample); core-3 = core-1 plus label-free customer/courier/hub aggregates and "
+                        "entity x time target encoding (see docs)")
+    t.add_argument("--derived", help="JSON file with derived columns (ratios, differences, mismatches) added to the frame")
+    t.add_argument("--seeds", type=int, default=1, help="train this many models and average them (default 1)")
+    t.add_argument("--catboost-iters", type=int, default=0,
+                   help="also train a CatBoost model (native categoricals) with at most this many iterations and blend it in")
+    t.add_argument("--cat-lr", type=float, default=0.15)
+    t.add_argument("--cat-depth", type=int, default=6)
+    t.add_argument("--cat-weight", type=float, default=0.5, help="share of the CatBoost probabilities in the blend")
+    cv = sub.add_parser("cv", help="K-fold out-of-fold training with LightGBM/CatBoost/XGBoost blend (Phase 19.10)")
+    cv.add_argument("--out", required=True, help="the folder written by 'understand'")
+    cv.add_argument("--data")
+    cv.add_argument("--sample-rows", type=int)
+    cv.add_argument("--folds", type=int, default=5)
+    cv.add_argument("--only-folds", type=int, help="run only the first N folds (quick check; scores cover those rows)")
+    cv.add_argument("--group-by", help="column whose values never span two folds (e.g. customer_id); default: stratified")
+    cv.add_argument("--seed", type=int, default=42)
+    cv.add_argument("--rounds", type=int, default=3000)
+    cv.add_argument("--patience", type=int, default=200)
+    cv.add_argument("--threads", type=int, default=0)
+    cv.add_argument("--lr", type=float)
+    cv.add_argument("--leaves", type=int)
+    cv.add_argument("--min-leaf", type=int)
+    cv.add_argument("--feature-set", default="core-3", choices=["core-1", "core-2", "core-3"])
+    cv.add_argument("--derived")
+    cv.add_argument("--catboost-iters", type=int, default=0, help="0 = no CatBoost")
+    cv.add_argument("--cat-lr", type=float, default=0.2)
+    cv.add_argument("--cat-depth", type=int, default=6)
+    cv.add_argument("--cat-gpu", action="store_true", help="CatBoost on the GPU (needs a CUDA GPU; may run out of 6 GB)")
+    cv.add_argument("--xgb-rounds", type=int, default=0, help="0 = no XGBoost")
+    cv.add_argument("--xgb-lr", type=float, default=0.05)
+    cv.add_argument("--xgb-depth", type=int, default=7)
+    cv.add_argument("--xgb-gpu", action="store_true")
+    cv.add_argument("--rebuild", action="store_true")
+    cv.add_argument("--chunk-rows", type=int, default=500000)
+    cv.add_argument("--block-ids", type=int, default=200000)
+    cv.add_argument("--pause", type=float, default=0.0)
     rp = sub.add_parser("report", help="print per-class F1 and the confusion matrix of a run (or compare two runs)")
     rp.add_argument("--run", required=True)
     rp.add_argument("--compare", help="a second run folder")
@@ -195,10 +231,23 @@ def cmd_train(a):
 
     r = train_run(a.out, a.data, a.sample_rows, a.valid_size, a.seed, a.rounds, a.patience, a.threads, a.lr, a.leaves,
                   a.min_leaf, a.max_bin, a.refit, a.rebuild, a.chunk_rows, a.block_ids, a.pause, _print,
-                  a.feature_set)
+                  a.feature_set, a.derived, a.seeds, a.catboost_iters, a.cat_lr, a.cat_depth, a.cat_weight)
     _print(json.dumps({k: r[k] for k in ("run_dir", "metrics", "best_iteration", "features")}, indent=2))
     _print(format_report(r["run_dir"]))
     _print(f"next: notebook --run \"{r['run_dir']}\" --out <bundle folder>")
+    return 0
+
+
+def cmd_cv(a):
+    from src.task_intelligence.cv_blend import run_cv
+
+    models = ["lgbm"] + (["catboost"] if a.catboost_iters > 0 else [])
+    r = run_cv(a.out, a.data, a.sample_rows, a.folds, a.seed, a.rounds, a.patience, a.threads, a.lr, a.leaves,
+               a.min_leaf, a.group_by, a.only_folds, a.feature_set, a.derived, tuple(models), a.catboost_iters,
+               a.cat_lr, a.cat_depth, a.cat_gpu, a.xgb_rounds, a.xgb_lr, a.xgb_depth, a.xgb_gpu, a.rebuild,
+               a.chunk_rows, a.block_ids, a.pause, _print)
+    _print(json.dumps(r, indent=2, default=str))
+    _print(f"submission: {Path(r['run_dir']) / 'submission.csv'}")
     return 0
 
 
@@ -283,6 +332,8 @@ def main(argv=None, client=None):
         return cmd_show(a)
     if a.command == "train":
         return cmd_train(a)
+    if a.command == "cv":
+        return cmd_cv(a)
     if a.command == "report":
         return cmd_report(a)
     if a.command == "predict":

@@ -31,7 +31,10 @@ TE_FOLDS = 5
 TE_SMOOTH = 20.0
 MAX_MODEL_CARDINALITY = 1000     # text columns with more levels are not model features (still used for encodings)
 MAX_TE_KEYS = 12
-FEATURE_VERSION = "core-1"          # core-2 is selected per run by cfg["feature_set"]
+FEATURE_VERSION = "core-1"          # core-2 and core-3 are selected per run by cfg["feature_set"]
+# core-3: entity x time keys for the out-of-fold target encoding (a key whose columns are missing is skipped)
+COMBO_TE_KEYS = ["hub_id+ship_month", "hub_id+ship_hour", "hub_id+ship_dow", "courier_id+ship_month",
+                 "courier_id+ship_dow"]
 
 
 # ---------------------------------------------------------------- aggregation
@@ -212,6 +215,54 @@ def aggregate_blocks(df, key, prefix, order_col=None, block_ids=BLOCK_IDS, level
     return pd.concat(outs)
 
 
+# ---------------------------------------------------------------- derived columns (configuration driven)
+
+def _col(df, name, scale=1.0):
+    return pd.to_numeric(df[name], errors="coerce").astype("float64") * scale
+
+
+def add_derived(df, specs, report=None):
+    """Add columns described by a list of small dicts (no code is executed): name, op and the input columns.
+
+    ops: ratio(a/b, eps), diff(a - b * b_scale), prod(a*b), ne(a != b), outside(x, lo, hi), month_in(m, start, end).
+    A spec whose inputs are missing is skipped (and listed in ``report``). Later specs may use earlier derived columns."""
+    new = {}
+    view = df
+    for sp in specs or []:
+        name, op = sp["name"], sp["op"]
+        cols = [sp[k] for k in ("a", "b", "x", "lo", "hi", "m", "start", "end") if k in sp]
+        have = lambda c: c in view.columns or c in new
+        if not all(have(c) for c in cols):
+            if report is not None:
+                report.append({"name": name, "status": "skipped", "missing": [c for c in cols if not have(c)]})
+            continue
+        get = lambda c, sc=1.0: pd.to_numeric(new[c] if c in new else view[c], errors="coerce").astype("float64") * sc
+        raw = lambda c: new[c] if c in new else view[c]
+        if op == "ratio":
+            out = get(sp["a"]) / get(sp["b"]).abs().clip(lower=float(sp.get("eps", 1e-6)))
+        elif op == "diff":
+            out = get(sp["a"]) - get(sp["b"], float(sp.get("b_scale", 1.0)))
+        elif op == "prod":
+            out = get(sp["a"]) * get(sp["b"])
+        elif op == "ne":
+            out = (raw(sp["a"]).astype("string").fillna("NA") != raw(sp["b"]).astype("string").fillna("NA")).astype("float64")
+        elif op == "outside":
+            x, lo, hi = get(sp["x"]), get(sp["lo"]), get(sp["hi"])
+            out = ((x < lo) | (x >= hi)).astype("float64").where(lo.notna() & hi.notna())
+        elif op == "month_in":
+            m, a, b = get(sp["m"]), get(sp["start"]), get(sp["end"])
+            inside = np.where(a <= b, (m >= a) & (m <= b), (m >= a) | (m <= b))
+            out = pd.Series(np.where(a.isna() | b.isna(), -1.0, inside.astype("float64")), index=df.index)
+        else:
+            raise ValueError(f"unknown derived op {op!r}")
+        new[name] = out.replace([np.inf, -np.inf], np.nan).astype("float32")
+        if report is not None:
+            report.append({"name": name, "status": "ok"})
+    if not new:
+        return df
+    return pd.concat([df, pd.DataFrame(new, index=df.index)], axis=1)
+
+
 # ---------------------------------------------------------------- configuration
 
 def table_path(cfg, name, split, data_dir=None):
@@ -276,6 +327,11 @@ def build_frame(cfg, split, nrows=None, levels=None, data_dir=None, chunk_rows=C
             del child, agg
     if len(main) != n_main or not main[key].is_unique:
         raise AssertionError("feature frame must keep one row per id")
+    if cfg.get("derived"):
+        rep = []
+        main = add_derived(main, cfg["derived"], rep)
+        report["derived"] = rep
+        say(f"  derived columns: {sum(r['status'] == 'ok' for r in rep)} added, {sum(r['status'] != 'ok' for r in rep)} skipped")
     fl = main.select_dtypes("float64").columns
     main[fl] = main[fl].astype("float32")
     report["levels"] = levels
@@ -393,6 +449,8 @@ def fit_encoders(train, test, y, classes, cfg, seed=42, folds=TE_FOLDS, smooth=T
     keys = te_keys if te_keys is not None else choose_te_keys(tr, cfg)
     if te_keys is None and cfg.get("feature_set") == "core-2":
         keys = keys + choose_pair_keys(tr, y, cfg, keys, seed=seed)
+    if te_keys is None and cfg.get("feature_set") == "core-3":
+        keys = keys + [k for k in COMBO_TE_KEYS if k not in keys and set(k.split("+")) <= set(tr.columns)]
     prior = np.bincount(y, minlength=k) / len(y)
     onehot = np.eye(k, dtype=np.float32)[y]
     splits = list(StratifiedKFold(folds, shuffle=True, random_state=seed).split(np.zeros(len(y)), y))
@@ -470,6 +528,56 @@ def apply_encoders(frame, enc):
     return out
 
 
+# ---------------------------------------------------------------- CatBoost (second model, native categoricals)
+
+CAT_MAX_LEVELS = 1000
+
+
+def catboost_columns(frame, cfg):
+    """(columns, categorical columns) used by the CatBoost model: every main/lookup/aggregate column of the frame,
+    text columns and the foreign keys as native categoricals (CatBoost builds its own ordered target statistics)."""
+    drop = {cfg["id_column"], cfg["target_column"]}
+    fks = [c for c in cfg.get("fk_columns", []) if c in frame.columns and c not in drop]
+    cols, cats = [], []
+    for c in frame.columns:
+        if c in drop:
+            continue
+        if pd.api.types.is_numeric_dtype(frame[c]) and c not in fks:
+            cols.append(c)
+        elif c in fks or frame[c].nunique(dropna=True) <= CAT_MAX_LEVELS:
+            cols.append(c)
+            cats.append(c)
+    return cols, cats
+
+
+def catboost_matrix(frame, cols, cats):
+    X = frame.reindex(columns=cols).copy()
+    for c in cols:
+        if c in cats:
+            X[c] = X[c].astype(object).where(X[c].notna(), "NA").astype(str)
+        else:
+            X[c] = pd.to_numeric(X[c], errors="coerce").astype("float32")
+    return X
+
+
+def train_catboost(Xc, y, cats, idx_tr, idx_va, cw, iters, lr=0.15, depth=6, threads=0, seed=42, patience=30,
+                   progress=None):
+    """Train on ``idx_tr`` with early stopping on ``idx_va``; returns (model, validation probabilities, best iteration)."""
+    from catboost import CatBoostClassifier, Pool
+    say = progress or (lambda *_: None)
+    cores = os.cpu_count() or 4
+    t = time.time()
+    m = CatBoostClassifier(loss_function="MultiClass", iterations=int(iters), learning_rate=lr, depth=depth,
+                           thread_count=min(threads if threads > 0 else max(1, cores // 2), cores), verbose=0,
+                           random_seed=seed, early_stopping_rounds=patience, border_count=64, one_hot_max_size=4,
+                           allow_writing_files=False)
+    m.fit(Pool(Xc.iloc[idx_tr], y[idx_tr], cat_features=cats, weight=cw[y[idx_tr]]),
+          eval_set=Pool(Xc.iloc[idx_va], y[idx_va], cat_features=cats, weight=cw[y[idx_va]]))
+    proba = m.predict_proba(Xc.iloc[idx_va])
+    say(f"catboost: {m.get_best_iteration() + 1} iterations, {time.time() - t:.0f}s")
+    return m, proba, int(m.get_best_iteration()) + 1
+
+
 # ---------------------------------------------------------------- training
 
 def macro_f1(y, pred, k):
@@ -500,7 +608,7 @@ DEFAULT_PARAMS = dict(learning_rate=0.03, num_leaves=63, min_data_in_leaf=200, f
 
 
 def train_lgbm(X, y, classes, valid_size=0.2, seed=42, rounds=3000, patience=200, threads=0, params=None,
-               tune_macro_f1=True, refit=False, progress=None):
+               tune_macro_f1=True, refit=False, progress=None, split_seed=None):
     """Train with a stratified holdout and early stopping. Returns (booster, info)."""
     import lightgbm as lgb
     from sklearn.model_selection import train_test_split
@@ -508,7 +616,7 @@ def train_lgbm(X, y, classes, valid_size=0.2, seed=42, rounds=3000, patience=200
     k = len(classes)
     counts = np.bincount(y, minlength=k).astype(float)
     cw = np.sqrt(counts.sum() / (k * np.maximum(counts, 1)))              # sqrt-balanced class weights
-    idx_tr, idx_va = train_test_split(np.arange(len(X)), test_size=valid_size, stratify=y, random_state=seed)
+    idx_tr, idx_va = train_test_split(np.arange(len(X)), test_size=valid_size, stratify=y, random_state=seed if split_seed is None else split_seed)
     p = dict(DEFAULT_PARAMS)
     p.update(params or {})
     cores = os.cpu_count() or 4
@@ -537,19 +645,47 @@ def train_lgbm(X, y, classes, valid_size=0.2, seed=42, rounds=3000, patience=200
 
 # ---------------------------------------------------------------- inference
 
+def predict_models(run_dir, meta, X, frame=None, enc=None):
+    """Weighted average of the probabilities of every saved model (older runs have just model.txt).
+
+    LightGBM entries use the encoded matrix ``X``; a CatBoost entry (kind "catboost") rebuilds its own matrix from
+    the feature ``frame`` with the columns saved in ``enc``."""
+    import lightgbm as lgb
+    models = meta.get("models") or [{"file": "model.txt", "best_iteration": meta["best_iteration"]}]
+    total, wsum = None, 0.0
+    for m in models:
+        w = float(m.get("weight", 1.0))
+        if m.get("kind") == "catboost":
+            import joblib
+            if frame is None or enc is None or "catboost" not in enc:
+                raise ValueError("a CatBoost model needs the feature frame and the encoders")
+            model = joblib.load(os.path.join(run_dir, m["file"]))
+            Xc = catboost_matrix(frame, enc["catboost"]["columns"], enc["catboost"]["cats"])
+            p = model.predict_proba(Xc)
+        else:
+            booster = lgb.Booster(model_file=os.path.join(run_dir, m["file"]))
+            p = booster.predict(X, num_iteration=m["best_iteration"])
+        total = w * p if total is None else total + w * p
+        wsum += w
+    return total / wsum
+
+
 def predict_run(run_dir, data_dir=None, nrows=None, sample_submission=None, progress=None):
     """Saved model + encoders + the competition data -> submission DataFrame. No training happens here."""
     import joblib
-    import lightgbm as lgb
     say = progress or (lambda *_: None)
     with open(os.path.join(run_dir, "model_meta.json"), encoding="utf-8") as fh:
         meta = json.load(fh)
     enc = joblib.load(os.path.join(run_dir, "encoders.joblib"))
     cfg = meta["config"]
     frame, _ = build_frame(cfg, "test", nrows=nrows, levels=enc["levels"], data_dir=data_dir, progress=say)
+    if enc.get("cross"):                  # core-3: label-free customer / entity / row features from the saved state
+        from src.task_intelligence import cross_features as cross
+        piv, _lv = cross.scan_pivot(cfg, "test", frame[cfg["id_column"]], data_dir, enc["cross"].get("event_levels"),
+                                    progress=say)
+        frame = pd.concat([frame, cross.apply_cross(frame, enc["cross"], cfg, piv)], axis=1)
     X = apply_encoders(frame, enc)
-    booster = lgb.Booster(model_file=os.path.join(run_dir, "model.txt"))
-    proba = booster.predict(X, num_iteration=meta["best_iteration"])
+    proba = predict_models(run_dir, meta, X, frame, enc)
     mult = np.asarray(meta["class_multipliers"])
     classes = np.asarray(meta["classes"])
     sub = pd.DataFrame({cfg["id_column"]: frame[cfg["id_column"]].to_numpy(),

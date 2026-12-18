@@ -20,7 +20,7 @@ from pathlib import Path
 
 from src.task_intelligence import pipeline_core as core
 
-DEPENDENCIES = ("numpy", "pandas", "scikit-learn", "lightgbm", "joblib")
+DEPENDENCIES = ("numpy", "pandas", "scikit-learn", "lightgbm", "joblib", "catboost")
 
 
 def _lines(text):
@@ -107,6 +107,7 @@ def build_notebook(meta, spec, core_source):
              '    enc["levels"] = train_report["levels"]\n'
              '    model, info, idx_va, proba = train_lgbm(Xtr, y, classes, seed=meta.get("seed", 42), progress=print)\n'
              '    meta["best_iteration"], meta["class_multipliers"] = info["best_iteration"], info["class_multipliers"]\n'
+             '    meta["models"] = [{"file": "model.txt", "best_iteration": info["best_iteration"]}]\n'
              '    model.save_model(os.path.join(RUN_DIR, "model.txt"), num_iteration=info["best_iteration"])\n'
              '    joblib.dump(enc, os.path.join(RUN_DIR, "encoders.joblib"), compress=3)\n'
              '    print("retrained; holdout macro F1:", round(info["valid_macro_f1_tuned"], 4))\n'
@@ -114,8 +115,7 @@ def build_notebook(meta, spec, core_source):
              '    print("RETRAIN = False: nothing is trained; the saved model is used.")\n')
     pred = ('import lightgbm as lgb\n\n'
             'X = apply_encoders(test_frame, enc)\n'
-            'booster = lgb.Booster(model_file=os.path.join(RUN_DIR, "model.txt"))\n'
-            'proba = booster.predict(X, num_iteration=meta["best_iteration"])\n'
+            'proba = predict_models(RUN_DIR, meta, X, test_frame, enc)\n'
             'mult = np.asarray(meta["class_multipliers"])\n'
             'labels = np.asarray(meta["classes"])[(proba * mult).argmax(1)]\n'
             'sub = pd.DataFrame({cfg["id_column"]: test_frame[cfg["id_column"]].to_numpy(), cfg["target_column"]: labels})\n'
@@ -145,7 +145,8 @@ def write_bundle(run_dir, out_dir, execute=False, data_dir=None):
     meta = json.loads((run / "model_meta.json").read_text(encoding="utf-8"))
     spec_path = run.parent.parent / "competition_spec.json"
     spec = json.loads(spec_path.read_text(encoding="utf-8")) if spec_path.is_file() else {}
-    for name in ("model.txt", "encoders.joblib", "model_meta.json"):
+    files = ["model.txt", "encoders.joblib", "model_meta.json"] + [m["file"] for m in meta.get("models", [])[1:]]
+    for name in files:
         shutil.copyfile(run / name, out / name)
     source = Path(core.__file__).read_text(encoding="utf-8")
     nb = build_notebook(meta, spec, source)

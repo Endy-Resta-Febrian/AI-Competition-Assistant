@@ -1,0 +1,232 @@
+{
+ "description": "Derived columns for ARKAVIDIA 11 Task 1 (ratios, differences and mismatches between tables). Pass with: train --derived <this file>. Inputs that do not exist are skipped.",
+ "derived": [
+  {
+   "name": "x_over_pkg",
+   "op": "diff",
+   "a": "weight_kg",
+   "b": "service_package_max_weight_kg"
+  },
+  {
+   "name": "x_over_pkg_r",
+   "op": "ratio",
+   "a": "weight_kg",
+   "b": "service_package_max_weight_kg",
+   "eps": 0.1
+  },
+  {
+   "name": "x_over_courier",
+   "op": "diff",
+   "a": "weight_kg",
+   "b": "courier_kapasitas_muatan_kg"
+  },
+  {
+   "name": "x_over_courier_r",
+   "op": "ratio",
+   "a": "weight_kg",
+   "b": "courier_kapasitas_muatan_kg",
+   "eps": 0.1
+  },
+  {
+   "name": "x_hub_mismatch",
+   "op": "ne",
+   "a": "hub_id",
+   "b": "courier_hub_id"
+  },
+  {
+   "name": "x_hub_open_diff",
+   "op": "diff",
+   "a": "ship_hour",
+   "b": "hub_jam_buka"
+  },
+  {
+   "name": "x_hub_close_diff",
+   "op": "diff",
+   "a": "hub_jam_tutup",
+   "b": "ship_hour"
+  },
+  {
+   "name": "x_outside_hours",
+   "op": "outside",
+   "x": "ship_hour",
+   "lo": "hub_jam_buka",
+   "hi": "hub_jam_tutup"
+  },
+  {
+   "name": "x_promo_in_window",
+   "op": "month_in",
+   "m": "ship_month",
+   "start": "promotion_bulan_mulai",
+   "end": "promotion_bulan_akhir"
+  },
+  {
+   "name": "x_cod_not_allowed",
+   "op": "diff",
+   "a": "is_cod",
+   "b": "service_package_cod_allowed"
+  },
+  {
+   "name": "x_insurance_diff",
+   "op": "diff",
+   "a": "insurance_opt",
+   "b": "service_package_insurance_default"
+  },
+  {
+   "name": "x_region_hub_mismatch",
+   "op": "ne",
+   "a": "dest_region",
+   "b": "hub_region"
+  },
+  {
+   "name": "x_region_customer_mismatch",
+   "op": "ne",
+   "a": "dest_region",
+   "b": "customer_region"
+  },
+  {
+   "name": "x_volumetric_ratio",
+   "op": "ratio",
+   "a": "berat_volumetrik",
+   "b": "weight_kg",
+   "eps": 0.01
+  },
+  {
+   "name": "x_density",
+   "op": "ratio",
+   "a": "weight_kg",
+   "b": "volume_l",
+   "eps": 0.1
+  },
+  {
+   "name": "x_order_vs_estimate",
+   "op": "diff",
+   "a": "order_to_ship_hours",
+   "b": "service_package_estimasi_hari",
+   "b_scale": 24
+  },
+  {
+   "name": "x_km_per_day",
+   "op": "ratio",
+   "a": "distance_km",
+   "b": "service_package_estimasi_hari",
+   "eps": 1
+  },
+  {
+   "name": "x_fragile_gap",
+   "op": "diff",
+   "a": "fragility_flag",
+   "b": "service_package_fragile_score"
+  },
+  {
+   "name": "x_fragile_product",
+   "op": "prod",
+   "a": "fragility_flag",
+   "b": "service_package_fragile_score"
+  },
+  {
+   "name": "x_value_per_kg",
+   "op": "ratio",
+   "a": "declared_value",
+   "b": "weight_kg",
+   "eps": 0.01
+  },
+  {
+   "name": "x_value_per_item",
+   "op": "ratio",
+   "a": "declared_value",
+   "b": "qty_items",
+   "eps": 1
+  },
+  {
+   "name": "x_cost_estimate",
+   "op": "prod",
+   "a": "service_package_biaya_dasar",
+   "b": "service_package_cost_multiplier"
+  },
+  {
+   "name": "x_cost_per_km",
+   "op": "ratio",
+   "a": "x_cost_estimate",
+   "b": "distance_km",
+   "eps": 1
+  },
+  {
+   "name": "x_route_km_ratio",
+   "op": "ratio",
+   "a": "route_segment_jarak_segmen_km_sum",
+   "b": "distance_km",
+   "eps": 1
+  },
+  {
+   "name": "x_route_hours_per_km",
+   "op": "ratio",
+   "a": "route_segment_durasi_jam_sum",
+   "b": "route_segment_jarak_segmen_km_sum",
+   "eps": 1
+  },
+  {
+   "name": "x_bill_vs_cost",
+   "op": "ratio",
+   "a": "invoice_amount_sum",
+   "b": "x_cost_estimate",
+   "eps": 1
+  },
+  {
+   "name": "x_bill_vs_value",
+   "op": "ratio",
+   "a": "invoice_amount_sum",
+   "b": "declared_value",
+   "eps": 1
+  },
+  {
+   "name": "x_discount_ratio",
+   "op": "ratio",
+   "a": "invoice_discount_sum",
+   "b": "invoice_amount_sum",
+   "eps": 1
+  },
+  {
+   "name": "x_tax_ratio",
+   "op": "ratio",
+   "a": "invoice_tax_sum",
+   "b": "invoice_amount_sum",
+   "eps": 1
+  },
+  {
+   "name": "x_invoice_month_gap",
+   "op": "diff",
+   "a": "invoice_issued_month_mean",
+   "b": "ship_month"
+  },
+  {
+   "name": "x_training_x_experience",
+   "op": "prod",
+   "a": "courier_training_level",
+   "b": "courier_experience_years"
+  },
+  {
+   "name": "x_hub_capacity_x_density",
+   "op": "prod",
+   "a": "hub_capacity_index",
+   "b": "hub_density_index"
+  },
+  {
+   "name": "x_courier_hub_capacity_x_density",
+   "op": "prod",
+   "a": "courier_hub_capacity_index",
+   "b": "courier_hub_density_index"
+  },
+  {
+   "name": "x_route_index_x_load",
+   "op": "prod",
+   "a": "indeks_rute_sekunder",
+   "b": "faktor_muatan_internal"
+  },
+  {
+   "name": "x_weather_x_distance",
+   "op": "prod",
+   "a": "varian_cuaca_rute",
+   "b": "distance_km"
+  }
+ ]
+}

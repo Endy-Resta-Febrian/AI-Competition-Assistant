@@ -119,3 +119,109 @@ class LegacyAndReportTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DerivedAndEnsembleTests(unittest.TestCase):
+    def test_derived_ops(self):
+        df = pd.DataFrame({"a": [1.0, 4.0, 9.0], "b": [2.0, 0.0, 3.0], "h1": ["x", "y", "z"], "h2": ["x", "q", "z"],
+                           "h": [5, 12, 23], "lo": [6, 6, 6], "hi": [20, 20, 20], "m": [1, 6, 12], "s": [11, 4, 5], "e": [2, 8, 7]})
+        specs = [{"name": "r", "op": "ratio", "a": "a", "b": "b", "eps": 1},
+                 {"name": "d", "op": "diff", "a": "a", "b": "b", "b_scale": 2},
+                 {"name": "p", "op": "prod", "a": "a", "b": "b"},
+                 {"name": "n", "op": "ne", "a": "h1", "b": "h2"},
+                 {"name": "o", "op": "outside", "x": "h", "lo": "lo", "hi": "hi"},
+                 {"name": "w", "op": "month_in", "m": "m", "start": "s", "end": "e"},
+                 {"name": "r2", "op": "ratio", "a": "r", "b": "b", "eps": 1},
+                 {"name": "missing", "op": "diff", "a": "a", "b": "nope"}]
+        rep = []
+        out = core.add_derived(df, specs, rep)
+        self.assertEqual(list(out["r"]), [0.5, 4.0, 3.0])
+        self.assertEqual(list(out["d"]), [-3.0, 4.0, 3.0])
+        self.assertEqual(list(out["p"]), [2.0, 0.0, 27.0])
+        self.assertEqual(list(out["n"]), [0.0, 1.0, 0.0])
+        self.assertEqual(list(out["o"]), [1.0, 0.0, 1.0])
+        self.assertEqual(list(out["w"]), [1.0, 1.0, 0.0])        # wrap window 11..2, then 4..8 and 5..7
+        self.assertIn("r2", out.columns)
+        self.assertNotIn("missing", out.columns)
+        self.assertEqual([r["status"] for r in rep][-1], "skipped")
+        with self.assertRaises(ValueError):
+            core.add_derived(df, [{"name": "z", "op": "exec", "a": "a"}])
+
+    def test_task1_preset_is_valid_json(self):
+        path = Path(__file__).resolve().parents[1] / "config" / "task_intelligence" / "arkavidia11_task1_derived.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for sp in data["derived"]:
+            self.assertIn(sp["op"], ("ratio", "diff", "prod", "ne", "outside", "month_in"))
+            self.assertTrue(sp["name"].startswith("x_"))
+
+
+class DerivedRunTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="aica_p197_"))
+        cls.root = make_competition(cls.tmp / "comp", n_train=300, n_test=90)
+        ctx = cls.tmp / "ctx.md"
+        ctx.write_text(CONTEXT, encoding="utf-8")
+        cls.out = cls.tmp / "understand"
+        understand_task(cls.root, [ctx], cls.out, client=None, name="Toy")
+        cls.derived = [{"name": "x_w_ratio", "op": "ratio", "a": "weight", "b": "customer_tenure", "eps": 1},
+                       {"name": "x_gap", "op": "diff", "a": "weight", "b": "hub_capacity"}]
+        cls.run_dir = Path(modeling.train_run(cls.out, derived=cls.derived, seeds=2, **TINY)["run_dir"])
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_two_models_saved_and_listed(self):
+        meta = json.loads((self.run_dir / "model_meta.json").read_text(encoding="utf-8"))
+        self.assertEqual([m["file"] for m in meta["models"]], ["model.txt", "model_2.txt"])
+        self.assertTrue((self.run_dir / "model_2.txt").is_file())
+        self.assertEqual(meta["config"]["derived"][0]["name"], "x_w_ratio")
+
+    def test_predict_equals_training_submission(self):
+        out_csv = self.tmp / "p.csv"
+        quiet(modeling.predict, self.run_dir, self.root, out_csv)
+        self.assertTrue(pd.read_csv(out_csv).equals(pd.read_csv(self.run_dir / "submission.csv")))
+
+    def test_bundle_copies_every_model(self):
+        from src.task_intelligence.notebook import write_bundle
+        b = self.tmp / "bundle"
+        quiet(write_bundle, self.run_dir, b)
+        for name in ("model.txt", "model_2.txt", "encoders.joblib", "model_meta.json", "inference.ipynb"):
+            self.assertTrue((b / name).is_file(), name)
+        text = (b / "inference.ipynb").read_text(encoding="utf-8")
+        self.assertIn("predict_models(RUN_DIR, meta, X, test_frame, enc)", text)
+
+
+class CatBoostBlendTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="aica_p198_"))
+        cls.root = make_competition(cls.tmp / "comp", n_train=300, n_test=90)
+        ctx = cls.tmp / "ctx.md"
+        ctx.write_text(CONTEXT, encoding="utf-8")
+        cls.out = cls.tmp / "understand"
+        understand_task(cls.root, [ctx], cls.out, client=None, name="Toy")
+        cls.run_dir = Path(modeling.train_run(cls.out, catboost_iters=20, cat_depth=4, **TINY)["run_dir"])
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_catboost_listed_with_weights(self):
+        meta = json.loads((self.run_dir / "model_meta.json").read_text(encoding="utf-8"))
+        kinds = [m.get("kind", "lightgbm") for m in meta["models"]]
+        self.assertEqual(kinds, ["lightgbm", "catboost"])
+        self.assertAlmostEqual(sum(m["weight"] for m in meta["models"]), 1.0)
+        self.assertTrue((self.run_dir / "model_catboost.joblib").is_file())
+
+    def test_predict_equals_training_submission(self):
+        out_csv = self.tmp / "p.csv"
+        quiet(modeling.predict, self.run_dir, self.root, out_csv)
+        self.assertTrue(pd.read_csv(out_csv).equals(pd.read_csv(self.run_dir / "submission.csv")))
+
+    def test_bundle_has_the_catboost_model(self):
+        from src.task_intelligence.notebook import write_bundle
+        b = self.tmp / "bundle"
+        quiet(write_bundle, self.run_dir, b)
+        self.assertTrue((b / "model_catboost.joblib").is_file())

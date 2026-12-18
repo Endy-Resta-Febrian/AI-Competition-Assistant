@@ -101,3 +101,10 @@ reports/real_data/
 
 # task intelligence: jangan commit data, cache fitur, model, bundel
 artifacts/
+
+.venv/
+__pycache__/
+*.pt
+*.pyc
+data/raw/
+config/*.backup_*

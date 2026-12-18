@@ -273,3 +273,84 @@ Measured on the same ARKAVIDIA 11 Task 1 sample (same seed, 20 percent holdout),
 
 The differences are inside the noise of the holdout (about 0.005), so core-2 is not the default: it has 611 instead of
 317 columns and needs more RAM and time. Data volume matters more (full data: 0.5788).
+
+## Derived columns and model ensembles (Phase 19.7)
+
+`train --derived FILE` adds columns described in a JSON file (no code is executed): `ratio`, `diff` (with `b_scale`),
+`prod`, `ne` (two columns differ), `outside` (x outside [lo, hi)) and `month_in` (month inside a window that may wrap
+the year). A spec whose input columns are missing is skipped and listed in the build report; later specs may use
+earlier derived columns. The specs are stored in `model_meta.json`, so `predict` and the notebook rebuild the same
+columns. `config/task_intelligence/arkavidia11_task1_derived.json` holds 35 columns for Task 1 (weight against package
+limit and courier capacity, courier hub differs from shipment hub, shipping hour outside hub opening hours, promo
+outside its months, COD against package rule, invoice amount against estimated cost and declared value, route km
+against distance, hub capacity x density, and similar).
+
+`train --seeds N` trains N LightGBM models (different seed and feature fraction or leaves, same holdout), averages their
+probabilities, tunes the class multipliers on the average and saves `model.txt`, `model_2.txt`, ... listed in
+`model_meta.json` (`models`). `predict` and the notebook average all listed models; older runs have only `model.txt`.
+The notebook bundle copies every model file.
+
+Measured on the 150k Task 1 sample (same split): core-1 0.5269 / 0.5299 (argmax / tuned); with the 35 derived columns
+0.5303 / 0.5306; an ensemble of three models earlier gave 0.5281 / 0.5323 (single models 0.5269 to 0.5283 argmax). These
+gains are inside the holdout noise (about 0.005). On the full table of main and lookup columns (1.24 million rows),
+target-encoding smoothing 5 instead of 20, extra pair keys and an out-of-fold residual encoding changed Macro F1 by
+less than 0.001, so they are not included.
+
+## CatBoost as a second model (Phase 19.8)
+
+`train --catboost-iters N [--cat-lr X] [--cat-depth D] [--cat-weight W]` also trains a CatBoost model (at most N
+iterations, early stopping on the same holdout as LightGBM) and blends it in: probabilities are
+`(1 - W) * LightGBM + W * CatBoost` (W defaults to 0.5), and the class multipliers are tuned on the blend. CatBoost
+reads the raw feature frame with text columns and the foreign keys (courier_id, customer_id, hub_id, ...) as native
+categoricals, so it builds its own ordered target statistics and is a different kind of model from LightGBM with
+out-of-fold target encoding. The model is saved as `model_catboost.joblib` (joblib) and listed with its weight in
+`model_meta.json`; `predict` and the notebook rebuild the same matrix from the saved column list. The notebook bundle
+copies the file and `requirements.txt` lists catboost. Runs without `--catboost-iters` are unchanged.
+
+Measured on the Task 1 sample (same split, no language model anywhere): on 250k main and lookup rows LightGBM 0.5014,
+CatBoost 0.5060, blend 0.5097 (log loss 1.0626, 1.0610, 1.0536). With the full pipeline on 150k shipments (35 derived
+columns, 300 CatBoost iterations at learning rate 0.2, not converged): LightGBM alone 0.5303 argmax / 0.5306 tuned,
+blend 0.5345 / 0.5383. Group statistics over all rows (train and test, no labels) per courier, hub and customer added
+nothing (0.5261 both ways on 600k rows).
+
+## Cross-row features without labels: feature set core-3 (Phase 19.9)
+
+`--feature-set core-3` keeps the core-1 frame (same cache) and adds, from train AND test together but never from a label:
+
+1. Customer aggregates, leave-one-out: for each shipment the mean of the OTHER shipments of the same customer (scan and leg counts,
+   weight, declared value, distance, invoice amount and discount, speed, gap and scan quality, count of each event type), the number
+   of other shipments, and the shipment minus that mean. A row never sees itself, and a customer with a single shipment gets NaN.
+2. Courier and hub statistics over train+test (group means of about 25 columns, including mean scan quality and mean gap per event
+   type read from the scan table) and the shipment minus its entity mean.
+3. Out-of-fold target encoding of entity x time keys (hub x month / hour / weekday, courier x month / weekday), with the same folds
+   and smoothing as the single keys. A key whose columns are missing is skipped.
+4. Row features: night hour, hour sine and cosine, peak month (months with clearly more shipments than the median month, counted
+   without labels), address quality x delivery attempts, gap ratios (delivery / pickup, transit / sorting, max / mean, gap / route hours).
+
+The tables for 1 and 2 are saved in `encoders.joblib` (`enc["cross"]`), so `predict` needs no retraining; it reads only the test scan
+table for the gap pivot. Cross features are cached in `cache/cross_<key>_cross-1.pkl` (use `--rebuild` to recompute).
+
+Quick check on a sample (the customer overlap is small on a sample, so the gain is understated):
+`python -m src.task_intelligence train --out <folder> --data <data> --sample-rows 40000 --feature-set core-3 --rounds 150`.
+The generated notebook does not include core-3 (it embeds pipeline_core only); use `train` and `predict`.
+
+## K-fold out-of-fold training and blend: `cv` (Phase 19.10)
+
+`python -m src.task_intelligence cv --out DIR [--data DIR] [--folds 5] [--catboost-iters N] [--xgb-rounds N] ...` replaces the
+single holdout of `train` (whose estimate was optimistic: validation 0.611, leaderboard 0.587 for core-3).
+
+* Every fold fits the target encoding on its own training rows only; the validation rows and the test rows are encoded with those
+  rates. The label-free cross features (core-3) use no label and are computed once on train+test.
+* Splits are stratified. `--group-by customer_id` keeps all rows of a customer in one fold. Note that 88.6% of the test rows have a
+  customer that also appears in train, so a group split is stricter than the real test; the default stratified split matches it better.
+* Models: LightGBM always; CatBoost with `--catboost-iters N` (`--cat-gpu` for the GPU); XGBoost with `--xgb-rounds N`
+  (`--xgb-gpu`; needs `pip install xgboost`). Class weights are the same square-root-balanced weights as `train`.
+* Blend: hill climbing on out-of-fold log loss gives one weight per model; per-class multipliers for Macro F1 are tuned on the blended
+  out-of-fold probabilities. The report also gives the multipliers tuned on one half of the rows and scored on the other half
+  (`oof_macro_f1_tuned_half_split`), the more honest number. The test prediction is the mean of the fold models, blended with the same
+  weights and multipliers.
+* Resume: every (fold, model) result is saved in `DIR\cv_cache\<key>\` when it finishes; run the same command again to continue.
+  `--only-folds 1` runs a single fold for a quick check (scores then cover that fold only).
+* Output: `DIR\runs\cv_<time>\` with `submission.csv`, `cv_report.json`, `oof_<model>.npy`, `test_<model>.npy`, `feature_importance.csv`.
+  There is no separate `predict` for a cv run: the submission is written at the end (the fold models are not kept).
+* RAM: each fold copies the frame once for the encoders; with 16 GB use `--threads 4` and do not run two runs at once.

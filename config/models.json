@@ -1,0 +1,32 @@
+﻿{
+    "_note": "Satu tempat untuk model LM Studio per tugas. Model id di app.json (llm, agent) dan vision_labeling.json diambil dari sini. Cek id dengan 'lms ls'.",
+    "provider": "lm_studio",
+    "base_url": "http://localhost:1235/v1",
+    "auto_switch": true,
+    "use_cli_fallback": true,
+    "timeout_seconds": 300,
+    "profiles": {
+        "agent": {
+            "model": "google/gemma-4-e2b",
+            "context_length": null,
+            "description": "AI Agent (/agent)"
+        },
+        "code": {
+            "model": "qwen2.5-coder-7b-instruct",
+            "context_length": null,
+            "description": "Chat utama dan kode (/ask, chat biasa)"
+        },
+        "vision": {
+            "model": "qwen_qwen3-vl-8b-instruct",
+            "context_length": 4096,
+            "description": "Review label gambar (src.vision.vlm_label_review)"
+        },
+        "embedding": {
+            "model": "text-embedding-nomic-embed-text-v1.5",
+            "context_length": null,
+            "keep_loaded": true,
+            "description": "Embedding nomic (kecil, boleh tetap dimuat)"
+        }
+    }
+}
+

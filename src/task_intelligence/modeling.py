@@ -74,20 +74,28 @@ def _tune_flag(spec):
 def train_run(out_dir, data_dir=None, sample_rows=None, valid_size=0.2, seed=42, rounds=3000, patience=200,
               threads=0, lr=None, leaves=None, min_leaf=None, max_bin=None, refit=False, rebuild=False,
               chunk_rows=core.CHUNK_ROWS, block_ids=core.BLOCK_IDS, pause=0.0, progress=None,
-              feature_set="core-1"):
+              feature_set="core-1", derived=None, seeds=1, catboost_iters=0, cat_lr=0.15, cat_depth=6,
+              cat_weight=0.5):
     import joblib
     say = progress or (lambda *_: None)
     out = Path(out_dir)
     cfg, spec = make_config(out, data_dir)
     cfg["feature_set"] = feature_set
+    if derived:
+        spec_list = json.loads(Path(derived).read_text(encoding="utf-8")) if not isinstance(derived, list) else derived
+        if isinstance(spec_list, dict):
+            spec_list = spec_list.get("derived", [])
+        cfg["derived"] = spec_list
     (out / "run_config.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
     classes, extra = _classes(cfg, spec, sample_rows)
     if extra:
         say(f"WARNING: classes in the data but not in the competition text: {extra}")
     cmap = {c: i for i, c in enumerate(classes)}
     parts = [cfg["plan"], cfg["tables"], sample_rows, core.FEATURE_VERSION]
-    if feature_set != "core-1":               # core-1 keeps the key of earlier runs, so their cache is reused
+    if feature_set == "core-2":               # core-1 and core-3 share the frames (and the cache) of earlier runs
         parts.append(feature_set)
+    if cfg.get("derived"):
+        parts.append(cfg["derived"])
     key = hashlib.sha1(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:10]
     cache = out / "cache" / f"features_{key}.pkl"
     if cache.is_file() and not rebuild:
@@ -100,6 +108,23 @@ def train_run(out_dir, data_dir=None, sample_rows=None, valid_size=0.2, seed=42,
         cache.parent.mkdir(parents=True, exist_ok=True)
         pd.to_pickle((train, test, levels), cache)
         say(f"features cached: {cache}")
+    cross_state = None
+    if feature_set == "core-3":
+        from src.task_intelligence import cross_features as cross
+        ccache = out / "cache" / f"cross_{key}_{cross.CROSS_VERSION}.pkl"
+        if ccache.is_file() and not rebuild:
+            say(f"using cached cross features {ccache}")
+            cross_state, x_tr, x_te = pd.read_pickle(ccache)
+        else:
+            say("cross features (customer leave-one-out, courier/hub statistics, row features), no labels used")
+            ptr, lv = cross.scan_pivot(cfg, "train", train[cfg["id_column"]], None, None, chunk_rows, say)
+            pte, _ = cross.scan_pivot(cfg, "test", test[cfg["id_column"]], None, lv, chunk_rows, say)
+            cross_state, x_tr, x_te = cross.fit_cross(train, test, cfg, ptr, pte, say, lv)
+            pd.to_pickle((cross_state, x_tr, x_te), ccache)
+        train = pd.concat([train, x_tr], axis=1)
+        test = pd.concat([test, x_te], axis=1)
+        say(f"cross features added: {x_tr.shape[1]} columns")
+        del x_tr, x_te
     y = train[cfg["target_column"]].astype(str).map(cmap).to_numpy()
     if np.isnan(y.astype(float)).any():
         raise ValueError("Some train rows have no class; check target_column")
@@ -108,14 +133,54 @@ def train_run(out_dir, data_dir=None, sample_rows=None, valid_size=0.2, seed=42,
     say("class distribution: " + ", ".join(f"{c}={dist.get(c, 0):,}" for c in classes))
     Xtr, Xte, enc = core.fit_encoders(train, test, y, classes, cfg, seed)
     enc["levels"] = levels
+    if cross_state is not None:
+        enc["cross"] = cross_state
     say(f"{len(Xtr):,} train rows, {len(Xte):,} test rows, {Xtr.shape[1]} features, "
         f"target encoding on {len(enc['te_keys'])} keys: {', '.join(enc['te_keys'])}")
     params = {k: v for k, v in (("learning_rate", lr), ("num_leaves", leaves), ("min_data_in_leaf", min_leaf),
                                 ("max_bin", max_bin)) if v is not None}
     model, info, idx_va, proba = core.train_lgbm(Xtr, y, classes, valid_size, seed, rounds, patience, threads,
                                                  params, _tune_flag(spec), refit, say)
-    mult = np.asarray(info["class_multipliers"])
     yv = y[idx_va]
+    models = [(model, info["best_iteration"])]
+    probas = [proba]
+    variants = [{}, {"feature_fraction": 0.4}, {"num_leaves": 31}]
+    for i in range(1, max(1, int(seeds))):
+        say(f"ensemble model {i + 1} of {seeds}")
+        m2, info2, idx2, p2 = core.train_lgbm(Xtr, y, classes, valid_size, seed + i, rounds, patience, threads,
+                                              {**params, **variants[i % len(variants)]}, _tune_flag(spec), refit, say,
+                                              split_seed=seed)
+        assert (idx2 == idx_va).all()
+        models.append((m2, info2["best_iteration"]))
+        probas.append(p2)
+    weights = [1.0] * len(models)
+    cat_entry = None
+    if catboost_iters and int(catboost_iters) > 0:
+        from sklearn.model_selection import train_test_split
+        say(f"catboost model ({int(catboost_iters)} iterations at most)")
+        cols, cats = core.catboost_columns(train, cfg)
+        Xc = core.catboost_matrix(train, cols, cats)
+        idx_tr = train_test_split(np.arange(len(y)), test_size=valid_size, stratify=y, random_state=seed)[0]
+        cw_arr = np.asarray(info["class_weights"])
+        cmodel, pcat, cit = core.train_catboost(Xc, y, cats, idx_tr, idx_va, cw_arr, catboost_iters, cat_lr, cat_depth,
+                                                threads, seed, progress=say)
+        enc["catboost"] = {"columns": cols, "cats": cats}
+        n_l = len(models)
+        weights = [(1.0 - cat_weight) / n_l] * n_l + [float(cat_weight)]
+        probas = [np.mean(probas, axis=0), pcat]
+        proba = (1.0 - cat_weight) * probas[0] + cat_weight * pcat
+        cat_entry = (cmodel, cit)
+    if len(models) > 1 or cat_entry:
+        if not cat_entry:
+            proba = np.mean(probas, axis=0)
+        k0 = len(classes)
+        mult0, f1t = (core.tune_class_multipliers(proba, yv) if _tune_flag(spec) else (np.ones(k0), None))
+        f1a = core.macro_f1(yv, proba.argmax(1), k0)
+        info["class_multipliers"] = [float(v) for v in mult0]
+        info["valid_macro_f1_argmax"], info["valid_macro_f1_tuned"] = f1a, (f1t if f1t is not None else f1a)
+        say("ensemble of %d models%s, iterations %s" % (len(models) + (1 if cat_entry else 0),
+                                                         " with CatBoost" if cat_entry else "", [b for _, b in models]))
+    mult = np.asarray(info["class_multipliers"])
     pred_va = (proba * mult).argmax(1)
     from sklearn.metrics import accuracy_score, classification_report, confusion_matrix, log_loss
     k = len(classes)
@@ -133,9 +198,17 @@ def train_run(out_dir, data_dir=None, sample_rows=None, valid_size=0.2, seed=42,
         n += 1
         run = out / "runs" / f"run_{stamp}_{n}"
     run.mkdir(parents=True)
-    model.save_model(str(run / "model.txt"), num_iteration=info["best_iteration"])
+    model_files = []
+    for i, (m_i, it_i) in enumerate(models):
+        fname = "model.txt" if i == 0 else f"model_{i + 1}.txt"
+        m_i.save_model(str(run / fname), num_iteration=it_i)
+        model_files.append({"file": fname, "best_iteration": int(it_i), "weight": weights[i]})
+    if cat_entry:
+        joblib.dump(cat_entry[0], run / "model_catboost.joblib", compress=3)
+        model_files.append({"file": "model_catboost.joblib", "kind": "catboost", "best_iteration": int(cat_entry[1]),
+                            "weight": weights[-1]})
     joblib.dump(enc, run / "encoders.joblib", compress=3)
-    meta = {"config": cfg, "classes": classes, "best_iteration": info["best_iteration"],
+    meta = {"config": cfg, "classes": classes, "best_iteration": info["best_iteration"], "models": model_files,
             "class_multipliers": info["class_multipliers"], "metrics": metrics, "metric": spec.get("evaluation_metric"),
             "feature_columns": enc["feature_columns"], "target_encoding_keys": enc["te_keys"],
             "train_info": {k: v for k, v in info.items() if k not in ("class_multipliers",)},
@@ -149,7 +222,10 @@ def train_run(out_dir, data_dir=None, sample_rows=None, valid_size=0.2, seed=42,
                                            encoding="utf-8")
     imp = pd.Series(model.feature_importance("gain"), index=enc["feature_columns"]).sort_values(ascending=False)
     imp.to_csv(run / "feature_importance.csv", header=["gain"])
-    proba_te = model.predict(Xte, num_iteration=info["best_iteration"])
+    proba_te = np.mean([m_i.predict(Xte, num_iteration=it_i) for m_i, it_i in models], axis=0)
+    if cat_entry:
+        pc = cat_entry[0].predict_proba(core.catboost_matrix(test, enc["catboost"]["columns"], enc["catboost"]["cats"]))
+        proba_te = (1.0 - cat_weight) * proba_te + cat_weight * pc
     sub = pd.DataFrame({cfg["id_column"]: test[cfg["id_column"]].to_numpy(),
                         cfg["target_column"]: np.asarray(classes)[(proba_te * mult).argmax(1)]})
     sample_path = Path(cfg["data_dir"]) / (cfg.get("submission_file") or "sample_submission.csv")

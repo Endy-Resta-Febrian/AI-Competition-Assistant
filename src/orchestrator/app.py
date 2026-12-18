@@ -23,6 +23,13 @@ from src.evaluation.model_selection import RegressionModelSelector
 from src.evaluation.final_evaluation import RegressionFinalEvaluator
 
 from src.router.factory import create_llm_client
+from src.orchestrator.model_commands import (
+    MODEL_HELP,
+    ensure_task_model,
+    handle_model_command,
+    setup_model_switching,
+)
+from src.orchestrator.vision_commands import handle_vision_command
 
 from src.router.conversation import ConversationManager
 
@@ -43,6 +50,8 @@ class CompetitionAssistant:
     def __init__(self):
 
         self.config = load_config()
+        # Per-task model profiles (config/models.json); None when the file is absent.
+        self.config, self.model_switcher = setup_model_switching(self.config)
 
         llm = self.config["llm"]
 
@@ -1123,6 +1132,7 @@ class CompetitionAssistant:
 
 
         print("\nMengirim seluruh prompt ke model lokal...")
+        ensure_task_model(self, "code")
 
 
 
@@ -1145,6 +1155,7 @@ class CompetitionAssistant:
         if not getattr(self, "agent_enabled", False) or self.agent is None:
 
             raise RuntimeError("Agent is disabled in app.json.")
+        ensure_task_model(self, "agent")
 
 
 
@@ -1436,6 +1447,11 @@ Perintah:
   /agent-history              Melihat riwayat AI Agent
 
   /agent-reset                Menghapus riwayat AI Agent
+  /model                      Profil model per tugas (lihat /model help)
+  /model use TUGAS            Ganti model: agent, code, vision, embedding
+  /vision GAMBAR PERTANYAAN   Tanya model vision (Qwen3-VL) tentang gambar
+                              contoh: /vision gambar.png Apa isi gambar ini?
+                              (lihat /vision untuk opsi lengkap)
 
   /quit                       Keluar
 
@@ -1471,6 +1487,12 @@ Contoh:
 
 
 
+                if command == "/vision" or command.startswith("/vision "):
+                    handle_vision_command(self, command[len("/vision"):].strip())
+                    continue
+                if command == "/model" or command.startswith("/model "):
+                    handle_model_command(self, command[len("/model"):].strip())
+                    continue
                 if command == "/status":
 
                     self.status()
@@ -1992,6 +2014,7 @@ Contoh:
 
                 try:
 
+                    ensure_task_model(self, "code")
                     response = self.conversation.send(command)
 
                     print(f"\nAssistant > {response}")
