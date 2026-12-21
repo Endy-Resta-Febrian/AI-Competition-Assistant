@@ -48,6 +48,11 @@ SYSTEM_PROMPT = (
 VISION_HELP = """Perintah /vision (model vision, profil 'vision' di config/models.json):
   /vision GAMBAR [GAMBAR ...] PERTANYAAN   Tanya tentang 1-4 gambar
   /vision PERTANYAAN                       Pertanyaan teks saja ke model vision
+  /vision auto on|off                      Deteksi otomatis path gambar di chat biasa (sesi ini)
+Chat biasa yang DIAWALI path gambar otomatis dikirim ke model vision:
+  D:\\data\\foto.jpg Ada berapa orang?      (sama dengan /vision ...)
+Pesan berikutnya tanpa gambar kembali ke model chat (Qwen coder), yang
+juga mengetahui jawaban vision tadi.
 Contoh:
   /vision gambar.png Apa isi gambar ini?
   /vision "D:\\data folder\\foto.jpg" Ada berapa orang di foto?
@@ -238,11 +243,60 @@ class VisionChatClient:
         return _THINK.sub("", text).strip()
 
 
+# ---------------------------------------------------------------- auto detection
+def looks_like_image_message(text):
+    """True when a plain chat message STARTS with an image path (quoted or not).
+
+    Commands (leading '/') never count. Only the very first token is checked, so
+    a sentence that merely mentions 'foto.png' later is not sent to the vision model.
+    """
+    text = (text or "").strip()
+    if not text or text.startswith("/"):
+        return False
+    if text[0] in "\"'":
+        end = text.find(text[0], 1)
+        return end > 1 and _is_image_name(text[1:end])
+    return _is_image_name(text.split(None, 1)[0])
+
+
+def vision_auto_applies(assistant, text):
+    return bool(getattr(assistant, "vision_auto", True)) and looks_like_image_message(text)
+
+
+def remember_exchange(assistant, question, names, answer):
+    """Add the vision exchange to the chat history so a follow-up question
+    (answered by the chat model) knows what the vision model said."""
+    conversation = getattr(assistant, "conversation", None)
+    history = getattr(conversation, "_history", None)
+    if not isinstance(history, list) or not answer:
+        return
+    history.append({"role": "user", "content": f"[Gambar: {names}] {question}"})
+    history.append({"role": "assistant", "content": f"(jawaban model vision) {answer}"})
+    limit = getattr(conversation, "max_turns", 10) * 2
+    if limit > 0 and len(history) > limit:
+        del history[:len(history) - limit]
+
+
+def _handle_auto_toggle(assistant, arguments):
+    parts = arguments.split()
+    if len(parts) == 2 and parts[0] == "auto" and parts[1] in ("on", "off"):
+        assistant.vision_auto = parts[1] == "on"
+        print(f"[vision] Deteksi gambar otomatis {'aktif' if assistant.vision_auto else 'mati'} untuk sesi ini.")
+        return True
+    if parts == ["auto"]:
+        state = "aktif" if getattr(assistant, "vision_auto", True) else "mati"
+        print(f"[vision] Deteksi gambar otomatis: {state}. Ubah: /vision auto on|off")
+        return True
+    return False
+
+
 # ---------------------------------------------------------------- command
 def run_vision(assistant, arguments, client_factory=VisionChatClient, base_dir=None):
     """Answer one /vision request. Returns the answer, or None on error. Never raises."""
     if not (arguments or "").strip() or arguments.strip() in ("help", "-h", "--help"):
         print(VISION_HELP)
+        return None
+    if _handle_auto_toggle(assistant, arguments.strip()):
         return None
     try:
         images, question = parse_vision_arguments(arguments, base_dir)
@@ -266,6 +320,7 @@ def run_vision(assistant, arguments, client_factory=VisionChatClient, base_dir=N
         print(f"\nVision error: {error}")
         return None
     print(f"\nVision > {answer or '(jawaban kosong)'}")
+    remember_exchange(assistant, question, ", ".join(path.name for path in images) or "-", answer)
     return answer
 
 

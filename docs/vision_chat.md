@@ -25,6 +25,26 @@ Di asisten (`python -m src.main`):
 * Format: png, jpg, jpeg, webp, bmp, gif (frame pertama), tif.
 * Kalau file gambar tidak ada, tidak ada yang dikirim dan model tidak diganti.
 
+## Otomatis dari chat biasa
+
+Pesan chat biasa yang **diawali** path gambar langsung dikirim ke model vision,
+tanpa mengetik `/vision`:
+
+```
+D:\data\foto.jpg Ada berapa orang di foto ini?
+"D:\folder spasi\a.png" "D:\folder spasi\b.png" apa bedanya?
+```
+
+* Hanya token pertama yang diperiksa. Kalimat yang menyebut `foto.png` di
+  tengah (misalnya "lihat foto.png ini") tetap ke model chat biasa.
+* Perintah (`/...`) tidak pernah dianggap gambar.
+* Jawaban vision ikut masuk ke riwayat chat. Pesan berikutnya tanpa gambar
+  ("jadi mana yang paling bagus?") dijawab model chat (Qwen coder) yang sudah
+  tahu jawaban vision tadi, dan model otomatis dipindah kembali.
+* `/agent` tidak ikut: tetap Gemma, tanpa gambar.
+* Matikan untuk sesi ini: `/vision auto off`. Nyalakan: `/vision auto on`.
+  Cek status: `/vision auto`.
+
 ## Yang terjadi
 
 1. Gambar hanya dibaca (tidak diubah), dikecilkan ke sisi terpanjang

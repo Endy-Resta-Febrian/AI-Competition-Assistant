@@ -29,13 +29,29 @@ from src.orchestrator.model_commands import (
     handle_model_command,
     setup_model_switching,
 )
-from src.orchestrator.vision_commands import handle_vision_command
+from src.orchestrator.vision_commands import handle_vision_command, vision_auto_applies
+from src.orchestrator.reason_commands import handle_reason_command
+from src.orchestrator.file_routing import handle_auto_command, route_file_message
 
 from src.router.conversation import ConversationManager
 
 from src.agent.loop import AgentLoop
 
-from src.agent.tools import create_default_tool_registry
+from src.agent.tools import create_default_tool_registry as _base_create_default_tool_registry
+
+
+def create_default_tool_registry(*args, **kwargs):
+    """Default agent registry plus the read-only CSV data tools (src/agent/data_tools.py)."""
+    registry = _base_create_default_tool_registry(*args, **kwargs)
+    if hasattr(registry, "allowed_roots") and hasattr(registry, "names"):
+        try:
+            from src.agent.data_tools import register_data_tools
+
+            register_data_tools(registry)
+        except Exception as error:  # never stop the assistant from starting
+            print(f"[agent] Tool data CSV tidak dimuat: {error}")
+    return registry
+
 
 from src.competition.workflow import DACCompetitionWorkflow
 
@@ -1379,8 +1395,15 @@ class CompetitionAssistant:
 
 
 
+                if command == "/vault" or command.startswith("/vault "):
+                    from src.integrations.auto_vault import handle_command  # Phase 20.1
+                    handle_command(command[len("/vault"):].strip())
+                    continue
+
                 if command == "/quit":
 
+                    from src.integrations.auto_vault import on_quit  # Phase 20.1
+                    on_quit()
                     print("Assistant stopped.")
 
                     break
@@ -1451,7 +1474,11 @@ Perintah:
   /model use TUGAS            Ganti model: agent, code, vision, embedding
   /vision GAMBAR PERTANYAAN   Tanya model vision (Qwen3-VL) tentang gambar
                               contoh: /vision gambar.png Apa isi gambar ini?
-                              (lihat /vision untuk opsi lengkap)
+                              Pesan chat yang diawali path gambar juga otomatis ke vision
+                              (matikan: /vision auto off; opsi lengkap: /vision)
+  /reason PERTANYAAN          Tanya model reasoning (Qwen3 4B), tanpa tool
+  /auto on|off                Deteksi otomatis path file di awal chat: gambar, md/txt/log, csv
+                              /reason --md NAMA --file PATH PERTANYAAN: simpan ke reports/notes/NAMA.md
 
   /quit                       Keluar
 
@@ -1487,6 +1514,12 @@ Contoh:
 
 
 
+                if command == "/auto" or command.startswith("/auto "):
+                    handle_auto_command(self, command[len("/auto"):].strip())
+                    continue
+                if command == "/reason" or command.startswith("/reason "):
+                    handle_reason_command(self, command[len("/reason"):].strip())
+                    continue
                 if command == "/vision" or command.startswith("/vision "):
                     handle_vision_command(self, command[len("/vision"):].strip())
                     continue
@@ -2014,6 +2047,11 @@ Contoh:
 
                 try:
 
+                    if vision_auto_applies(self, command):
+                        handle_vision_command(self, command)
+                        continue
+                    if route_file_message(self, command):
+                        continue
                     ensure_task_model(self, "code")
                     response = self.conversation.send(command)
 

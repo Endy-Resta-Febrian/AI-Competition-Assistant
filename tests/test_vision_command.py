@@ -319,6 +319,74 @@ class TestRunVision(unittest.TestCase):
         self.assertIn("memuat qwen_qwen3-vl-8b-instruct", out)
 
 
+class TestAutoDetect(unittest.TestCase):
+    def test_leading_image_path_is_detected(self):
+        for text in ["gambar.png apa ini", "D:\\data\\foto.JPG ada apa", '"D:\\folder spasi\\a.png" apa',
+                     "'a b.jpeg' apa", "x.webp"]:
+            self.assertTrue(vc.looks_like_image_message(text), text)
+
+    def test_other_messages_are_not_detected(self):
+        for text in ["", "halo", "/vision a.png", "lihat foto.png ini", "jelaskan data.csv", "apa itu .png?",
+                     '"halo dunia" a.png', "/ask a.png"]:
+            self.assertFalse(vc.looks_like_image_message(text), text)
+
+    def test_toggle_controls_detection(self):
+        assistant = make_assistant(None)
+        self.assertTrue(vc.vision_auto_applies(assistant, "a.png apa"))
+        with redirect_stdout(io.StringIO()):
+            vc.run_vision(assistant, "auto off")
+        self.assertFalse(vc.vision_auto_applies(assistant, "a.png apa"))
+        with redirect_stdout(io.StringIO()):
+            vc.run_vision(assistant, "auto on")
+        self.assertTrue(vc.vision_auto_applies(assistant, "a.png apa"))
+
+    def test_auto_toggle_does_not_call_the_model(self):
+        switcher = FakeSwitcher(models_config())
+        with redirect_stdout(io.StringIO()):
+            vc.run_vision(make_assistant(switcher), "auto off", client_factory=FakeClient)
+        self.assertEqual(switcher.calls, [])
+        self.assertEqual(FakeClient.instances, [])
+
+    def test_exchange_is_added_to_chat_history(self):
+        class Conv:
+            max_turns = 10
+            _history = []
+
+        assistant = make_assistant(None)
+        assistant.conversation = Conv()
+        vc.remember_exchange(assistant, "apa?", "a.png", "Kotak merah.")
+        self.assertEqual(Conv._history[0]["role"], "user")
+        self.assertIn("a.png", Conv._history[0]["content"])
+        self.assertIn("Kotak merah.", Conv._history[1]["content"])
+        vc.remember_exchange(assistant, "x", "a.png", "")  # empty answer: nothing added
+        self.assertEqual(len(Conv._history), 2)
+
+    def test_history_is_trimmed_to_max_turns(self):
+        class Conv:
+            max_turns = 2
+            _history = []
+
+        assistant = make_assistant(None)
+        assistant.conversation = Conv()
+        for i in range(5):
+            vc.remember_exchange(assistant, f"q{i}", "a.png", f"jawab{i}")
+        self.assertEqual(len(Conv._history), 4)
+        self.assertIn("jawab4", Conv._history[-1]["content"])
+
+    def test_run_vision_remembers_answer(self):
+        class Conv:
+            max_turns = 10
+            _history = []
+
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "g.png").write_bytes(PNG)
+            assistant = make_assistant(FakeSwitcher(models_config()))
+            assistant.conversation = Conv()
+            with redirect_stdout(io.StringIO()):
+                vc.run_vision(assistant, "g.png apa?", client_factory=FakeClient, base_dir=folder)
+        self.assertIn("Kotak merah.", Conv._history[-1]["content"])
+
+
 class TestAppWiring(unittest.TestCase):
     def test_run_loop_dispatches_vision(self):
         assistant = make_assistant(None)
@@ -336,6 +404,40 @@ class TestAppWiring(unittest.TestCase):
                 redirect_stdout(io.StringIO()):
             assistant.run()
         handler.assert_not_called()
+
+    def test_plain_chat_with_leading_image_goes_to_vision(self):
+        assistant = make_assistant(None)
+        sent = []
+        assistant.conversation = type("C", (), {"send": lambda self, m: sent.append(m) or "ok"})()
+        with patch("builtins.input", side_effect=["gambar.png apa ini?", "/quit"]), \
+                patch("src.orchestrator.app.handle_vision_command") as handler, \
+                redirect_stdout(io.StringIO()):
+            assistant.run()
+        handler.assert_called_once_with(assistant, "gambar.png apa ini?")
+        self.assertEqual(sent, [])
+
+    def test_plain_chat_without_image_still_goes_to_chat_model(self):
+        assistant = make_assistant(None)
+        sent = []
+        assistant.conversation = type("C", (), {"send": lambda self, m: sent.append(m) or "ok"})()
+        with patch("builtins.input", side_effect=["halo, lihat foto.png ya", "/quit"]), \
+                patch("src.orchestrator.app.handle_vision_command") as handler, \
+                redirect_stdout(io.StringIO()):
+            assistant.run()
+        handler.assert_not_called()
+        self.assertEqual(sent, ["halo, lihat foto.png ya"])
+
+    def test_auto_off_sends_image_message_to_chat_model(self):
+        assistant = make_assistant(None)
+        assistant.vision_auto = False
+        sent = []
+        assistant.conversation = type("C", (), {"send": lambda self, m: sent.append(m) or "ok"})()
+        with patch("builtins.input", side_effect=["gambar.png apa ini?", "/quit"]), \
+                patch("src.orchestrator.app.handle_vision_command") as handler, \
+                redirect_stdout(io.StringIO()):
+            assistant.run()
+        handler.assert_not_called()
+        self.assertEqual(sent, ["gambar.png apa ini?"])
 
     def test_help_lists_vision(self):
         assistant = make_assistant(None)
