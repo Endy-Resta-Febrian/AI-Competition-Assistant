@@ -1807,6 +1807,28 @@ class NotesTests(unittest.TestCase):
         plan = cc.plan(self.files, ["data/aturan.md", "pics", "--output", "data/note_out.csv", "--classes", "A1,B2"], self.cfg)
         self.assertTrue(plan["context"].startswith("[CATATAN TAMBAHAN"))                             # /classify reads the notes too
 
+    def test_refresh_replaces_old_text_in_the_agent_history(self):
+        s = self.session()
+        s.handle("/konteks data/aturan.md")
+        s.handle("halo")                                                    # the agent now exists and holds the first text
+        context = os.path.join(self.repo, "data", "aturan.md")
+        before = [m for m in self.agent._history if "Kode: A1" in str(m.get("content"))]
+        self.assertTrue(before)
+        card = s.handle('/catatan "aturan baru dua"')[0]
+        s.confirm_start(card["confirm_id"])
+        pinned = [m for m in self.agent._history if str(m.get("content")).startswith("[Pengguna menyematkan file konteks " + context)]
+        self.assertEqual(len(pinned), 1)                                     # the old message was dropped, not piled up
+        self.assertIn("aturan baru dua", pinned[0]["content"])
+
+    def test_pin_chars_config_and_shares(self):
+        self.assertEqual(chat_fs.load_chat_config(self.repo)["pin_chars"], None)
+        s = chat.ChatSession(self.repo, self.files, None, False, pin_chars=20000)
+        self.assertEqual(s._pin_limit(), 20000)
+        s._pins = [{"path": "a", "text": "x" * 100, "cut": False}, {"path": "b", "text": "y" * 30000, "cut": True}]
+        shares = s._shares()
+        self.assertEqual(shares["a"], 100)
+        self.assertEqual(shares["b"], 19900)                                 # the short file leaves its unused part to the long one
+
     def test_refusals(self):
         s = self.session()
         self.assertEqual(s.handle('/catatan "x"')[0]["kind"], "error")                                # nothing pinned
@@ -1815,6 +1837,111 @@ class NotesTests(unittest.TestCase):
         for cmd in ('/catatan "x"', '/catatan "x" --ke 9', '/catatan "x" --ke zzz', "/catatan", '/catatan "' + "a" * 2001 + '" --ke 1'):
             self.assertEqual(s.handle(cmd)[0]["kind"], "error", cmd[:30])
         self.assertEqual(s.handle('/catatan "ok" --ke note')[0]["kind"], "confirm")
+
+
+class NotebookTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp, cls.repo, cls.outside = build_repo()
+        base = os.path.join(cls.repo, "task1")
+        for sub in ("train", "test"):
+            os.makedirs(os.path.join(base, sub))
+        def write(path, header):
+            with open(os.path.join(base, path), "w", encoding="utf-8") as fh:
+                fh.write(",".join(header) + "\n1," + ",".join("x" for _ in header[1:]) + "\n")
+        write("train/shipments.csv", ["shipment_id", "customer_id", "status_penanganan"])
+        write("test/shipments.csv", ["shipment_id", "customer_id"])
+        write("train/scan_events.csv", ["shipment_id", "event"])
+        write("test/scan_events.csv", ["shipment_id", "event"])
+        write("customers.csv", ["customer_id", "segment"])
+        write("sample_submission.csv", ["shipment_id", "status_penanganan"])
+        cls.files = chat_fs.ChatFiles([cls.repo])
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_plan_detects_and_writes_a_new_valid_notebook(self):
+        s = chat.ChatSession(self.repo, self.files, None, False, runner=fake_runner(self.repo))
+        card = s.handle("/notebook task1 --ke task1_nb.ipynb")[0]
+        self.assertEqual(card["kind"], "confirm")
+        self.assertIn("shipments", card["text"])
+        self.assertIn("status_penanganan", card["text"])
+        out = os.path.join(self.repo, "task1_nb.ipynb")
+        self.assertFalse(os.path.exists(out))                                              # nothing before the confirmation
+        self.assertEqual(s.confirm_start(card["confirm_id"])["state"], "done")
+        with open(out, encoding="utf-8") as fh:
+            nb = json.load(fh)
+        self.assertEqual(nb["nbformat"], 4)
+        codes = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
+        for source in codes:
+            compile(source, "cell", "exec")                                                # every cell is valid python
+        self.assertIn("TARGET = 'status_penanganan'", codes[0])
+        self.assertIn("MAX_ROWS_CV", codes[0])                                              # big tables are sampled so memory is enough
+        self.assertIn("float32", "\n".join(codes))
+        self.assertEqual(s.activity.events()[-1]["kind"], "notebook")
+        self.assertEqual(s.handle("/notebook task1 --ke task1_nb.ipynb")[0]["kind"], "error")   # never overwritten
+
+    def test_fixed_output_folder_from_config(self):
+        target = os.path.join(self.repo, "notebooks")
+        os.makedirs(target)
+        s = chat.ChatSession(self.repo, self.files, None, False, runner=fake_runner(self.repo), notebook_dir=target)
+        card = s.handle("/notebook task1")[0]
+        self.assertEqual(card["kind"], "confirm")
+        self.assertIn(os.path.join(target, "notebook_task1.ipynb"), card["text"])
+        missing = chat.ChatSession(self.repo, self.files, None, False, runner=fake_runner(self.repo), notebook_dir=os.path.join(self.repo, "nope"))
+        self.assertEqual(missing.handle("/notebook task1")[0]["kind"], "error")
+        self.assertEqual(chat_fs.load_chat_config(self.repo)["notebook_dir"], None)
+
+    def test_refusals(self):
+        s = chat.ChatSession(self.repo, self.files, None, False, runner=fake_runner(self.repo))
+        for cmd in ("/notebook", "/notebook nonexistent", "/notebook task1 --ke x.txt", "/notebook task1 --ke nofolder/x.ipynb",
+                    f"/notebook task1 --ke {os.path.join(self.outside, 'x.ipynb')}", "/notebook task1 --bogus"):
+            self.assertEqual(s.handle(cmd)[0]["kind"], "error", cmd)
+
+
+class PipTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp, cls.repo, cls.outside = build_repo()
+        nb = {"cells": [{"cell_type": "code", "source": ["import os\n", "import pandas as pd\n", "from sklearn.ensemble import X\n", "import notapkg_zz\n", "%matplotlib inline\n"]},
+                        {"cell_type": "markdown", "source": ["import hidden_md"]}], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}
+        with open(os.path.join(cls.repo, "t.ipynb"), "w", encoding="utf-8") as fh:
+            json.dump(nb, fh)
+        cls.files = chat_fs.ChatFiles([cls.repo])
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def session(self, **kw):
+        return chat.ChatSession(self.repo, self.files, None, False, runner=fake_runner(self.repo), **kw)
+
+    def test_card_shows_the_exact_command_and_nothing_runs(self):
+        s = self.session()
+        card = s.handle("/pip pasang pandas scikit-learn")[0]
+        self.assertEqual(card["kind"], "confirm")
+        self.assertIn("-m pip install --disable-pip-version-check pandas scikit-learn", card["text"])
+        spec = s.runner._pending[card["confirm_id"]][2]
+        self.assertEqual(spec["argv"][1:], ["-m", "pip", "install", "--disable-pip-version-check", "pandas", "scikit-learn"])
+
+    def test_only_plain_allowed_names(self):
+        s = self.session()
+        for cmd in ("/pip pasang evilpkg", "/pip pasang pandas==1.0", "/pip pasang --index-url", "/pip pasang http://x/y.whl", "/pip pasang 'pandas;ls'",
+                    "/pip pasang", "/pip", "/pip pasang " + " ".join(["pandas"] * 1 + [f"numpy{i}" for i in range(13)])):
+            self.assertEqual(s.handle(cmd)[0]["kind"], "error", cmd)
+        self.assertEqual(s.handle("/pip pasang evilpkg")[0]["kind"], "error")
+        self.assertEqual(self.session(pip_allow=("evilpkg",)).handle("/pip pasang evilpkg")[0]["kind"], "confirm")     # added by the person in config
+
+    def test_check_reads_imports_without_running(self):
+        from src.ui import chat_pip
+        self.assertEqual(chat_pip.imports_of(os.path.join(self.repo, "t.ipynb")), ["notapkg_zz", "pandas", "sklearn"])
+        s = self.session()
+        reply = s.handle("/pip cek t.ipynb")
+        self.assertEqual(reply[0]["kind"], "notice")
+        self.assertIn("notapkg_zz", reply[0]["text"])                                  # not on the allow list: only reported
+        self.assertNotIn("hidden_md", reply[0]["text"])
+        self.assertEqual(s.handle("/pip cek data/note.txt")[0]["kind"], "error")
 
 
 class ActivityTests(unittest.TestCase):

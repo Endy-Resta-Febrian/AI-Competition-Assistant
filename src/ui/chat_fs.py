@@ -69,7 +69,10 @@ def load_chat_config(repo_root, extra_roots=(), config_path=None):
         timeout = 3600
     return {"roots": roots, "deny": deny, "limits": limits, "agent": bool(agent) if isinstance(agent, bool) else True,
             "run": run.get("enabled", True) is not False, "run_timeout": timeout,
-            "vision": raw.get("vision") if isinstance(raw.get("vision"), dict) else {}}
+            "vision": raw.get("vision") if isinstance(raw.get("vision"), dict) else {},
+            "pip_allow": [x for x in raw.get("pip_allow", []) if isinstance(x, str)] if isinstance(raw.get("pip_allow"), list) else [],
+            "notebook_dir": raw["notebook_dir"].strip() if isinstance(raw.get("notebook_dir"), str) and raw["notebook_dir"].strip() else None,
+            "pin_chars": raw["pin_chars"] if isinstance(raw.get("pin_chars"), int) and not isinstance(raw.get("pin_chars"), bool) and 2000 <= raw["pin_chars"] <= 60000 else None}
 
 
 class ChatFiles:

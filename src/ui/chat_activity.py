@@ -16,7 +16,7 @@ from urllib.parse import quote
 MAX_EVENTS = 2000
 PER_PROJECT = 80
 KIND_LABEL = {"konteks": "Konteks", "pdf": "PDF dibaca", "classify": "Klasifikasi", "audit": "Audit label", "relabel_make": "Review label",
-              "relabel_apply": "Label akhir", "sortir": "Sortir gambar", "jupyter": "Jupyter", "command": "Perintah"}
+              "relabel_apply": "Label akhir", "sortir": "Sortir gambar", "notebook": "Notebook", "jupyter": "Jupyter", "command": "Perintah"}
 FILL = {"project": ("#1f1e1d", "#ffffff"), "context": ("#e8f1e4", "#1f1e1d"), "data": ("#f3f0e6", "#1f1e1d"), "job": ("#fff7e0", "#1f1e1d"),
         "output": ("#e6eef8", "#1f1e1d"), "file": ("#efece3", "#1f1e1d")}
 NODE_W, NODE_H, COL_W, ROW_H, PAD = 210, 44, 270, 62, 16

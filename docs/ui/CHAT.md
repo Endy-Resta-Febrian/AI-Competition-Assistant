@@ -327,3 +327,29 @@ Aturan keamanan: gambar hanya DISALIN (yang asli tidak dipindah atau diubah); `-
 Perintah `/catatan "teks" [--ke NOMOR_ATAU_NAMA]`, atau kalimat biasa seperti `hei, tambahkan teks ini ke dalam konteks DATASCAPE "..."`, menambahkan catatan ke konteks yang tersemat. Catatan disimpan di file baru di samping konteks, bernama `<nama konteks>.catatan.md`; file konteks aslinya tidak pernah diubah. Sebelum menulis ada kartu konfirmasi yang menunjukkan file dan teksnya.
 
 Agen dan `/classify` membaca catatan lebih dulu, baru isi file konteks, sehingga catatan tidak terpotong oleh batas karakter. Satu catatan paling panjang 2000 karakter dan seluruh catatan satu konteks 12000 karakter. Untuk menghapus catatan, hapus file `.catatan.md` dengan tangan; chat tidak pernah menghapus. Catatan untuk PDF belum didukung.
+
+## Phase 18.33 - Konteks PDF diperbarui
+
+Setelah model gambar selesai membaca halaman gambar dari PDF yang tersemat (`/konteks baca-gambar`), atau setelah catatan ditambahkan dengan `/catatan`, agen kini melupakan teks lama (misalnya penanda halaman yang belum dibaca) dan hanya memegang teks terbaru. Sebelumnya teks lama dan baru menumpuk sehingga agen kadang menjawab dari penanda lama.
+
+Jatah karakter konteks dibagi dengan adil: file pendek tidak menghabiskan jatah, sisanya dipakai file yang lebih panjang. Jumlah total karakter konteks yang dipegang agen bisa diatur dengan `"pin_chars": 12000` di `config\chat.json` (2000 sampai 60000, bawaan 6000). Naikkan hanya bila "Context Length" model agen di LM Studio cukup besar.
+
+## Phase 18.34 - Notebook dasar
+
+Perintah `/notebook FOLDER_DATA [--ke FILE.ipynb] [--target KOLOM] [--id KOLOM]` menulis notebook baru (file `.ipynb`) untuk folder data yang berisi `train/`, `test/` (nama tabel sama), tabel lain, dan `sample_submission.csv`. Hanya baris pertama (judul kolom) tiap CSV yang dibaca untuk mendeteksi tabel utama, target (kolom yang ada di train tetapi tidak di test), dan kunci (kolom pertama `sample_submission.csv`). Ada kartu konfirmasi; notebook tidak dijalankan dan file yang sudah ada tidak pernah ditimpa. Bila `--ke` tidak ditulis, file dibuat di samping folder data.
+
+Notebook adalah kerangka tetap, bukan karangan model: memuat tabel, ringkasan ukuran dan nilai kosong, sebaran target, penggabungan tabel lain (tabel dengan kunci unik digabung apa adanya, tabel dengan banyak baris per kunci diringkas per kunci), model dasar scikit-learn, validasi silang, dan file submission bertanda waktu mengikuti format `sample_submission.csv`. Perlu pandas dan scikit-learn di lingkungan Jupyter. Ganti `METRIC` di sel konfigurasi agar sama dengan aturan penilaian lomba. Buka dengan `/jupyter open`.
+
+## Phase 18.35 - Folder notebook tetap
+
+Folder tujuan `/notebook` bisa ditetapkan dengan `"notebook_dir": "D:/bebasajakatanya/ARKAVIDIA/notebooks"` di `config\chat.json`. Tanpa `--ke`, notebook dibuat di folder itu dengan nama `notebook_<nama folder data>.ipynb`; folder harus sudah ada dan berada di folder yang diizinkan. `--ke` tetap mengalahkan config, dan file yang sudah ada tidak pernah ditimpa.
+
+## Phase 18.36 - Pasang paket (pip)
+
+`/pip cek NOTEBOOK.ipynb` membaca daftar `import` di sel kode notebook (tanpa menjalankannya) dan melaporkan paket yang belum ada di Python yang menjalankan chat. Paket yang kurang dan ada di daftar putih langsung ditawarkan lewat kartu konfirmasi. `/pip pasang NAMA ...` menampilkan kartu konfirmasi berisi perintah persis `python -m pip install --disable-pip-version-check NAMA ...`; perintah baru berjalan setelah Anda menyetujuinya, lewat penjalan perintah chat (satu per satu, ada batas waktu dan tombol batal).
+
+Keamanan: hanya nama biasa dari daftar putih (jupyterlab, pandas, numpy, scikit-learn, scipy, matplotlib, seaborn, lightgbm, xgboost, catboost, pypdf, pymupdf, pillow, dan sejenisnya) yang boleh dipasang; versi, alamat, dan opsi ditolak, paling banyak 12 nama sekali pasang. Tambahkan paket lain dengan `"pip_allow": ["nama"]` di `config\chat.json` bila Anda yakin. Tidak ada yang dipasang tanpa persetujuan.
+
+## Phase 18.37 - Notebook hemat memori
+
+Notebook yang dibuat `/notebook` kini aman untuk tabel besar (jutaan baris). Fitur disimpan sebagai float32, tabel mentah dibuang dari memori setelah fitur dibuat, validasi silang memakai contoh bertingkat (`MAX_ROWS_CV`, bawaan 200.000 baris), model akhir dilatih dengan contoh bertingkat (`MAX_ROWS_FIT`, bawaan 600.000 baris), dan prediksi test dilakukan per 100.000 baris. Kedua batas ada di sel konfigurasi; isi `None` untuk memakai semua baris bila RAM cukup. Notebook yang sudah dibuat tidak berubah: buat yang baru dengan `/notebook ... --ke NAMA_BARU.ipynb`.
