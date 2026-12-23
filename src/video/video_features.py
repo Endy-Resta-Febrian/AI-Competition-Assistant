@@ -550,6 +550,8 @@ def extract_video_features(frames_dir, output_dir, config=None):
     names = clip_feature_names(config, embedder.dim if embedder else 0)
     output.mkdir(parents=True, exist_ok=True)
     sequences_dir = output / "sequences"
+    # the column is written only for grouped data (see Phase 8.2)
+    has_groups = "group" in manifest and manifest["group"].notna().any()
     rows = []
     failures = []
     vectors = []
@@ -603,6 +605,8 @@ def extract_video_features(frames_dir, output_dir, config=None):
                 "sha256": _text(record.get("sha256")),
                 "sequence_path": sequence_path,
             }
+            if has_groups:
+                row["group"] = _text(record.get("group"))
             rows.append(row)
             vectors.append(vector)
     finally:

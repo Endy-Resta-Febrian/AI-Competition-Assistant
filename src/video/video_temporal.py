@@ -69,6 +69,7 @@ from src.audio.audio_neural import (
     compare_with_audio_baseline,
     load_audio_baseline_report,
 )
+from src.audio.audio_preprocessor import split_audio_train_valid
 from src.video.video_features import load_sequence
 
 PHASE = "8.5"
@@ -245,7 +246,7 @@ def load_sequence_inputs(features_dir, use_embeddings="auto"):
     header = pd.read_csv(features_csv, nrows=0).columns
     id_columns = [c for c in ("row", "segment", "split", "label",
                               "relative_path", "frames_path", "sha256",
-                              "sequence_path") if c in header]
+                              "sequence_path", "group") if c in header]
     if "sequence_path" not in id_columns:
         raise ValueError("features.csv has no sequence_path column.")
     table = pd.read_csv(features_csv, usecols=id_columns,
@@ -283,6 +284,23 @@ def load_sequence_inputs(features_dir, use_embeddings="auto"):
     return VideoSequenceData(table=table, sequences=sequences,
                              input_names=names, feature_state=state,
                              uses_embeddings=uses, warnings=warnings_list)
+
+
+def _clip_groups(frame):
+    """Group per clip, or None when the Phase 8.3 table has no groups."""
+    if "group" not in frame.columns:
+        return None
+    groups = frame["group"].map(_text).str.strip().tolist()
+    return groups if all(groups) else None
+
+
+def _group_holdout(keys, labels, groups, fraction, seed):
+    """Early-stopping holdout made of whole groups: (keys, stratified)."""
+    records = [{"row": i, "label": label, "group": group}
+               for i, (label, group) in enumerate(zip(labels, groups))]
+    split = split_audio_train_valid(records, valid_size=fraction, seed=seed,
+                                    group_key="group")
+    return {keys[i] for i in split.valid_rows}, split.stratified
 
 
 def fit_sequence_normalizer(sequences):
@@ -447,8 +465,11 @@ class VideoTemporalClassifier:
         self.init_weights_ = {"path": str(path), "loaded_tensors": len(compatible),
                               "skipped_tensors": len(state) - len(compatible)}
 
-    def fit(self, sequences, labels, keys=None):
-        """Train on TRAIN sequences only (valid is never passed here)."""
+    def fit(self, sequences, labels, keys=None, groups=None):
+        """Train on TRAIN sequences only (valid is never passed here).
+
+        ``groups`` (one value per sequence, for example the person) keeps
+        every group on one side of the early-stopping holdout."""
         if self.released:
             raise RuntimeError("This classifier was released; create a new one.")
         torch = _import_torch()
@@ -467,6 +488,8 @@ class VideoTemporalClassifier:
             raise ValueError("All sequences must have the same feature size.")
         keys = ([str(k) for k in keys] if keys is not None
                 else [str(i) for i in range(len(labels))])
+        if groups is not None and len(groups) != len(labels):
+            raise ValueError("groups and labels must have the same length.")
         self.fit_warnings_ = []
         self._claim_memory_slot()
         _set_seed(torch, config.seed, config.deterministic)
@@ -479,11 +502,20 @@ class VideoTemporalClassifier:
 
         holdout = set()
         stratified = False
+        if groups is not None and len(set(groups)) < 2:
+            self.fit_warnings_.append(
+                "Only one group in the training clips: the early-stopping "
+                "holdout is grouped by clip.")
+            groups = None
         if config.holdout_fraction > 0:
             if len(set(keys)) < 4:
                 self.fit_warnings_.append(
                     "Fewer than 4 training clips: early-stopping holdout "
                     "disabled, all epochs are run.")
+            elif groups is not None:
+                holdout, stratified = _group_holdout(
+                    keys, labels, groups, config.holdout_fraction,
+                    config.seed)
             else:
                 key_label = dict(zip(keys, labels))
                 unique = list(key_label)
@@ -611,8 +643,10 @@ class VideoTemporalClassifier:
             "monitor": config.monitor if x_hold is not None else None,
             "stopped_early": stopped,
             "early_stopping": x_hold is not None,
-            "early_stopping_source": ("holdout from train split (grouped by "
-                                      "clip)" if x_hold is not None else None),
+            "early_stopping_source": (None if x_hold is None else
+                                      "holdout from train split (grouped by "
+                                      + ("clip)" if groups is None
+                                         else "group)")),
             "fit_clips": len(fit_idx),
             "holdout_clips": len(hold_idx),
             "holdout_stratified": stratified,
@@ -769,7 +803,7 @@ def run_video_temporal(data, config=None, metrics=DEFAULT_METRICS,
 
     classifier = VideoTemporalClassifier(config)
     classifier.fit(pick(train), train["label"].map(_text).tolist(),
-                   _file_keys(train, "row"))
+                   _file_keys(train, "row"), groups=_clip_groups(train))
     classes = list(classifier.classes_)
     report_warnings = list(data.warnings) + list(classifier.fit_warnings_)
     unseen = sorted(set(valid["label"].map(_text)) - set(classes))

@@ -95,6 +95,7 @@ from src.video.video_temporal import (
     VideoTemporalClassifier,
     VideoTemporalConfig,
     VideoTemporalDependencyError,
+    _clip_groups,
     compare_with_video_baseline,
     load_sequence_inputs,
     run_video_temporal,
@@ -325,6 +326,16 @@ def _missing_test_clips(frames_dir, features_dir, used_rows):
     return missing
 
 
+def _split_report(train, valid):
+    """Whether whole groups (for example persons) were kept on one side."""
+    parts = [_clip_groups(part) for part in (train, valid)]
+    if None in parts:
+        return {"grouped": False}
+    shared = set(parts[0]) & set(parts[1])
+    return {"grouped": not shared, "train_groups": len(set(parts[0])),
+            "valid_groups": len(set(parts[1])), "groups_in_both": len(shared)}
+
+
 def _fit_final_baseline(chosen_result, train, valid, feature_names, refit):
     if refit == "train":
         return chosen_result.classifier, int(len(train))
@@ -339,7 +350,8 @@ def _fit_final_temporal(data, frames, config):
     sequences = [data.sequences[i] for i in frames.index]
     classifier = VideoTemporalClassifier(config)
     classifier.fit(sequences, frames["label"].map(_text).tolist(),
-                   frames["row"].map(_text).tolist())
+                   frames["row"].map(_text).tolist(),
+                   groups=_clip_groups(frames))
     return classifier, int(len(frames))
 
 
@@ -694,6 +706,7 @@ def run_video_pipeline(source, output_dir, config=None, sample_submission=None,
         "config": config.to_dict(),
         "clips": {"train": int(len(train)), "valid": int(len(valid)),
                   "test": int(len(test)), "test_without_features": len(missing)},
+        "split": _split_report(train, valid),
         "label_distribution": {"train": _distribution(train["label"]),
                                "valid": _distribution(valid["label"])},
         "steps": steps.items,
@@ -744,6 +757,10 @@ def format_video_pipeline_summary(report):
         f"Source: {report['source']} ({report['source_kind']})",
         f"Clips: train {clips['train']}, valid {clips['valid']}, test "
         f"{clips['test']} (+{clips['test_without_features']} without features)",
+        "Train/valid split: " + (
+            f"by group ({report['split']['train_groups']} train, "
+            f"{report['split']['valid_groups']} valid groups)"
+            if report["split"]["grouped"] else "not separated by group"),
         f"Validation {primary} ranking:",
     ]
     for entry in selection["ranking"]:
@@ -823,6 +840,12 @@ def build_parser():
     parser.add_argument("--label-column", default=None)
     parser.add_argument("--split-column", default=None)
     parser.add_argument("--video-root", default=None)
+    parser.add_argument("--group-column", default=None,
+                        help="CSV manifest column (e.g. subject) whose clips "
+                             "must stay in one split.")
+    parser.add_argument("--group-from-folder", action="store_true",
+                        help="Raw folder class/subject/clip: keep every "
+                             "subject folder in one split.")
     parser.add_argument("--num-frames", default="auto")
     parser.add_argument("--frame-size", type=int, default=224)
     parser.add_argument("--decoder", default="auto")
@@ -864,9 +887,14 @@ def main(argv=None):
                 id_source=args.id_source,
                 label_mapping=_label_mapping(args.label_mapping)),
             save_model=args.save_model)
-        loader_kwargs = None
+        grouping = {"group_column": args.group_column,
+                    "group_from_folder": args.group_from_folder}
+        if any(grouping.values()) and detect_video_source(args.source) != "raw":
+            raise ValueError("Group options need raw videos: the split of a "
+                             "Phase 8.2/8.3 folder is already fixed.")
+        loader_kwargs = grouping
         if Path(args.source).is_file():
-            loader_kwargs = {"path_column": args.path_column,
+            loader_kwargs |= {"path_column": args.path_column,
                              "label_column": args.label_column,
                              "split_column": args.split_column,
                              "video_root": args.video_root}
