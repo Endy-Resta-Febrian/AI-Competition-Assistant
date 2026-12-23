@@ -14,6 +14,7 @@ from src.agent.task_tools import TASK_TOOL_NAMES, register_task_tools
 from src.agent.tools import ToolRegistry, create_default_tool_registry
 from src.competition.spec import CompetitionSpec
 from src.orchestrator.app import CompetitionAssistant
+from src.orchestrator.help_text import HELP_TEXT
 from src.task_intelligence import context as ctx
 from src.task_intelligence.cli import main as task_main
 from src.task_intelligence.interpret import (StepError, ask, data_evidence, interpret_task, needs_review,
@@ -413,10 +414,11 @@ class AgentAndOrchestratorTests(Base):
         self.assertEqual(bad, 2)
         self.assertIn("Gunakan: /task", buf.getvalue())
         source = inspect.getsource(CompetitionAssistant)
-        self.assertIn('command == "/task"', source)
-        self.assertLess(source.index('command == "/task"'), source.index('command == "/ui"'))
+        with mock.patch.object(CompetitionAssistant, "run_task") as handler:
+            CompetitionAssistant.__new__(CompetitionAssistant)._run_command("/task a b")
+        handler.assert_called_once_with("a b")
         self.assertIn("include_task=True", source)
-        self.assertIn("/task map|context|understand|build|show|train|predict|notebook|check-llm", source)
+        self.assertIn("/task map|context|understand|build|show|train|predict|notebook|check-llm", HELP_TEXT)
 
 
 if __name__ == "__main__":

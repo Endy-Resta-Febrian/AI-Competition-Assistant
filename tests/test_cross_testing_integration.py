@@ -7,6 +7,7 @@ import json
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from src.agent.cross_testing_tools import CROSSTEST_TOOL_NAMES, register_crosstest_tools
@@ -14,6 +15,7 @@ from src.agent.tools import ToolRegistry, create_default_tool_registry
 from src.cross_testing import fixtures as fx
 from src.cross_testing import runner as rn
 from src.orchestrator.app import CompetitionAssistant
+from src.orchestrator.help_text import HELP_TEXT
 
 OWN = [("fixture_contract", rn.step_fixture_contract), ("reference_baseline", rn.step_reference_baseline),
        ("score", rn.step_score)]
@@ -117,9 +119,10 @@ class OrchestratorCommandTest(ToolBase):
 
     def test_help_lists_command_and_tools_are_enabled(self):
         source = inspect.getsource(CompetitionAssistant)
-        self.assertIn("/crosstest list|show|coverage|make|check|run|results|guard|matrix|compare|report|sweep|status", source)
-        self.assertIn('command == "/crosstest"', source)
-        self.assertLess(source.index('command == "/crosstest"'), source.index('command == "/knowledge"'))
+        self.assertIn("/crosstest list|show|coverage|make|check|run|results|guard|matrix|compare|report|sweep|status", HELP_TEXT)
+        with mock.patch.object(CompetitionAssistant, "run_crosstest") as handler:
+            CompetitionAssistant.__new__(CompetitionAssistant)._run_command("/crosstest a b")
+        handler.assert_called_once_with("a b")
         self.assertIn("include_crosstest=True", source)
 
 

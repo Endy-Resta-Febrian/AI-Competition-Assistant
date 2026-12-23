@@ -8,7 +8,7 @@
    labels (they are never used or written);
 3. split train/valid with a recorded seed, stratified by label when
    possible and grouped by SHA-256 so identical files never land on both
-   sides (``split_audio_train_valid`` from Phase 7.2 is reused; it only
+   sides (``split_train_valid`` from Phase 7.2 is reused; it only
    needs row, label and sha256). A predefined ``valid`` split is kept;
 4. "fit" on train only: ``num_frames="auto"`` is the largest of 8/16/32
    frames that every TRAIN clip provides (container metadata), and the
@@ -40,13 +40,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.audio.audio_preprocessor import (
+from src.media_common.splitting import (
     SPLIT_ALIASES,
     TEST,
     TRAIN,
     VALID,
-    AudioPreprocessingAuditLog,
-    split_audio_train_valid,
+    PreprocessingAuditLog,
+    split_train_valid,
 )
 from src.video.video_frames import (
     INSTALL_HINT,
@@ -60,7 +60,6 @@ from src.video.video_frames import (
 from src.video.video_inspector import STATUS_DEPENDENCY, STATUS_OK
 from src.video.video_loader import VideoDataset, load_video_dataset
 from src.video.video_profiler import VideoProfiler
-
 
 PHASE = "8.2"
 DECODER_CHOICES = ("auto", "av", "cv2", "ffmpeg", "builtin")
@@ -148,7 +147,7 @@ class VideoFrameConfig:
         return _json_safe(asdict(self))
 
 
-class VideoPreprocessingAuditLog(AudioPreprocessingAuditLog):
+class VideoPreprocessingAuditLog(PreprocessingAuditLog):
     """Append-only record of every frame-extraction decision."""
 
 
@@ -477,7 +476,7 @@ def prepare_video_frames(
             ),
         }
     else:
-        result = split_audio_train_valid(
+        result = split_train_valid(
             pool, valid_size=valid_size, seed=seed, stratify=stratify,
             group_duplicates=group_duplicates,
             group_key="group" if group_column is not None else None,

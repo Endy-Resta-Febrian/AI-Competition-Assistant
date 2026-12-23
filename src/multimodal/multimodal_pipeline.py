@@ -10,7 +10,7 @@ One entry point goes from data to a submission file:
 3. Phase 9.5 neural fusion: ``neural="auto"`` (only when PyTorch is
    installed), ``"on"`` (required) or ``"off"``.
 4. Strategy selection on VALID with the Stage 7.6 rule
-   (``select_audio_model``): highest primary metric; the neural model
+   (``select_model``): highest primary metric; the neural model
    must beat the best classical strategy by ``min_improvement``,
    otherwise the simpler strategy wins; cautions against the majority
    reference and small valid sets.
@@ -41,19 +41,19 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.audio.audio_baseline import evaluate_audio_predictions
-from src.audio.audio_pipeline import (
+from src.media_common.baseline import evaluate_predictions
+from src.media_common.selection import (
     _confusion_frame,
     _per_class_frame,
-    resolve_audio_metric,
-    select_audio_model,
+    resolve_metric,
+    select_model,
 )
-from src.audio.audio_submission import (
+from src.media_common.submission import (
     ID_SOURCES,
-    AudioSubmissionConfig,
-    build_audio_submission,
+    SubmissionConfig,
+    build_submission,
     read_sample_submission,
-    save_audio_submission,
+    save_submission,
 )
 from src.multimodal.multimodal_features import (
     MultimodalFeatureConfig,
@@ -155,8 +155,8 @@ class MultimodalPipelineConfig:
 
     def __post_init__(self):
         try:
-            primary = resolve_audio_metric(self.primary_metric)
-            metrics = [resolve_audio_metric(m) for m in self.metrics]
+            primary = resolve_metric(self.primary_metric)
+            metrics = [resolve_metric(m) for m in self.metrics]
         except ValueError as exc:
             raise MultimodalPipelineError(str(exc)) from exc
         object.__setattr__(self, "primary_metric", primary)
@@ -208,7 +208,7 @@ class MultimodalPipelineConfig:
                 target_duration_seconds=self.audio_seconds))
 
     def submission_config(self):
-        return AudioSubmissionConfig(
+        return SubmissionConfig(
             id_column=self.submission_id_column,
             target_column=self.submission_target_column,
             id_source=self.id_source, label_mapping=self.label_mapping)
@@ -320,7 +320,7 @@ def missing_combination_errors(frame, metrics=("accuracy", "macro_f1")):
     for combo, part in frame.groupby("available_modalities", sort=True):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            evaluation = evaluate_audio_predictions(
+            evaluation = evaluate_predictions(
                 part["label"].tolist(), part["prediction"].tolist(), metrics,
                 labels=labels)
         rows.append({"available_modalities": combo, "rows": len(part),
@@ -478,7 +478,7 @@ def run_multimodal_pipeline(source, output_dir, config=None,
                            "metrics": {m: float(row[m])
                                        for m in config.metrics}})
     valid_rows = int(fusion.report["rows"]["valid"])
-    selection = select_audio_model(
+    selection = select_model(
         candidates, metric, min_improvement=config.min_improvement,
         reference={m: float(reference[m]) for m in config.metrics},
         valid_rows=valid_rows)
@@ -525,7 +525,7 @@ def run_multimodal_pipeline(source, output_dir, config=None,
                        valid_frame["sample_id"].map(combos))
     valid_frame.insert(4, "correct",
                        valid_frame["label"] == valid_frame["prediction"])
-    evaluation = evaluate_audio_predictions(
+    evaluation = evaluate_predictions(
         valid_frame["label"].tolist(), valid_frame["prediction"].tolist(),
         config.metrics, labels=classes)
     combo_table = missing_combination_errors(valid_frame, config.metrics)
@@ -563,12 +563,12 @@ def run_multimodal_pipeline(source, output_dir, config=None,
             "row": test_frame["sample_id"],
             "relative_path": test_frame["sample_id"],
             "prediction": test_frame["prediction"]})
-        submission, submission_report = build_audio_submission(
+        submission, submission_report = build_submission(
             predictions, config.submission_config(), sample)
-        sub_config = AudioSubmissionConfig(
+        sub_config = SubmissionConfig(
             id_column=submission_report["id_column"],
             target_column=submission_report["target_column"])
-        paths["submission"] = save_audio_submission(
+        paths["submission"] = save_submission(
             submission, output / "submission.csv", sub_config)
         paths["submission_report"] = _write_json(
             output / "submission_report.json", submission_report)
@@ -724,9 +724,7 @@ def main(argv=None):
     def csv(value):
         return tuple(v.strip() for v in value.split(",") if v.strip())
 
-    from src.multimodal.multimodal_neural import (
-        MultimodalNeuralDependencyError,
-    )
+    from src.multimodal.multimodal_neural import MultimodalNeuralDependencyError
     from src.multimodal.multimodal_profiler import _parse_modality_args
 
     try:

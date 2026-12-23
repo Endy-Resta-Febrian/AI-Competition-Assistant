@@ -2,7 +2,7 @@
 
 Input is a Phase 9.3 feature folder (``features.csv``,
 ``feature_manifest.json``, ``feature_state.json``). Every model is the
-Stage 7 ``AudioBaselineClassifier`` (StandardScaler + logistic regression,
+Stage 7 ``FeatureClassifier`` (StandardScaler + logistic regression,
 linear SVC, random forest, or LightGBM when installed), fitted on TRAIN
 rows only and evaluated on VALID rows with the Stage 7 metrics. TEST rows
 are only predicted.
@@ -45,17 +45,14 @@ import pandas as pd
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
 
-from src.audio.audio_baseline import (
+from src.media_common.baseline import (
     SUPPORTED_METRICS,
-    AudioBaselineClassifier,
-    AudioBaselineConfig,
-    evaluate_audio_predictions,
+    FeatureClassifier,
+    FeatureClassifierConfig,
+    evaluate_predictions,
     lightgbm_available,
 )
-from src.multimodal.multimodal_features import (
-    load_multimodal_features,
-    select_feature_columns,
-)
+from src.multimodal.multimodal_features import load_multimodal_features, select_feature_columns
 
 PHASE = "9.4"
 FUSION_MODELS = ("logistic_regression", "linear_svc", "random_forest",
@@ -158,7 +155,7 @@ class MultimodalFusionConfig:
             raise MultimodalFusionError(str(exc)) from exc
 
     def model_config(self, model):
-        return AudioBaselineConfig(
+        return FeatureClassifierConfig(
             model=model, seed=self.seed, class_weight=self.class_weight,
             C=self.C, n_estimators=self.n_estimators)
 
@@ -280,7 +277,7 @@ def _folds(labels, groups, n_folds, seed):
 
 
 def _fit(names, frame, config, model, labels_column="label"):
-    classifier = AudioBaselineClassifier(names, config.model_config(model))
+    classifier = FeatureClassifier(names, config.model_config(model))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         classifier.fit(frame, labels_column)
@@ -366,7 +363,7 @@ def run_multimodal_fusion(features_dir, output_dir, config=None):
 
     def record(name, kind, model, valid_probs, test_probs, extra=None):
         predictions = [classes[i] for i in valid_probs.argmax(axis=1)]
-        evaluation = evaluate_audio_predictions(
+        evaluation = evaluate_predictions(
             y_valid, predictions, config.metrics, labels=classes)
         row = {"experiment": name, "kind": kind, "model": model,
                **{m: evaluation["metrics"][m] for m in config.metrics},
@@ -433,7 +430,7 @@ def run_multimodal_fusion(features_dir, output_dir, config=None):
             oof[modality] = probs
             seen = present_train
             predicted = [classes[i] for i in probs[seen].argmax(axis=1)]
-            score = evaluate_audio_predictions(
+            score = evaluate_predictions(
                 train["label"][seen].tolist(), predicted,
                 [config.primary_metric], labels=classes)
             weights[modality] = max(score["metrics"][config.primary_metric],

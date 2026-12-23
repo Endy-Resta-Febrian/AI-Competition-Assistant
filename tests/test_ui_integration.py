@@ -7,11 +7,13 @@ import json
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from src.agent.tools import ToolRegistry, create_default_tool_registry
 from src.agent.ui_tools import UI_TOOL_NAMES, register_ui_tools
 from src.orchestrator.app import CompetitionAssistant
+from src.orchestrator.help_text import HELP_TEXT
 
 TRAIN = "id,a,y\n" + "".join(f"{i},{i * 2},{i % 2}\n" for i in range(1, 31))
 
@@ -96,9 +98,10 @@ class OrchestratorCommandTest(ToolBase):
 
     def test_help_lists_command_and_tools_are_enabled(self):
         source = inspect.getsource(CompetitionAssistant)
-        self.assertIn("/ui status|selftest|overview", source)
-        self.assertIn('command == "/ui"', source)
-        self.assertLess(source.index('command == "/ui"'), source.index('command == "/crosstest"'))
+        self.assertIn("/ui status|selftest|overview", HELP_TEXT)
+        with mock.patch.object(CompetitionAssistant, "run_ui") as handler:
+            CompetitionAssistant.__new__(CompetitionAssistant)._run_command("/ui a b")
+        handler.assert_called_once_with("a b")
         self.assertIn("include_ui=True", source)
 
 

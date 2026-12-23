@@ -50,12 +50,9 @@ from sklearn.decomposition import TruncatedSVD
 from sklearn.feature_extraction.text import TfidfVectorizer
 
 from src.audio.audio_features import AudioFeatureConfig, AudioFeatureExtractor
-from src.audio.audio_preprocessor import AudioPreprocessingAuditLog
+from src.media_common.splitting import PreprocessingAuditLog
 from src.multimodal.multimodal_loader import MODALITIES
-from src.multimodal.multimodal_preprocessor import (
-    load_prepared_multimodal,
-    load_sample_arrays,
-)
+from src.multimodal.multimodal_preprocessor import load_prepared_multimodal, load_sample_arrays
 from src.video.video_features import (
     LocalBackboneEmbedder,
     VideoFeatureConfig,
@@ -378,7 +375,7 @@ def extract_multimodal_features(prepared_dir, output_dir, config=None):
     before = {str(p): _fingerprint(p) for p in inputs}
 
     output.mkdir(parents=True, exist_ok=True)
-    audit = AudioPreprocessingAuditLog()
+    audit = PreprocessingAuditLog()
     warnings = []
     fill = 0.0 if config.missing_fill == "zero" else np.nan
     columns = _columns_by_modality(prepared_state)

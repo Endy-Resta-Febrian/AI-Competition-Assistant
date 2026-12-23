@@ -18,7 +18,7 @@ class TestDatasetIntelligenceCLI(unittest.TestCase):
             CompetitionAssistant
         )
 
-    @patch("src.orchestrator.app.DatasetIntelligencePipeline")
+    @patch("src.orchestrator.data_commands.DatasetIntelligencePipeline")
     def test_run_dataset_intelligence_invokes_pipeline(self, mock_pipeline):
         with tempfile.TemporaryDirectory() as temp:
             csv_path = Path(temp) / "sample.csv"

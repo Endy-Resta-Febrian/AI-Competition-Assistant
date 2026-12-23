@@ -4,6 +4,11 @@ from pathlib import Path
 
 import pandas as pd
 
+from src.competition.multiclass import (
+    probability_columns,
+    writes_probability_columns,
+)
+
 
 class DatasetMapper:
     """Inspect train, test, and sample-submission files without modifying them."""
@@ -242,6 +247,23 @@ class DatasetMapper:
                 f"Prediction column '{prediction_column}' "
                 "is missing from sample submission."
             )
+
+        # Checked before training: a wrong column name must not cost a full run.
+        if (
+            writes_probability_columns(self.spec)
+            and target_column in train.columns
+            and id_column in submission.columns
+            and train[target_column].nunique() > 2
+        ):
+            try:
+                probability_columns(
+                    self.spec,
+                    train[target_column].dropna().unique(),
+                    submission.columns,
+                    id_column,
+                )
+            except ValueError as exc:
+                errors.append(str(exc))
 
         excluded = set(mapping.excluded_columns)
         declared = list(mapping.feature_columns)

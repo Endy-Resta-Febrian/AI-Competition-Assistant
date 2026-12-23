@@ -3,12 +3,14 @@ import inspect
 import io
 import tempfile
 import unittest
+from unittest import mock
 
 from src.agent.experiment_management_tools import EXPERIMENT_TOOL_NAMES
 from src.agent.knowledge_management_tools import KNOWLEDGE_TOOL_NAMES, register_knowledge_tools
 from src.agent.tools import ToolRegistry, create_default_tool_registry
 from src.knowledge_management import write_graph
 from src.orchestrator.app import CompetitionAssistant
+from src.orchestrator.help_text import HELP_TEXT
 from tests.test_knowledge_management_notes import NotesBase
 
 TOKEN = "gh" + "p_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4"
@@ -99,9 +101,10 @@ class OrchestratorCommandTest(NotesBase):
     def test_help_lists_command_and_tools_are_enabled(self):
         source = inspect.getsource(CompetitionAssistant)
         self.assertIn("/knowledge build|check|show|vault|vault-verify|notes|sync|guard|find|lineage|path|report|"
-                      "graphify-prepare|status", source)
-        self.assertIn('command == "/knowledge"', source)
-        self.assertLess(source.index('command == "/knowledge"'), source.index('command == "/experiments"'))
+                      "graphify-prepare|status", HELP_TEXT)
+        with mock.patch.object(CompetitionAssistant, "run_knowledge") as handler:
+            CompetitionAssistant.__new__(CompetitionAssistant)._run_command("/knowledge a b")
+        handler.assert_called_once_with("a b")
         self.assertIn("include_knowledge=True", source)
 
 

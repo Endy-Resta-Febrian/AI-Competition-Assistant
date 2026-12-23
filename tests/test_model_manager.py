@@ -288,7 +288,7 @@ class OrchestratorTests(unittest.TestCase):
         assistant = self.make_assistant(None)
         assistant.agent_enabled = True
         assistant.agent = SimpleNamespace(run=lambda message: "ok", last_trace=[])
-        with patch("src.orchestrator.app.ensure_task_model") as ensure:
+        with patch("src.orchestrator.chat_commands.ensure_task_model") as ensure:
             with redirect_stdout(io.StringIO()):
                 assistant.run_agent("hi")
         ensure.assert_called_once_with(assistant, "agent")

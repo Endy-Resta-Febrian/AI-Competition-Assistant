@@ -1,9 +1,9 @@
 """Phase 9.6 integration: agent tools and orchestrator command."""
 
-import inspect
 import io
 import tempfile
 import unittest
+from unittest import mock
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
@@ -13,6 +13,7 @@ from src.agent.multimodal_tools import (
 )
 from src.agent.tools import ToolRegistry, create_default_tool_registry
 from src.orchestrator.app import CompetitionAssistant
+from src.orchestrator.help_text import HELP_TEXT
 from tests.test_multimodal_features import build_prepared
 from tests.test_multimodal_fusion import write_feature_folder
 
@@ -100,10 +101,10 @@ class OrchestratorCommandTest(unittest.TestCase):
             self.assertEqual(code, 2)
 
     def test_command_is_listed_and_dispatched(self):
-        source = inspect.getsource(CompetitionAssistant.run)
-        self.assertIn("/multimodal SOURCE --output FOLDER", source)
-        self.assertIn('self.run_multimodal(command[len("/multimodal"):]',
-                      source)
+        self.assertIn("/multimodal SOURCE --output FOLDER", HELP_TEXT)
+        with mock.patch.object(CompetitionAssistant, "run_multimodal") as handler:
+            CompetitionAssistant.__new__(CompetitionAssistant)._run_command("/multimodal a b")
+        handler.assert_called_once_with("a b")
 
 
 if __name__ == "__main__":

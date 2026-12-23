@@ -40,18 +40,15 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.audio.audio_baseline import evaluate_audio_predictions
-from src.audio.audio_neural import (
+from src.media_common.baseline import evaluate_predictions
+from src.media_common.neural import (
     _resolve_device,
     _set_seed,
     _validate_device_string,
     _versions,
 )
 from src.multimodal.multimodal_features import load_multimodal_features
-from src.multimodal.multimodal_fusion import (
-    modality_feature_groups,
-    modality_presence,
-)
+from src.multimodal.multimodal_fusion import modality_feature_groups, modality_presence
 
 PHASE = "9.5"
 FUSIONS = ("concat", "gated", "attention")
@@ -632,7 +629,7 @@ class NeuralFusionClassifier:
                 proba = self._probabilities(torch, hold)
                 hold_loss = float(-np.mean(np.log(
                     proba[np.arange(len(y_hold)), y_hold] + 1e-12)))
-                evaluation = evaluate_audio_predictions(
+                evaluation = evaluate_predictions(
                     [classes[i] for i in y_hold],
                     [classes[i] for i in proba.argmax(axis=1)],
                     metrics=("accuracy", "macro_f1"), labels=classes)
@@ -822,8 +819,8 @@ def run_neural_fusion(features_dir, output_dir, config=None,
 
     def score(name, kind, fusion, probs, extra=None):
         predicted = [classes[i] for i in probs.argmax(axis=1)]
-        evaluation = evaluate_audio_predictions(y_valid, predicted, metrics,
-                                                labels=classes)
+        evaluation = evaluate_predictions(y_valid, predicted, metrics,
+                                          labels=classes)
         row = {"experiment": name, "kind": kind, "fusion": fusion,
                **evaluation["metrics"], "valid_rows": len(y_valid)}
         row.update(extra or {})

@@ -3,6 +3,7 @@ import io
 import json
 import tempfile
 import unittest
+from unittest import mock
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from src.agent.model_recommendation_tools import (
 from src.agent.tools import ToolRegistry, create_default_tool_registry
 from src.model_recommendation import decide, run_pipeline
 from src.orchestrator.app import CompetitionAssistant
+from src.orchestrator.help_text import HELP_TEXT
 from tests.test_model_recommendation_pipeline import fake_stage10, record, write_policy
 
 
@@ -115,10 +117,10 @@ class OrchestratorCommandTest(unittest.TestCase):
             self.assertIn("berhenti (kode 2)", buffer.getvalue())
 
     def test_help_lists_command(self):
-        source = inspect.getsource(CompetitionAssistant)
-        self.assertIn("/model-recommend report|recommend|decide|verify|evidence|families|baselines", source)
-        self.assertIn('command == "/model-recommend"', source)
-        self.assertLess(source.index('command == "/model-recommend"'), source.index('command == "/model-discovery"'))
+        self.assertIn("/model-recommend report|recommend|decide|verify|evidence|families|baselines", HELP_TEXT)
+        with mock.patch.object(CompetitionAssistant, "run_model_recommendation") as handler:
+            CompetitionAssistant.__new__(CompetitionAssistant)._run_command("/model-recommend a b")
+        handler.assert_called_once_with("a b")
 
 
 if __name__ == "__main__":

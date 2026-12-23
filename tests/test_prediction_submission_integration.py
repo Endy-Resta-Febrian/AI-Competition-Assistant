@@ -4,6 +4,7 @@ import io
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from src.agent.model_discovery_tools import MODEL_DISCOVERY_TOOL_NAMES
@@ -16,6 +17,7 @@ from src.agent.prediction_submission_tools import (
 from src.agent.shared_training_tools import SHARED_TRAINING_TOOL_NAMES
 from src.agent.tools import ToolRegistry, create_default_tool_registry
 from src.orchestrator.app import CompetitionAssistant
+from src.orchestrator.help_text import HELP_TEXT
 from src.prediction_submission import build_submission_file, record_event, record_prepared, validate_submission
 from tests.test_prediction_submission_ledger import BlendBase
 
@@ -114,9 +116,10 @@ class OrchestratorCommandTest(unittest.TestCase):
         source = inspect.getsource(CompetitionAssistant)
         self.assertIn("/submission template|from-source|validate|init|check|plan|run|resume|status|stop|determinism|"
                       "map-propose|map-check|map-build|validate-submission|validate-file|blend-plan|blend-build|"
-                      "ledger-add|ledger-event|ledger-show|ledger-verify|report", source)
-        self.assertIn('command == "/submission"', source)
-        self.assertLess(source.index('command == "/submission"'), source.index('command == "/shared-training"'))
+                      "ledger-add|ledger-event|ledger-show|ledger-verify|report", HELP_TEXT)
+        with mock.patch.object(CompetitionAssistant, "run_prediction_submission") as handler:
+            CompetitionAssistant.__new__(CompetitionAssistant)._run_command("/submission a b")
+        handler.assert_called_once_with("a b")
         self.assertIn("include_prediction_submission=True", source)
 
 

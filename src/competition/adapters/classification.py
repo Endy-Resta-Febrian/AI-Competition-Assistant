@@ -23,10 +23,19 @@ from src.evaluation.classification_final_evaluation import (
 )
 from src.evaluation.metric_registry import EvaluationMetricRegistry
 from src.evaluation.metric_ranking import MetricRanker
+from src.competition.multiclass import (
+    LABEL_METRICS,
+    MULTICLASS_METRICS,
+    plain_labels,
+    uses_multiclass,
+)
 
 
 class ClassificationTaskAdapter(CompetitionTaskAdapter):
-    """Adapter for supported binary classification competitions."""
+    """Adapter for binary and multiclass classification competitions.
+
+    ``uses_multiclass(spec)`` decides the kind before any data is read.
+    """
 
     SUPPORTED_BINARY_METRICS = frozenset({
         "normalized_recall_at_k",
@@ -78,10 +87,15 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
             task_type=self.task_type,
         )
 
+        if uses_multiclass(spec, self.registry):
+            return self._validate_multiclass_spec(spec, definition)
+
         if definition.name not in self.SUPPORTED_BINARY_METRICS:
             raise ValueError(
                 f"Metric '{definition.name}' is not supported by the "
-                "current binary classification evaluation pipeline."
+                "current binary classification evaluation pipeline. For "
+                "three or more classes, remove metadata.positive_label or "
+                "set metadata.classification_type to 'multiclass'."
             )
 
         if definition.prediction_type != "probability":
@@ -90,19 +104,7 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
                 f"'{definition.prediction_type}', not probability."
             )
 
-        configured_direction = getattr(
-            spec, "metric_direction", None
-        )
-
-        if (
-            configured_direction is not None
-            and configured_direction != definition.direction
-        ):
-            raise ValueError(
-                f"Configured metric direction '{configured_direction}' "
-                f"conflicts with '{definition.direction}' for "
-                f"'{definition.name}'."
-            )
+        self._validate_direction(spec, definition)
 
         audit_fraction = getattr(spec, "audit_fraction", None)
 
@@ -159,8 +161,69 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
 
         return {
             "definition": definition,
+            "kind": "binary",
             "audit_fraction": float(audit_fraction),
             "positive_label": positive_label,
+            "tie_breakers": tie_breakers,
+            "metadata": metadata,
+        }
+
+    @staticmethod
+    def _validate_direction(spec, definition):
+        configured_direction = getattr(
+            spec, "metric_direction", None
+        )
+
+        if (
+            configured_direction is not None
+            and configured_direction != definition.direction
+        ):
+            raise ValueError(
+                f"Configured metric direction '{configured_direction}' "
+                f"conflicts with '{definition.direction}' for "
+                f"'{definition.name}'."
+            )
+
+    def _validate_multiclass_spec(self, spec, definition):
+        """audit_fraction and positive_label have no meaning here."""
+        if definition.name not in MULTICLASS_METRICS:
+            raise ValueError(
+                f"Metric '{definition.name}' is not supported for "
+                f"multiclass classification; use one of "
+                f"{sorted(MULTICLASS_METRICS)}."
+            )
+
+        self._validate_direction(spec, definition)
+
+        metadata = getattr(spec, "metadata", None)
+
+        if not isinstance(metadata, dict):
+            raise TypeError("Competition metadata must be a dictionary.")
+
+        tie_breakers = metadata.get("metric_tie_breakers", [])
+
+        if not isinstance(tie_breakers, list):
+            raise TypeError(
+                "metadata.metric_tie_breakers must be a list."
+            )
+
+        for tie_breaker in tie_breakers:
+            name = self.registry.validate(
+                tie_breaker,
+                task_type=self.task_type,
+            ).name
+
+            if name not in MULTICLASS_METRICS:
+                raise ValueError(
+                    f"Tie-breaker '{name}' is not supported "
+                    "by multiclass classification evaluation."
+                )
+
+        return {
+            "definition": definition,
+            "kind": "multiclass",
+            "audit_fraction": None,
+            "positive_label": None,
             "tie_breakers": tie_breakers,
             "metadata": metadata,
         }
@@ -258,16 +321,26 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
 
         classes = getattr(preprocessing_result, "classes", None)
 
-        if classes is None or len(classes) != 2:
+        multiclass = configuration["kind"] == "multiclass"
+
+        if multiclass and (classes is None or len(classes) < 3):
             raise ValueError(
-                "The current classification adapter only supports "
-                "binary classification end-to-end. Multiclass training "
-                "is blocked until a multiclass final evaluator exists."
+                "The competition is configured as multiclass, but the "
+                "training target has fewer than three classes. For two "
+                "classes, set metadata.positive_label and a binary metric."
+            )
+
+        if not multiclass and (classes is None or len(classes) != 2):
+            raise ValueError(
+                "The competition is configured as binary, which only "
+                "supports binary targets. For three or more classes, "
+                "remove metadata.positive_label and use one of the metrics "
+                f"{sorted(MULTICLASS_METRICS)}."
             )
 
         positive_label = configuration["positive_label"]
 
-        if not any(
+        if not multiclass and not any(
             label == positive_label for label in classes
         ):
             raise ValueError(
@@ -334,8 +407,12 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
                 "the competition configuration."
             )
 
-        comparator = self.comparator or ClassificationModelComparison(
-            audit_fraction=configuration["audit_fraction"]
+        comparator = self.comparator or (
+            ClassificationModelComparison()
+            if configuration["kind"] == "multiclass"
+            else ClassificationModelComparison(
+                audit_fraction=configuration["audit_fraction"]
+            )
         )
 
         return comparator.compare(
@@ -353,10 +430,12 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
         configuration = self._validate_spec(spec)
         self._validate_prepared(prepared_data)
 
-        if getattr(comparison_result, "task_type", None) != "binary":
+        kind = configuration["kind"]
+
+        if getattr(comparison_result, "task_type", None) != kind:
             raise ValueError(
-                "ClassificationTaskAdapter currently requires "
-                "binary comparison results."
+                f"The competition specification requires {kind} "
+                "comparison results."
             )
 
         if getattr(training_result, "positive_label", None) != (
@@ -389,7 +468,7 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
             ),
             ranking_table=ranked,
             selection_metric=configuration["definition"].name,
-            task_type="binary",
+            task_type=kind,
             training_result=training_result,
             comparison_result=comparison_result,
             audit_fraction=configuration["audit_fraction"],
@@ -410,12 +489,14 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
                 "Selection and final evaluation training results differ."
             )
 
-        if getattr(selection_result, "task_type", None) != "binary":
+        kind = configuration["kind"]
+
+        if getattr(selection_result, "task_type", None) != kind:
             raise ValueError(
-                "Final evaluation requires a binary selection result."
+                f"Final evaluation requires a {kind} selection result."
             )
 
-        if not np.isclose(
+        if kind == "binary" and not np.isclose(
             float(selection_result.audit_fraction),
             configuration["audit_fraction"],
         ):
@@ -423,9 +504,13 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
                 "Selection audit_fraction does not match competition spec."
             )
 
+        options = {"preprocessor": self.preprocessor}
+
+        if kind == "binary":
+            options["audit_fraction"] = configuration["audit_fraction"]
+
         evaluator = self.final_evaluator or ClassificationFinalEvaluator(
-            audit_fraction=configuration["audit_fraction"],
-            preprocessor=self.preprocessor,
+            **options
         )
 
         return evaluator.evaluate(
@@ -528,7 +613,14 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
             getattr(final_evaluation_result, "classes", [])
         )
 
-        if classes.ndim != 1 or len(classes) != 2:
+        multiclass = configuration["kind"] == "multiclass"
+
+        if multiclass and (classes.ndim != 1 or len(classes) < 3):
+            raise ValueError(
+                "Final evaluation must contain at least three classes."
+            )
+
+        if not multiclass and (classes.ndim != 1 or len(classes) != 2):
             raise ValueError(
                 "Final evaluation must contain exactly two classes."
             )
@@ -536,7 +628,7 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
         positive_label = configuration["positive_label"]
         positive_indices = np.flatnonzero(classes == positive_label)
 
-        if len(positive_indices) != 1:
+        if not multiclass and len(positive_indices) != 1:
             raise ValueError(
                 "positive_label is not uniquely present in final model classes."
             )
@@ -572,6 +664,25 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
         ):
             raise ValueError(
                 "Each probability row must sum to 1."
+            )
+
+        if multiclass:
+            labels = plain_labels(classes)
+
+            if configuration["definition"].name in LABEL_METRICS:
+                return pd.Series(
+                    np.asarray(labels, dtype=object)[
+                        probabilities.argmax(axis=1)
+                    ],
+                    index=X_test.index,
+                    name=getattr(spec, "prediction_column", None)
+                    or "prediction",
+                ).infer_objects()
+
+            return pd.DataFrame(
+                probabilities,
+                index=X_test.index,
+                columns=labels,
             )
 
         positive_probabilities = probabilities[
