@@ -54,11 +54,14 @@ def nav_html(active):
     return "<nav class=\"top\"><b>AI Competition Assistant</b>" + "".join(links) + "</nav>"
 
 
-def shell(title, body, active):
+def shell(title, body, active, script=None):
+    """``script`` is the path of one script served by this server; pages without it allow no script at all."""
+    csp = _CSP_OLD + ("; script-src 'self'" if script else "")
+    tag = f"<script src=\"{_e(script)}\"></script>" if script else ""
     return ("<!DOCTYPE html>\n<html lang=\"id\"><head><meta charset=\"utf-8\">"
-            f"<meta http-equiv=\"Content-Security-Policy\" content=\"{_CSP_OLD}\">"
+            f"<meta http-equiv=\"Content-Security-Policy\" content=\"{csp}\">"
             f"<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{_e(title)}</title><style>{THEME_CSS}</style></head>"
-            f"<body>{nav_html(active)}<main>{body}</main></body></html>\n")
+            f"<body>{nav_html(active)}<main>{body}</main>{tag}</body></html>\n")
 
 
 def restyle(page_html, active):

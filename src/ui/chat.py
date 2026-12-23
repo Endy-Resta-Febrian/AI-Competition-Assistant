@@ -42,7 +42,7 @@ from src.ui import chat_vision
 from src.ui import server as base_server
 from src.ui.state import UiError, default_repo_root, project_overview
 
-PHASE_18_7 = "18.39"
+PHASE_18_7 = "18.40"
 MAX_BODY = 16384
 MAX_MESSAGE = 4000
 PIN_CHARS = 6000        # most characters of all pinned context files together that are put into the agent history
@@ -1094,13 +1094,17 @@ def make_chat_handler(base_cls):
                 if not base_server._host_ok(self.headers.get("Host"), self.server.server_address[1]):
                     return self._plain(403, "forbidden host\n")
                 return self._chat_get()
+            if path == "/aktivitas.js":
+                if not base_server._host_ok(self.headers.get("Host"), self.server.server_address[1]):
+                    return self._plain(403, "forbidden host\n")
+                return super()._send(200, chat_activity.GRAPH_JS, "text/javascript; charset=utf-8")
             if path == "/aktivitas":
                 if not base_server._host_ok(self.headers.get("Host"), self.server.server_address[1]):
                     return self._plain(403, "forbidden host\n")
                 query = urllib.parse.parse_qs(self.path.split("?", 1)[1]) if "?" in self.path else {}
                 chosen = (query.get("proyek") or [""])[0]
                 body = chat_activity.render_body(self.server.chat_session.activity.events(), chosen)
-                return self._send(200, chat_theme.shell("Aktivitas", body, "/aktivitas"), "text/html; charset=utf-8")
+                return self._send(200, chat_theme.shell("Aktivitas", body, "/aktivitas", script="/aktivitas.js"), "text/html; charset=utf-8")
             if path in ("/", "/stages"):
                 if not base_server._host_ok(self.headers.get("Host"), self.server.server_address[1]):
                     return self._plain(403, "forbidden host\n")

@@ -2091,8 +2091,14 @@ class ActivityTests(unittest.TestCase):
             resp = conn.getresponse()
             body = resp.read().decode()
             self.assertEqual(resp.status, 200, path)
-            self.assertNotIn("<script", body)
+            self.assertEqual(body.count("<script"), 1)                                      # only our own file, never inline
+            self.assertIn('<script src="/aktivitas.js"></script>', body)
+            self.assertIn("script-src 'self'", body)
             self.assertIn("Aktivitas", body)
+        self.assertIn('class="graf"', self._get(port, "/aktivitas"))                         # all projects when none is chosen
+        script = self._get(port, "/aktivitas.js")
+        self.assertNotIn("innerHTML", script)                                               # names are only ever set as text
+        self.assertNotIn("<script", self._get(port, "/"))
         self.assertIn("ARKAVIDIA", body.replace("&lt;b&gt;", "") if False else self._get(port, "/aktivitas"))
         self.assertIn('href="/aktivitas"', self._get(port, "/"))
 

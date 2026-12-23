@@ -3,7 +3,9 @@
 Only meaningful work is written down: files pinned as context, PDF pages read by the vision model, classifications and audits,
 relabel files, Jupyter and the terminal commands the person confirmed. Looking around (/ls /read /find /grep ...) and plain
 questions to the agent are never recorded. Only paths, names and counts are kept (never file contents) in a small json-lines
-file next to the chat state. The page draws it as plain SVG made on the server (no script, nothing external).
+file next to the chat state. The server draws it as plain SVG; a small script of our own (``GRAPH_JS``, served by this server,
+nothing external) then turns it into a movable graph: force layout, zoom, pan, drag, click for details. Without script the plain
+drawing stays.
 """
 
 import json
@@ -177,15 +179,16 @@ def render_svg(graph):
     pos, width, height = layout(graph)
     out = [f"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\" role=\"img\">",
            "<defs><marker id=\"ar\" viewBox=\"0 0 8 8\" refX=\"7\" refY=\"4\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto\"><path d=\"M0,0 L8,4 L0,8 z\" fill=\"#8a867b\"/></marker></defs>"]
+    index = {n["id"]: i for i, n in enumerate(graph["nodes"])}
     for a, b, label in graph["edges"]:
         (xa, ya), (xb, yb) = pos[a], pos[b]
         x1, y1, x2, y2 = xa + NODE_W, ya + NODE_H / 2, xb, yb + NODE_H / 2
         mid = (x1 + x2) / 2
-        out.append(f"<path d=\"M{x1},{y1} C{mid},{y1} {mid},{y2} {x2 - 2},{y2}\" fill=\"none\" stroke=\"#b9b4a6\" stroke-width=\"1.4\" marker-end=\"url(#ar)\"/>")
+        out.append(f"<path class=\"e\" data-a=\"{index[a]}\" data-b=\"{index[b]}\" d=\"M{x1},{y1} C{mid},{y1} {mid},{y2} {x2 - 2},{y2}\" fill=\"none\" stroke=\"#b9b4a6\" stroke-width=\"1.4\" marker-end=\"url(#ar)\"/>")
     for n in graph["nodes"]:
         x, y = pos[n["id"]]
         fill, ink = FILL.get(n["kind"], FILL["file"])
-        out.append(f"<g><title>{escape(n['title'])}</title><rect x=\"{x}\" y=\"{y}\" width=\"{NODE_W}\" height=\"{NODE_H}\" rx=\"9\" fill=\"{fill}\" stroke=\"#cfcabd\"/>"
+        out.append(f"<g class=\"n\" data-kind=\"{n['kind']}\" data-x=\"{x + NODE_W // 2}\" data-y=\"{y + NODE_H // 2}\"><title>{escape(n['title'])}</title><rect x=\"{x}\" y=\"{y}\" width=\"{NODE_W}\" height=\"{NODE_H}\" rx=\"9\" fill=\"{fill}\" stroke=\"#cfcabd\"/>"
                    f"<text x=\"{x + 10}\" y=\"{y + 18}\" font-size=\"13\" font-weight=\"600\" fill=\"{ink}\">{escape(n['label'])}</text>"
                    f"<text x=\"{x + 10}\" y=\"{y + 34}\" font-size=\"11\" fill=\"{ink}\" opacity=\"0.75\">{escape(n['sub'])}</text></g>")
     out.append("</svg>")
@@ -216,14 +219,161 @@ def render_body(events, selected=None):
         cards.append(f"<a class=\"card\" href=\"/aktivitas?proyek={quote(p['name'])}\" style=\"{border}\"><div class=\"k\">proyek</div><div class=\"v\">{escape(p['name'])}</div>"
                      f"<div class=\"k\">{p['count']} kegiatan, terakhir {escape(_stamp(p['last']))}</div></a>")
     cards.append("</div>")
-    chosen = [p["name"] for p in names if selected is None or p["name"] == selected]
+    chosen = [p["name"] for p in names if not selected or p["name"] == selected]
     body = [head, "".join(cards), ("<p><a href=\"/aktivitas\">Tampilkan semua proyek</a></p>" if selected else "")]
-    legend = "".join(f"<span style=\"display:inline-block;margin-right:.8rem\"><span style=\"display:inline-block;width:.9rem;height:.9rem;border-radius:3px;background:{FILL[k][0]};border:1px solid #cfcabd;vertical-align:-2px\"></span> {label}</span>"
+    legend = "".join(f"<span style=\"display:inline-block;margin-right:.8rem\"><span class=\"sw\" data-kind=\"{k}\" style=\"display:inline-block;width:.9rem;height:.9rem;border-radius:3px;background:{FILL[k][0]};border:1px solid #cfcabd;vertical-align:-2px\"></span> {label}</span>"
                      for k, label in (("project", "proyek"), ("context", "konteks"), ("data", "folder data"), ("job", "pekerjaan"), ("output", "hasil"), ("file", "file")))
     body.append(f"<p class=\"note\">{legend}. Panah menunjukkan alur: konteks dan data masuk ke pekerjaan, pekerjaan menghasilkan file, file itu bisa dipakai pekerjaan berikutnya.</p>")
+    body.append("<p class=\"note\">Geser titik untuk memindahkan, geser latar untuk bergeser, roda mouse untuk zoom, klik titik untuk detail, klik ganda latar untuk mengembalikan tampilan.</p>")
     for name in chosen:
-        body.append(f"<h2>{escape(name)}</h2><div style=\"overflow:auto;background:#fff;border:1px solid #e5e2d9;border-radius:12px\">{render_svg(build_graph(events, name))}</div>")
+        body.append(f"<h2>{escape(name)}</h2><div class=\"graf\" style=\"position:relative;overflow:auto;background:#fff;border:1px solid #e5e2d9;border-radius:12px\">{render_svg(build_graph(events, name))}</div>")
     return "".join(body)
+
+
+GRAPH_JS = r"""'use strict';
+(function () {
+  var COLOR = {project: '#1f1e1d', context: '#6a9f58', data: '#b08d57', job: '#e0a800', output: '#4a7fc1', file: '#9a968a'};
+  var SIZE = {project: 16, job: 10};
+  var NS = 'http://www.w3.org/2000/svg';
+
+  function make(tag, attrs, parent) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  function start(box, number) {
+    var svg = box.querySelector('svg');
+    var nodes = Array.prototype.map.call(svg.querySelectorAll('g.n'), function (g) {
+      var t = g.querySelectorAll('text');
+      return {kind: g.getAttribute('data-kind'), x: +g.getAttribute('data-x'), y: +g.getAttribute('data-y'), vx: 0, vy: 0,
+              title: g.querySelector('title').textContent, label: t[0].textContent, sub: t[1].textContent};
+    });
+    var edges = Array.prototype.map.call(svg.querySelectorAll('path.e'), function (p) {
+      return {a: nodes[+p.getAttribute('data-a')], b: nodes[+p.getAttribute('data-b')]};
+    });
+    if (!nodes.length) return;
+    var W = box.clientWidth || 900, H = 520, view = {x: 0, y: 0, k: 1}, heat = 1, held = null, chosen = null, touched = false;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    svg.setAttribute('width', '100%'); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    svg.style.cursor = 'grab'; svg.style.touchAction = 'none'; svg.style.userSelect = 'none'; svg.style.display = 'block';
+    var tip = make('marker', {id: 'tip' + number, viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: 'auto'}, make('defs', {}, svg));
+    make('path', {d: 'M0,0 L8,4 L0,8 z', fill: '#8a867b'}, tip);
+    var world = make('g', {}, svg);
+    edges.forEach(function (e) { e.el = make('line', {stroke: '#b9b4a6', 'stroke-width': 1.4, 'marker-end': 'url(#tip' + number + ')'}, world); });
+    nodes.forEach(function (n, i) {
+      n.r = SIZE[n.kind] || 8;
+      n.x += (i % 7) - 3; n.y += (i % 5) - 2;
+      n.el = make('g', {}, world);
+      n.el.style.cursor = 'pointer';
+      make('title', {}, n.el).textContent = n.title;
+      make('circle', {r: n.r, fill: COLOR[n.kind] || COLOR.file, stroke: '#fff', 'stroke-width': 2}, n.el);
+      make('text', {y: n.r + 13, 'text-anchor': 'middle', 'font-size': 11, fill: '#1f1e1d'}, n.el).textContent = n.label;
+      n.el.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); press(ev, n); });
+    });
+    var info = document.createElement('div');
+    info.style.cssText = 'position:absolute;right:8px;top:8px;max-width:45%;padding:.5rem .7rem;background:#faf9f5;border:1px solid #e5e2d9;border-radius:8px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;display:none';
+    box.appendChild(info);
+    box.style.overflow = 'hidden';
+
+    function step() {
+      var i, j, a, b, dx, dy, d, f;
+      for (i = 0; i < nodes.length; i++) for (j = i + 1; j < nodes.length; j++) {
+        a = nodes[i]; b = nodes[j]; dx = b.x - a.x || 0.1; dy = b.y - a.y || 0.1; d = Math.max(dx * dx + dy * dy, 100);
+        f = 5000 / d / Math.sqrt(d);
+        a.vx -= dx * f; a.vy -= dy * f; b.vx += dx * f; b.vy += dy * f;
+      }
+      edges.forEach(function (e) {
+        dx = e.b.x - e.a.x; dy = e.b.y - e.a.y; d = Math.sqrt(dx * dx + dy * dy) || 1; f = (d - 110) / d * 0.04;
+        e.a.vx += dx * f; e.a.vy += dy * f; e.b.vx -= dx * f; e.b.vy -= dy * f;
+      });
+      nodes.forEach(function (n) {
+        n.vx += (W / 2 - n.x) * 0.004; n.vy += (H / 2 - n.y) * 0.007;
+        n.vx *= 0.82; n.vy *= 0.82;
+        if (n !== held) { n.x += Math.max(-30, Math.min(30, n.vx)) * heat; n.y += Math.max(-30, Math.min(30, n.vy)) * heat; }
+      });
+      heat *= 0.99;
+    }
+
+    function fit() {
+      var xs = nodes.map(function (n) { return n.x; }), ys = nodes.map(function (n) { return n.y; });
+      var x0 = Math.min.apply(null, xs) - 70, x1 = Math.max.apply(null, xs) + 70;
+      var y0 = Math.min.apply(null, ys) - 40, y1 = Math.max.apply(null, ys) + 50;
+      view.k = Math.min(1.4, W / (x1 - x0), H / (y1 - y0));
+      view.x = (W - (x0 + x1) * view.k) / 2; view.y = (H - (y0 + y1) * view.k) / 2;
+    }
+
+    function near(n) {
+      return !chosen || n === chosen || edges.some(function (e) { return (e.a === chosen && e.b === n) || (e.b === chosen && e.a === n); });
+    }
+
+    function draw() {
+      world.setAttribute('transform', 'translate(' + view.x + ' ' + view.y + ') scale(' + view.k + ')');
+      edges.forEach(function (e) {
+        var dx = e.b.x - e.a.x, dy = e.b.y - e.a.y, d = Math.sqrt(dx * dx + dy * dy) || 1, end = Math.max(0, 1 - (e.b.r + 3) / d);
+        e.el.setAttribute('x1', e.a.x); e.el.setAttribute('y1', e.a.y); e.el.setAttribute('x2', e.a.x + dx * end); e.el.setAttribute('y2', e.a.y + dy * end);
+        var on = !chosen || e.a === chosen || e.b === chosen;
+        e.el.setAttribute('opacity', on ? 1 : 0.12); e.el.setAttribute('stroke', chosen && on ? '#c96442' : '#b9b4a6');
+      });
+      nodes.forEach(function (n) {
+        n.el.setAttribute('transform', 'translate(' + n.x + ' ' + n.y + ')');
+        n.el.setAttribute('opacity', near(n) ? 1 : 0.2);
+      });
+    }
+
+    var running = false;
+    function loop() {
+      step(); if (!touched) fit(); draw();
+      running = heat > 0.03 || held !== null;
+      if (running) window.requestAnimationFrame(loop);
+    }
+    function wake(h) { heat = Math.max(heat, h); if (!running) { running = true; window.requestAnimationFrame(loop); } }
+
+    function point(ev) {
+      var r = svg.getBoundingClientRect();
+      return {x: (ev.clientX - r.left) * W / r.width, y: (ev.clientY - r.top) * H / r.height};
+    }
+
+    function press(ev, n) {
+      var last = point(ev), moved = 0;
+      held = n; touched = true;
+      function move(e) {
+        var p = point(e), dx = p.x - last.x, dy = p.y - last.y;
+        moved += Math.abs(dx) + Math.abs(dy); last = p;
+        if (n) { n.x += dx / view.k; n.y += dy / view.k; if (moved > 3) wake(0.3); } else { view.x += dx; view.y += dy; }
+        draw();
+      }
+      function up() {
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+        held = null;
+        if (moved <= 3) {
+          chosen = n;
+          info.style.display = n ? 'block' : 'none';
+          info.textContent = n ? n.label + (n.sub ? '\n' + n.sub : '') + '\n\n' + n.title : '';
+          draw();
+        }
+      }
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+    }
+
+    svg.addEventListener('pointerdown', function (ev) { press(ev, null); });
+    svg.addEventListener('dblclick', function () { touched = false; chosen = null; info.style.display = 'none'; wake(0.5); });
+    svg.addEventListener('wheel', function (ev) {
+      ev.preventDefault();
+      var p = point(ev), k = Math.max(0.2, Math.min(4, view.k * (ev.deltaY < 0 ? 1.15 : 1 / 1.15)));
+      view.x = p.x - (p.x - view.x) * k / view.k; view.y = p.y - (p.y - view.y) * k / view.k; view.k = k; touched = true;
+      draw();
+    }, {passive: false});
+
+    for (var i = 0; i < 200; i++) step();
+    fit(); draw(); wake(0.2);
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll('.sw'), function (s) { s.style.background = COLOR[s.getAttribute('data-kind')]; });
+  Array.prototype.forEach.call(document.querySelectorAll('.graf'), start);
+})();
+"""
 
 
 def summary_lines(events, limit=15):
