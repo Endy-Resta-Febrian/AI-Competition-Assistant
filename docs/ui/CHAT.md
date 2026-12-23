@@ -384,3 +384,7 @@ Baru: `/notebook FOLDER_DATA --model lightgbm` menulis model dasar LightGBM (baw
 ## Phase 18.39 - Saran model
 
 `/notebook saran FOLDER_DATA` menyarankan model tanpa menulis file: LightGBM bila tabel utama sekitar 100.000 baris atau lebih, CatBoost bila di bawah 50.000, selain itu model bawaan (`hgb`). Kartu konfirmasi `/notebook` juga menampilkan saran ini. Pilihan `--model` sekarang `hgb`, `lightgbm`, `xgboost`, atau `catboost`. Saran dihitung dari ukuran file dan 200 baris pertama tabel utama; ini aturan praktis, bukan hasil uji, jadi bandingkan skor validasi silang sebelum memilih.
+
+## Phase 18.40 - Graph Aktivitas interaktif
+
+Halaman `/aktivitas` kini menampilkan graph yang bisa digerakkan: geser titik atau latar, roda mouse untuk zoom, klik titik untuk detail dan menyorot sambungannya, klik ganda latar untuk kembali. Skripnya buatan sendiri, dikirim oleh server lokal ini (`/aktivitas.js`), tanpa pustaka dari internet dan tidak memakai Graphify. Hanya halaman ini yang diberi `script-src 'self'`; bila JavaScript mati, gambar statis tetap tampil. Data yang dicatat tidak berubah.
