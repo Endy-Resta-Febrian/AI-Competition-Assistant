@@ -14,6 +14,7 @@ from src.agent.model_discovery_tools import (
 from src.agent.tools import ToolRegistry, create_default_tool_registry
 from src.model_discovery import compile_model_report, normalize_hub_model, write_model_report
 from src.orchestrator.app import CompetitionAssistant
+from src.orchestrator.help_text import HELP_TEXT
 
 
 class ModelDiscoveryToolsTest(unittest.TestCase):
@@ -95,9 +96,10 @@ class OrchestratorCommandTest(unittest.TestCase):
             self.assertEqual(code, 2)
 
     def test_help_lists_command(self):
-        source = inspect.getsource(CompetitionAssistant)
-        self.assertIn("/model-discovery report|discover|assess|policy|hardware", source)
-        self.assertIn('command == "/model-discovery"', source)
+        self.assertIn("/model-discovery report|discover|assess|policy|hardware", HELP_TEXT)
+        with mock.patch.object(CompetitionAssistant, "run_model_discovery") as handler:
+            CompetitionAssistant.__new__(CompetitionAssistant)._run_command("/model-discovery a b")
+        handler.assert_called_once_with("a b")
 
 
 if __name__ == "__main__":

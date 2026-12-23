@@ -4,6 +4,7 @@ import io
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from src.agent.model_discovery_tools import MODEL_DISCOVERY_TOOL_NAMES
@@ -12,6 +13,7 @@ from src.agent.model_recommendation_tools import MODEL_RECOMMENDATION_TOOL_NAMES
 from src.agent.shared_training_tools import SHARED_TRAINING_TOOL_NAMES, register_shared_training_tools
 from src.agent.tools import ToolRegistry, create_default_tool_registry
 from src.orchestrator.app import CompetitionAssistant
+from src.orchestrator.help_text import HELP_TEXT
 from src.shared_training import example_spec, init_run, write_predictions
 from src.shared_training.contract import file_sha256
 from tests.test_shared_training_evaluation import binary_rows
@@ -112,9 +114,10 @@ class OrchestratorCommandTest(unittest.TestCase):
     def test_help_lists_command_and_tools_are_enabled(self):
         source = inspect.getsource(CompetitionAssistant)
         self.assertIn("/shared-training template|validate|init|plan|split|leakage|evaluate|run|resume|stop|status|"
-                      "repeat|compare|report", source)
-        self.assertIn('command == "/shared-training"', source)
-        self.assertLess(source.index('command == "/shared-training"'), source.index('command == "/model-install"'))
+                      "repeat|compare|report", HELP_TEXT)
+        with mock.patch.object(CompetitionAssistant, "run_shared_training") as handler:
+            CompetitionAssistant.__new__(CompetitionAssistant)._run_command("/shared-training a b")
+        handler.assert_called_once_with("a b")
         self.assertIn("include_shared_training=True", source)
 
 

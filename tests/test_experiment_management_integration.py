@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from src.agent.experiment_management_tools import EXPERIMENT_TOOL_NAMES, register_experiment_tools
 from src.agent.model_discovery_tools import MODEL_DISCOVERY_TOOL_NAMES
@@ -15,6 +16,7 @@ from src.agent.shared_training_tools import SHARED_TRAINING_TOOL_NAMES
 from src.agent.tools import ToolRegistry, create_default_tool_registry
 from src.experiment_management import build_manifest, generate_notebook, tag_item, write_manifest
 from src.orchestrator.app import CompetitionAssistant
+from src.orchestrator.help_text import HELP_TEXT
 from src.prediction_submission import record_event, record_prepared
 from tests.test_experiment_management_lineage import World
 from tests.test_experiment_management_registry import FAKE_ENV
@@ -123,9 +125,10 @@ class OrchestratorCommandTest(unittest.TestCase):
     def test_help_lists_command_and_tools_are_enabled(self):
         source = inspect.getsource(CompetitionAssistant)
         self.assertIn("/experiments env|register|scan|sync|tag|note|list|show|verify|manifest|verify-manifest|"
-                      "reproduce-steps|notebook|notebook-check|lineage|query|stale|report", source)
-        self.assertIn('command == "/experiments"', source)
-        self.assertLess(source.index('command == "/experiments"'), source.index('command == "/submission"'))
+                      "reproduce-steps|notebook|notebook-check|lineage|query|stale|report", HELP_TEXT)
+        with mock.patch.object(CompetitionAssistant, "run_experiments") as handler:
+            CompetitionAssistant.__new__(CompetitionAssistant)._run_command("/experiments a b")
+        handler.assert_called_once_with("a b")
         self.assertIn("include_experiments=True", source)
 
 

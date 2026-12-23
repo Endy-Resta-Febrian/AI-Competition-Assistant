@@ -9,6 +9,10 @@ Stage 7 is READY (2026-12-10, full regression 1638 tests, skipped: 6).
 
 ## Phase 7.1 - Loader, Inspector, Profiler
 
+Code that audio, video and multimodal share (feature-table classifiers,
+train/valid split, model selection, submission files) is in
+`src/media_common/`; the audio modules keep the earlier names.
+
 Modules in `src/audio/`:
 
 | Module | Purpose |

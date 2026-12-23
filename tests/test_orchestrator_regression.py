@@ -16,9 +16,9 @@ class TestOrchestratorRegression(unittest.TestCase):
             CompetitionAssistant
         )
 
-    @patch("src.orchestrator.app.RegressionFinalEvaluator")
-    @patch("src.orchestrator.app.RegressionModelSelector")
-    @patch("src.orchestrator.app.RegressionPreprocessor")
+    @patch("src.orchestrator.data_commands.RegressionFinalEvaluator")
+    @patch("src.orchestrator.data_commands.RegressionModelSelector")
+    @patch("src.orchestrator.data_commands.RegressionPreprocessor")
     def test_regression_pipeline_integration(
         self,
         mock_preprocessor,

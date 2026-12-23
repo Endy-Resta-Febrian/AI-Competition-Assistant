@@ -2,6 +2,7 @@ import inspect
 import io
 import tempfile
 import unittest
+from unittest import mock
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from src.agent.model_recommendation_tools import MODEL_RECOMMENDATION_TOOL_NAMES
 from src.agent.tools import ToolRegistry, create_default_tool_registry
 from src.model_installation import install_model
 from src.orchestrator.app import CompetitionAssistant
+from src.orchestrator.help_text import HELP_TEXT
 from tests.test_model_installation_download import FREE, PRESENT, SHA, FakeApi, FakeDownloader, make_decision, make_info
 from tests.test_model_installation_pipeline import VALID
 
@@ -80,10 +82,10 @@ class OrchestratorCommandTest(unittest.TestCase):
             self.assertIn("berhenti (kode 2)", buffer.getvalue())
 
     def test_help_lists_command(self):
-        source = inspect.getsource(CompetitionAssistant)
-        self.assertIn("/model-install preflight|report|download|register|list|check|verify|usage|remove|clean", source)
-        self.assertIn('command == "/model-install"', source)
-        self.assertLess(source.index('command == "/model-install"'), source.index('command == "/model-recommend"'))
+        self.assertIn("/model-install preflight|report|download|register|list|check|verify|usage|remove|clean", HELP_TEXT)
+        with mock.patch.object(CompetitionAssistant, "run_model_installation") as handler:
+            CompetitionAssistant.__new__(CompetitionAssistant)._run_command("/model-install a b")
+        handler.assert_called_once_with("a b")
 
 
 if __name__ == "__main__":

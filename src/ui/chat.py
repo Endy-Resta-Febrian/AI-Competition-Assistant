@@ -75,18 +75,22 @@ _TERMINAL_HINT = {
     "/quit": "Keluar dari program terminal", "/history": "Riwayat percakapan terminal", "/reset": "Reset percakapan terminal",
     "/ask": "Chat dengan model utama (terminal)", "/agent": "Chat dengan AI Agent (terminal)",
 }
-_CMD_CALL = re.compile(r"""command\s*==\s*["'](/[a-z][a-z0-9_-]*)["']|command\.startswith\(\s*["'](/[a-z][a-z0-9_-]*)[ "']""")
+_CMD_CALL = re.compile(r"""\b(?:command|name)\s*==\s*["'](/[a-z][a-z0-9_-]*)["']|command\.startswith\(\s*["'](/[a-z][a-z0-9_-]*)[ "']""")
 _HELP_LINE = re.compile(r"^\s{2}(/[a-z][a-z0-9_-]*)(\s.*)?$")
 
 
 def terminal_commands(repo_root):
-    """{name: description} of the commands of src/orchestrator/app.py (read from its source text, never imported)."""
-    path = os.path.join(repo_root, "src", "orchestrator", "app.py")
-    try:
-        with open(path, encoding="utf-8-sig", errors="replace") as fh:
-            source = fh.read().replace("\r\n", "\n")
-    except OSError:
-        return {}
+    """{name: description} of the terminal commands, read from source text and never imported.
+
+    The names come from src/orchestrator/app.py, the descriptions from help_text.py next to it."""
+    source = ""
+    for file_name in ("app.py", "help_text.py"):
+        path = os.path.join(repo_root, "src", "orchestrator", file_name)
+        try:
+            with open(path, encoding="utf-8-sig", errors="replace") as fh:
+                source += fh.read().replace("\r\n", "\n") + "\n"
+        except OSError:
+            continue
     names = []
     for match in _CMD_CALL.finditer(source):
         name = match.group(1) or match.group(2)
