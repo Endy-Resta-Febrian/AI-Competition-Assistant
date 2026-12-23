@@ -320,6 +320,9 @@ class TestRunVision(unittest.TestCase):
 
 
 class TestAutoDetect(unittest.TestCase):
+    def setUp(self):
+        FakeClient.instances = []
+
     def test_leading_image_path_is_detected(self):
         for text in ["gambar.png apa ini", "D:\\data\\foto.JPG ada apa", '"D:\\folder spasi\\a.png" apa',
                      "'a b.jpeg' apa", "x.webp"]:
