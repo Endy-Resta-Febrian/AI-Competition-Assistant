@@ -1,6 +1,27 @@
-# Phase 18.7 - Chat page (Stage 18 addendum)
+# Halaman chat (Phase 18.7 sampai 18.38)
 
-Halaman chat di antarmuka web lokal, mirip Claude: ketik `/` dan semua perintah muncul sebagai menu.
+Halaman chat di antarmuka web lokal: ketik `/` dan semua perintah muncul sebagai menu.
+
+Keadaan per 2026-12-23: fase sampai 18.38 terpasang, dan 189 tes chat dan UI lulus (2 dilewati) di mesin pengguna.
+
+```
+python -m src.ui.chat --root "D:\data-saya"      # lalu buka http://127.0.0.1:8765/chat
+```
+
+| Perintah | Fungsi | Fase |
+|---|---|---|
+| `/ls` `/read` `/find` `/grep` `/roots` `/folder` | Melihat folder dan file yang diizinkan | 18.7, 18.24 |
+| Perintah terminal, misalnya `/eda` atau `/vault` | Dijalankan setelah kartu konfirmasi | 18.8 |
+| `/image`, atau jalur gambar di dalam pesan | Bertanya tentang gambar, bisa bersama dokumen | 18.9, 18.12 |
+| `/konteks`, `/catatan` | Menyematkan file atau PDF sebagai konteks, dan menambah catatan | 18.19 sampai 18.25, 18.32 |
+| `/classify` (`--audit`), `/relabel`, `/sortir` | Saran label gambar, tinjauan label, dan salin per label | 18.13 sampai 18.17, 18.29 |
+| `/notebook`, `/jupyter`, `/pip` | Membuat dan menjalankan notebook, memasang paket | 18.14, 18.34 sampai 18.38 |
+| `/aktivitas` | Riwayat pekerjaan penting | 18.27 |
+
+Setiap perintah yang menulis file atau menjalankan program meminta konfirmasi dulu. Bagian di bawah adalah catatan per fase.
+Bila catatan lama berbeda dengan yang baru, fase yang lebih baru yang berlaku.
+
+# Phase 18.7 - Halaman chat pertama
 
 ## Menjalankan
 
@@ -60,12 +81,12 @@ Memilihnya di halaman hanya menampilkan perintah yang harus diketik di terminal 
 Nilai `limits` yang dikenali: `max_read_bytes`, `max_read_lines`, `max_list_entries`, `max_find_results`, `max_grep_hits`,
 `max_scan_files`, `max_grep_file_bytes`, `max_depth`.
 
-## Batas fase ini
+## Batas Phase 18.7 (sebagian sudah diatasi fase berikutnya)
 
-* Belum ada penulisan dari chat. Bila nanti ditambah, harus lewat kartu konfirmasi per aksi.
-* Perintah terminal belum bisa dijalankan dari halaman (sengaja).
+* Belum ada penulisan dari chat. (Sejak 18.13 ada, lewat kartu konfirmasi.)
+* Perintah terminal belum bisa dijalankan dari halaman. (Sejak 18.8 bisa.)
 * Tidak diuji dengan LM Studio sungguhan di lingkungan pembuatan; agent diuji dengan model tiruan. Coba `/status`, lalu satu teks biasa.
-* Belum ada tautan "Chat" di menu halaman lama (tidak ada file lama yang diubah); buka `/chat` langsung.
+* Belum ada tautan "Chat" di menu halaman lama; buka `/chat` langsung. (Sejak 18.18 ada.)
 
 ## Phase 18.8 - Semua perintah berjalan dari chat
 
@@ -125,7 +146,7 @@ Dua perbaikan agar chat nyambung:
 
 Jalankan misalnya: `python -m src.ui.chat --vault "D:\bebasajakatanya\Obsidian\Vaults\aica-artifacts" --graph "FOLDER_GRAF"`.
 
-Batas yang jujur: agent tidak mencari di vault secara otomatis sebelum setiap jawaban; ia memakai alat bila model memutuskan perlu. Model kecil seperti `gemma-4-e2b` sering lalai memakai alat atau salah menafsirkan konteks. Bila hasilnya kurang, model agent di `config/app.json` yang diganti paling berpengaruh. Pengambilan konteks otomatis dari vault (retrieval sebelum menjawab) belum ada.
+Batas yang jujur: agent tidak mencari di vault secara otomatis sebelum setiap jawaban; ia memakai alat bila model memutuskan perlu. Model kecil seperti `gemma-4-e2b` sering lalai memakai alat atau salah menafsirkan konteks. Bila hasilnya kurang, model agent di `config/app.json` yang diganti paling berpengaruh. Pengambilan konteks otomatis dari vault (retrieval sebelum menjawab) baru ada sejak 18.28.
 
 ## Phase 18.11.1 - Perbaikan server chat
 

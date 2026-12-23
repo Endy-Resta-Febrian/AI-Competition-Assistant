@@ -2,28 +2,36 @@
 
 Stage 18 gives the assistant one local interface for the whole workflow.
 Everything is local: standard library, bound to 127.0.0.1, no network, no
-AI model. It is planned to be used for the tests on many dataset types and
-objectives that follow Stage 18.
+AI model. The chat page was added later and is the exception: it talks to the
+local models in LM Studio.
 
-Status: IN PROGRESS (NOT READY). `README.md` and `docs/ROADMAP.md` are not
-changed by the Phase 18.x installers; Stage 18 can only be marked READY by a
-separate mark script after the last phase passes a full regression.
-Stage 17 must be installed.
+Status: READY since 2026-12-13. The full regression on the project machine
+passed 2,595 tests with 11 skipped. Evidence: [Stage 18 checkpoint](../checkpoints/phase-18-user-interface-2026-12-12.md).
 
 ## Stage 18 plan
 
 | Phase | Content | Status |
 |---|---|---|
-| 18.1 | Local read-only web server, dashboard (stages, installed packages), `overview`/`render`/`check` CLI | DRAFT |
-| 18.2 | Dataset and competition pages (dataset intelligence, modality and task detection), read only | PLANNED |
-| 18.3 | Model pages: discovery, recommendation, installation status, read only | PLANNED |
-| 18.4 | Run workflow: train, predict, submission from the UI, guarded, new run folders only | PLANNED |
-| 18.5 | Experiments, knowledge and cross-testing pages (matrix, sweep of your datasets) | PLANNED |
-| 18.6 | Agent chat page, read-only agent tools, `/ui` command, close-out | PLANNED |
+| 18.1 | Local read-only web server, dashboard (stages, installed packages), `overview`/`render`/`check` CLI | READY |
+| 18.2 | Dataset and competition pages (dataset intelligence, modality and task detection), read only | READY |
+| 18.3 | Model pages: discovery, recommendation, installation status, read only | READY |
+| 18.4 | Run workflow: the three Stage 17 commands from the UI, guarded, new run folders only | READY |
+| 18.5 | Experiments, knowledge and cross-testing pages (matrix, sweep of your datasets) | READY |
+| 18.6 | One-stop status, self-test, read-only agent tools, `/ui` command, close-out | READY |
+| 18.7 to 18.38 | [Chat page](CHAT.md), added after Stage 18 was closed: slash commands, context files, image classification, notebooks | Installed |
+
+To use the web pages together with the chat page:
+
+```powershell
+.\.venv\Scripts\python.exe -m src.ui.chat --root "D:\my-data"
+```
+
+Then open http://127.0.0.1:8765/chat. The Phase 18.7 to 18.38 tests passed on the
+project machine (189 chat and UI tests, 2 skipped, 2026-12-23).
 
 ## Phase 18.1 - Local Read-Only Web Interface
 
-Status: DRAFT. Needs Stage 17 installed. Package `src/ui`
+Status: READY. Needs Stage 17 installed. Package `src/ui`
 (`state.py`, `pages.py`, `server.py`, `cli.py`).
 
 ```
@@ -40,7 +48,7 @@ escapes all text and sends a Content-Security-Policy without scripts.
 
 ## Phase 18.2 - Dataset and Competition Pages
 
-Status: DRAFT. Needs Phase 18.1 installed. New `src/ui/datasets.py`; `pages.py`,
+Status: READY. Needs Phase 18.1 installed. New `src/ui/datasets.py`; `pages.py`,
 `server.py`, `cli.py` and `__init__.py` are replaced by their 18.2 versions.
 
 ```
@@ -60,7 +68,7 @@ written.
 
 ## Phase 18.3 - Model Pages
 
-Status: DRAFT. Needs Phase 18.2 installed. New `src/ui/models.py`; `pages.py`,
+Status: READY. Needs Phase 18.2 installed. New `src/ui/models.py`; `pages.py`,
 `server.py`, `cli.py` and `__init__.py` are replaced by their 18.3 versions.
 
 ```
@@ -81,7 +89,7 @@ Nothing goes online and nothing is downloaded, installed, registered or removed.
 
 ## Phase 18.4 - Run Workflows from the UI
 
-Status: DRAFT. Needs Phase 18.3 installed. New `src/ui/jobs.py`; `pages.py`,
+Status: READY. Needs Phase 18.3 installed. New `src/ui/jobs.py`; `pages.py`,
 `server.py`, `cli.py` and `__init__.py` are replaced by their 18.4 versions.
 This is the FIRST phase of Stage 18 that can write, and only when you ask.
 
@@ -111,7 +119,7 @@ run with the same Python that runs the UI.
 
 ## Phase 18.5 - Experiment, Knowledge and Cross-Test Pages
 
-Status: DRAFT. Needs Phase 18.4 installed. New `src/ui/records.py`; `pages.py`,
+Status: READY. Needs Phase 18.4 installed. New `src/ui/records.py`; `pages.py`,
 `server.py`, `cli.py` and `__init__.py` are replaced by their 18.5 versions.
 Everything in this phase only reads.
 
@@ -135,7 +143,7 @@ trained or uploaded; an unexpected error shows only its type, never a path.
 
 ## Phase 18.6 - One-Stop Status, Agent Tools and Orchestrator (Stage 18 close-out)
 
-Status: DRAFT until the Stage 18 mark script has run. Needs Phase 18.5
+Status: READY. Needs Phase 18.5
 installed. New `src/ui/status.py`, agent tools `src/agent/ui_tools.py` and the
 `/ui` command of the orchestrator; `src/ui/cli.py` and `src/ui/__init__.py`
 are replaced by their 18.6 versions; `src/agent/tools.py` and
@@ -163,8 +171,8 @@ same CLI (`/ui status`, `/ui selftest`, `/ui serve`, ...). `/ui serve`
 opens http://127.0.0.1:8765/ and stops with Ctrl+C; without `--allow-run` it
 only reads.
 
-Scope change against the plan table above: a chat page is NOT part of Stage
-18. The agent already has its own command (`/agent`) with the LLM settings
+A chat page was left out of Stage 18 at its close-out and added later as
+Phase 18.7 (see [CHAT.md](CHAT.md)). The reasons at that time: the agent already has its own command (`/agent`) with the LLM settings
 of `config\app.json`; a web page that talks to the model would add a second
 way to reach it, with its own token handling and model errors, and it
 cannot be tested offline. The read-only agent tools above let that agent

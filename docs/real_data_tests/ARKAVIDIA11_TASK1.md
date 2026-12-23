@@ -1,5 +1,8 @@
 # ARKAVIDIA 11 - Task 1: status penanganan pengiriman
 
+> Dokumen ini mencatat baseline tangan yang pertama (v1 dan v2, sampel 50 ribu). Hasil data penuh dan leaderboard ada di
+> [ringkasan hasil Task 1](../task_intelligence/ARKAVIDIA11_TASK1_HASIL.md).
+
 ## Soal (ringkas dari konteks tugas)
 - Klasifikasi 7 kelas `status_penanganan`: normal, konfirmasi_alamat, tertunda_operasional, gagal_antar_awal, retur_pengirim, rusak_perjalanan, klaim_hilang.
 - Metrik: Macro F1. Kelas penting (rusak, hilang) paling jarang.
@@ -33,8 +36,6 @@ Fitur teratas v2: cust_address_quality, cust_complaint_index, hub_id, cour_couri
 - PerformanceWarning (DataFrame terfragmentasi): kolom baru sekarang digabung sekali dengan `pd.concat`.
 - Beban CPU: opsi `--threads`, `--max-bin 127`, `--block-shipments`, `--chunk-rows`, `--pause`; prioritas proses BelowNormal dari PowerShell. Fitur hasil blok identik dengan tanpa blok (diuji).
 
-## Berikutnya
-1. Mode full (1,24 jt baris) dengan 6 thread; catat skor holdout, waktu, dan RAM.
-2. Kelas lemah: fitur urutan event scan dan rute, ansambel beberapa seed.
-3. Notebook inferensi yang memuat model tanpa melatih ulang (syarat panitia), lalu validasi submission dengan `src.prediction_submission validate-file`.
-4. Task 2-4: struktur folder `data\real\arkavidia11\task2` dst; konteks soal belum diterima.
+## Kelanjutan
+Mode penuh, fitur urutan, ansambel, dan notebook inferensi sudah dikerjakan di [Task Intelligence](../task_intelligence/README.md).
+Task 2 sampai 4 belum dimulai karena konteks soalnya belum diterima.

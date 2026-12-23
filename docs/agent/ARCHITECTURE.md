@@ -4,6 +4,13 @@
 **Project:** AI Competition Assistant
 **Status:** Implemented and manually tested with LM Studio.
 
+> **Pembaruan 2026-12-23.** Isi dokumen ini mencatat kondisi pada checkpoint di atas. Sejak itu:
+>
+> - Orchestrator juga menyalakan tool baca-saja untuk Stage 9 sampai 19 dan [tool CSV](../agent_data_tools.md).
+> - Model per tugas dan perpindahannya diatur di `config/models.json` ([panduan](../model_switching.md)).
+> - Agent juga dipakai di [halaman chat](../ui/CHAT.md), dengan tool baca folder dan tool pengetahuan Stage 16.
+> - Training dan submission tetap dijalankan pengguna lewat perintah, bukan oleh Agent.
+
 ## 1. Purpose
 
 Agent Core memungkinkan AI Competition Assistant menerima instruksi, menentukan tools yang diperlukan, menjalankan tools tersebut, membaca hasilnya, dan menghasilkan jawaban akhir.

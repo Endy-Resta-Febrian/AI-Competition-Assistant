@@ -1,4 +1,4 @@
-# Computer Vision Intelligence â€” Technical Documentation
+# Computer Vision Intelligence — Technical Documentation
 
 **Roadmap stage:** 5 of 18
 **Status:** READY — phase-level closeout completed 2026-11-15
@@ -60,7 +60,7 @@ The factory supports CPU, CUDA, and automatic device selection. Detection `num_c
 
 The current factory uses scratch initialization and rejects pretrained loading. The recommender recognizes `allowed`, `forbidden`, and `unknown`; unknown does not authorize pretrained recommendations. The recommender does not search Hugging Face, download models, install packages, load external checkpoints, or start training.
 
-Hugging Face Model Discovery is Stage 10 in the future roadmap.
+Model discovery, recommendation and installation are handled by [Stage 10](../model_discovery/README.md), [Stage 11](../model_recommendation/README.md) and [Stage 12](../model_installation/README.md).
 
 ## 6. Training and Inference
 
@@ -91,7 +91,7 @@ Recorded CPU and GPU synthetic E2E tests passed for:
 
 These tests validate execution, checkpointing, inference, evaluation, and report export. They are not real competition accuracy benchmarks.
 
-The latest historical full project regression recorded in the Phase 05 checkpoint is 1,203 passed. A fresh regression is still required for closeout.
+The full project regression at closeout passed 1,203 tests (see section 12).
 
 ## 9. Provisional DATASCAPE Baseline
 
@@ -105,6 +105,8 @@ A provisional MobileNetV3-Small scratch experiment recorded:
 | Validation samples | 1,818 |
 | Best epoch | 1 |
 
+The largest class (Aman) covers 1,312 of the 1,818 validation images, so always predicting it would give 0.722 accuracy. This baseline is therefore below the trivial reference on accuracy.
+
 Per-class recall: Aman 0.806402, Rusak 0.241535, Lainnya 0.063492.
 
 The labels are filename-derived and remain provisional. The test split was not loaded, decoded, trained on, or evaluated. This is an experimental reference, not a final benchmark-quality model.
@@ -112,6 +114,12 @@ The labels are filename-derived and remain provisional. The test split was not l
 ## 10. Runtime Dependencies
 
 Core image inspection uses Pillow. The optional CUDA 13.0 Vision profile pins PyTorch 2.14.1 and TorchVision 0.29.1 in `requirements-vision-cu130.txt`. Other environments may require a different installation profile.
+
+## 11. Related Tools
+
+- [Label review with a local vision model](vlm_label_review.md): suggests label fixes and never changes the labels.
+- [`/vision`](../vision_chat.md): asks a local vision model about images in the assistant.
+- [Chat page](../ui/CHAT.md): `/image`, `/classify`, `/relabel` and `/sortir`.
 
 ## 12. Phase 05 Validation Record
 

@@ -7,21 +7,19 @@ evaluation, and the comparison; training itself is still done by the
 existing modality pipelines (vision, NLP, audio, video, tabular,
 multimodal) through adapters. Stages 4 to 9 are not rewritten.
 
-Status: IN PROGRESS (NOT READY). `README.md` and `docs/ROADMAP.md` are
-not changed by the Phase 13.x installers; Stage 13 can only be marked
-READY by a separate mark script after the last phase passes a full
-regression. Stage 12 should be READY first (`mark_stage12_ready`).
+Status: READY since 2026-12-11. The full regression on the project machine
+passed 2,191 tests with 10 skipped. Evidence: [Stage 13 checkpoint](../checkpoints/phase-13-shared-training-2026-12-11.md).
 
 ## Stage 13 plan
 
 | Phase | Content | Status |
 |---|---|---|
-| 13.1 | Run contract: spec, validation, run folder (no training) | DRAFT |
-| 13.2 | Deterministic splits and leakage guard | PLANNED |
-| 13.3 | Shared evaluation and prediction files | PLANNED |
-| 13.4 | Training adapters per modality (dry-run, resources, resume) | PLANNED |
-| 13.5 | Run comparison, repeat with other seeds, best-run selection | PLANNED |
-| 13.6 | Combined report, agent tools, orchestrator command, close-out | PLANNED |
+| 13.1 | Run contract: spec, validation, run folder (no training) | READY |
+| 13.2 | Deterministic splits and leakage guard | READY |
+| 13.3 | Shared evaluation and prediction files | READY |
+| 13.4 | Training adapters per modality (dry-run, resources, resume) | READY |
+| 13.5 | Run comparison, repeat with other seeds, best-run selection | READY |
+| 13.6 | Combined report, agent tools, orchestrator command, close-out | READY |
 
 ## Phase 13.1 - Run Contract
 
@@ -76,7 +74,7 @@ atomically.
 
 ## Phase 13.2 - Deterministic Splits and Leakage Guard
 
-Status: DRAFT. Needs Phase 13.1 installed. Standard library only; no
+Status: READY. Needs Phase 13.1 installed. Standard library only; no
 network; nothing is trained.
 
 Module `src/shared_training/splits.py`. A split is a function of the
@@ -134,12 +132,10 @@ nothing is written. The SHA-256 of the new manifest is what a run spec
 - new `tests/test_shared_training_splits.py` (11 tests)
 - no other file is changed
 
-Still required on the project machine: the installer's targeted tests and
-the full regression.
 
 ## Phase 13.3 - Shared Evaluation and Prediction Files
 
-Status: DRAFT. Needs Phase 13.2 installed. Needs numpy and scikit-learn
+Status: READY. Needs Phase 13.2 installed. Needs numpy and scikit-learn
 (already used by Stages 3 to 5). No network; nothing is trained.
 
 Module `src/shared_training/evaluation.py`. Every modality hands over
@@ -222,12 +218,9 @@ run's `manifest_sha256`.
 - new `tests/test_shared_training_evaluation.py` (14 tests)
 - no other file is changed
 
-Still required on the project machine: the installer's targeted tests
-and the full regression.
-
 ## Phase 13.4 - Training Adapters, Dry Run and Run Lifecycle
 
-Status: DRAFT. Needs Phase 13.3 installed. No network. **This phase
+Status: READY. Needs Phase 13.3 installed. No network. **This phase
 trains nothing and calls no pipeline**: it checks, plans, and manages
 the life of a run. The training itself happens in a *runner* that you
 (or a later phase) give it, using the pipelines that Stages 4 to 9
@@ -324,12 +317,12 @@ checkpoint.
 - new `tests/test_shared_training_adapters.py` (16 tests)
 - no other file is changed
 
-Still required on the project machine: the installer's targeted tests
-and the full regression. No real training run was made in this phase.
+No real training run was made in this phase.
+
 
 ## Phase 13.5 - Run Comparison, Repeats and Best-Run Selection
 
-Status: DRAFT. Needs Phase 13.4 installed. Standard library only; no
+Status: READY. Needs Phase 13.4 installed. Standard library only; no
 network; nothing is trained. It reads run folders only
 (`run_spec.json`, `run_metadata.json`, `validation_summary.json`).
 
@@ -401,12 +394,9 @@ randomness only, not the data split.
 - new `tests/test_shared_training_comparison.py` (8 tests)
 - no other file is changed
 
-Still required on the project machine: the installer's targeted tests
-and the full regression.
-
 ## Phase 13.6 - One-Stop Report, Agent Tools and Orchestrator
 
-Status: DRAFT. Needs Phase 13.5 installed. Reads only; nothing is
+Status: READY. Needs Phase 13.5 installed. Reads only; nothing is
 trained; no network.
 
 ### Report
@@ -480,9 +470,6 @@ endings, and rolls back on any mismatch.
 - The comparison uses the mean over seeds; with few seeds the noise
   estimate is rough.
 
-Stage 13 is marked READY only by the separate script
-`mark_stage13_ready.ps1`, after the full regression passes on the
-project machine.
 
 - new `src/shared_training/pipeline.py` and
   `src/agent/shared_training_tools.py`
@@ -490,6 +477,3 @@ project machine.
 - patched `src/agent/tools.py` and `src/orchestrator/app.py`
 - new `tests/test_shared_training_pipeline.py` (5 tests) and
   `tests/test_shared_training_integration.py` (6 tests)
-
-Still required on the project machine: the installer's targeted tests
-and the full regression.

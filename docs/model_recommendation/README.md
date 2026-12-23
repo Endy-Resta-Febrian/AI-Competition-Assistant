@@ -7,20 +7,19 @@ says which model to start with, which alternatives to keep, and why every
 other model was not recommended. It does not download or install a model
 (Stage 12) and does not train one (Stage 13). It never goes online.
 
-Stage 11 status: IN PROGRESS. Phase 11.1 is DRAFT. Stage 11 stays NOT
-READY until a separate mark script is run after a passing full
-regression of the last Stage 11 phase.
+Status: READY since 2026-12-11. The full regression on the project machine
+passed 2,082 tests with 9 skipped. Evidence: [Stage 11 checkpoint](../checkpoints/phase-11-model-recommendation-2026-12-10.md).
 
 ## Stage 11 plan
 
 | Phase | Scope | Status |
 |---|---|---|
-| 11.1 | Recommendation core: read the Phase 10.6 report, eligibility gate (UNKNOWN is never permission), re-derived overall status, weighted components with objective presets, primary / alternatives / provisional / rejected with reasons, JSON + Markdown, CLI | DRAFT (this delivery) |
-| 11.2 | Model knowledge base: offline architecture-family profiles (typical input size, parameter range, speed tier, data-size fit, strengths and weaknesses) per modality and task, and non-pretrained baselines (for example gradient boosting for tabular, TF-IDF + linear for text) for competitions that prohibit pretrained models | PLANNED |
-| 11.3 | Training strategy per recommended model: fine-tuning mode, dtype, batch size, learning-rate range, epochs, input size, augmentation hints, rough time estimate, from data size and hardware fit | PLANNED |
-| 11.4 | Evidence from local experiments: read Stage 5-9 run results (validation metrics, training history) to re-rank families, and pick a diverse shortlist / ensemble portfolio within a time budget | PLANNED |
-| 11.5 | Decision record and Stage 12 hand-off: user confirmation file, pinned revision, policy re-check at decision time, install manifest (what Stage 12 may download), audit trail | PLANNED |
-| 11.6 | Combined recommendation report, one-stop CLI, read-only agent tools, orchestrator command, end-to-end tests, Stage 11 closeout | PLANNED |
+| 11.1 | Recommendation core: read the Phase 10.6 report, eligibility gate (UNKNOWN is never permission), re-derived overall status, weighted components with objective presets, primary / alternatives / provisional / rejected with reasons, JSON + Markdown, CLI | READY |
+| 11.2 | Model knowledge base: offline architecture-family profiles (typical input size, parameter range, speed tier, data-size fit, strengths and weaknesses) per modality and task, and non-pretrained baselines (for example gradient boosting for tabular, TF-IDF + linear for text) for competitions that prohibit pretrained models | READY |
+| 11.3 | Training strategy per recommended model: fine-tuning mode, dtype, batch size, learning-rate range, epochs, input size, augmentation hints, rough time estimate, from data size and hardware fit | READY |
+| 11.4 | Evidence from local experiments: read Stage 5-9 run results (validation metrics, training history) to re-rank families, and pick a diverse shortlist / ensemble portfolio within a time budget | READY |
+| 11.5 | Decision record and Stage 12 hand-off: user confirmation file, pinned revision, policy re-check at decision time, install manifest (what Stage 12 may download), audit trail | READY |
+| 11.6 | Combined recommendation report, one-stop CLI, read-only agent tools, orchestrator command, end-to-end tests, Stage 11 closeout | READY |
 
 ## Phase 11.1 - Recommendation Core
 
@@ -146,7 +145,7 @@ tools and orchestrator command (11.6).
 
 ## Phase 11.2 - Knowledge Base and Non-Pretrained Baselines
 
-Status: DRAFT (Stage 11 is NOT READY; Phase 11.3 and later are not started).
+Status: READY.
 
 ### Module
 
@@ -220,7 +219,7 @@ Baselines that fit the data size come first; the others carry a note.
 
 ## Phase 11.3 - Training Strategy per Model
 
-Status: DRAFT (Stage 11 is NOT READY; Phase 11.4 and later are not started).
+Status: READY.
 
 ### Module
 
@@ -264,7 +263,7 @@ settings).
 
 ## Phase 11.4 - Local Evidence and Diverse Shortlist
 
-Status: DRAFT (Stage 11 is NOT READY; Phase 11.5 and later are not started).
+Status: READY.
 
 ### Module
 
@@ -339,7 +338,7 @@ Result phase `11.4`; `load_recommendation` reads Phase 11.1 to 11.4.
 
 ## Phase 11.5 - Decision Record and Stage 12 Hand-off
 
-Status: DRAFT (Stage 11 is NOT READY; Phase 11.6 is not started).
+Status: READY.
 
 ### Module
 
@@ -401,8 +400,7 @@ verify. The recommendation result itself is unchanged (phase 11.4).
 
 ## Phase 11.6 - One-Stop Run, Agent Tools and Orchestrator
 
-Status: DRAFT. Stage 11 becomes READY only through the separate
-`mark_stage11_ready` script after a passing full regression.
+Status: READY.
 
 ### One-stop run
 
@@ -455,17 +453,3 @@ decision stay user commands.
 runs the Stage 11 CLI inside the assistant (exit code 2 is shown as
 "berhenti (kode 2)"). The orchestrator's agent registry now includes
 the Stage 11 tools.
-
-### Stage 11 phase status
-
-| Phase | Content | Status |
-|---|---|---|
-| 11.1 | Recommendation core (scores, eligibility, PROVISIONAL, reasons) | DRAFT |
-| 11.2 | Knowledge base and non-pretrained baselines | DRAFT |
-| 11.3 | Training strategy per model | DRAFT |
-| 11.4 | Local evidence and diverse shortlist | DRAFT |
-| 11.5 / 11.5.1 | Decision record, Stage 12 install manifest, Windows newline fix | DRAFT |
-| 11.6 | One-stop run, agent tools, orchestrator | DRAFT |
-
-All phases become READY together when `mark_stage11_ready` is run with
-a passing full regression.

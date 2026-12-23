@@ -1,6 +1,6 @@
-# AI Competition Assistant v3.0 â€” Master Roadmap
+# AI Competition Assistant v3.0 — Master Roadmap
 
-This document is the canonical index of the official 18 development stages. Detailed implementation evidence belongs in each phase checkpoint.
+This document is the canonical index of the official 18 development stages. Detailed implementation evidence belongs in each phase checkpoint. All 18 stages have been READY since 2026-12-13; work after them is listed under [Work after the 18 stages](#work-after-the-18-stages).
 
 ## Official Roadmap
 
@@ -34,97 +34,55 @@ This document is the canonical index of the official 18 development stages. Deta
 
 A feature-level PASS does not automatically make its entire phase READY.
 
-## Next Development Priority - Testing on Real Datasets
+## Evidence per Stage
 
-Stage 18 - User Interface was marked READY on
-2026-12-13 after the Phase 18.6 installer's full regression passed
-(2595 tests, skipped: 11).
+Tests passed in the full regression on the project machine when each stage was closed. Skipped tests are recorded in the checkpoints.
 
-All 18 official stages are READY. There is no Stage 19. The next work is
-not a new stage: it is testing the assistant on the datasets and objectives
-you really use (the 'sweep' of Stage 17, a guarded run, and the interface:
-python -m src.ui serve) and fixing what that shows. The tests of Stages 17
-and 18 use small synthetic data; a system that works on them can still fail
-on a real competition dataset.
+| Stage | Tests passed | Documentation | Evidence |
+|---|---:|---|---|
+| Stage 5 | 1,203 | [vision](vision/README.md) | [Checkpoint](../reports/checkpoints/PHASE_05_COMPUTER_VISION.md) |
+| Stage 6 | 1,431 | [nlp](nlp/README.md) | [Checkpoint](checkpoints/phase-6-nlp-2026-11-15.md) |
+| Stage 7 | 1,638 | [audio](audio/README.md) | [Checkpoint](checkpoints/phase-7-audio-2026-12-10.md) |
+| Stage 8 | 1,791 | [video](video/README.md) | [Checkpoint](checkpoints/phase-8-video-2026-12-10.md) |
+| Stage 9 | 1,887 | [multimodal](multimodal/README.md) | [Checkpoint](checkpoints/phase-9-multimodal-2026-12-10.md) |
+| Stage 10 | 2,025 | [model_discovery](model_discovery/README.md) | [Checkpoint](checkpoints/phase-10-model-discovery-2026-12-10.md) |
+| Stage 11 | 2,082 | [model_recommendation](model_recommendation/README.md) | [Checkpoint](checkpoints/phase-11-model-recommendation-2026-12-10.md) |
+| Stage 12 | 2,125 | [model_installation](model_installation/README.md) | [Checkpoint](checkpoints/phase-12-model-installation-2026-12-11.md) |
+| Stage 13 | 2,191 | [shared_training](shared_training/README.md) | [Checkpoint](checkpoints/phase-13-shared-training-2026-12-11.md) |
+| Stage 14 | 2,286 | [prediction_submission](prediction_submission/README.md) | [Checkpoint](checkpoints/phase-14-prediction-submission-2026-12-11.md) |
+| Stage 15 | 2,363 | [experiment_management](experiment_management/README.md) | [Checkpoint](checkpoints/phase-15-experiment-management-2026-12-11.md) |
+| Stage 16 | 2,442 | [knowledge_management](knowledge_management/README.md) | [Checkpoint](checkpoints/phase-16-knowledge-management-2026-12-11.md) |
+| Stage 17 | 2,519 | [cross_testing](cross_testing/README.md) | [Checkpoint](checkpoints/phase-17-cross-testing-2026-12-12.md) |
+| Stage 18 | 2,595 | [ui](ui/README.md) | [Checkpoint](checkpoints/phase-18-user-interface-2026-12-12.md) |
 
-Stage 18 references:
+Earlier evidence: [Stage 3 checkpoint](checkpoints/phase-3-dataset-intelligence-2026-11-10.md) and [Stage 4 checkpoint](../reports/checkpoints/PHASE_04_TABULAR_INTELLIGENCE.md). Stages 1 and 2 have no separate checkpoint file in this repository.
 
-* [User Interface Documentation](ui/README.md)
-* [Phase 18 Checkpoint](checkpoints/phase-18-user-interface-2026-12-12.md)
+## Work after the 18 stages
 
-Stage 17 references:
+These phases extend the finished stages. They are not official stages, so they do not appear in the table above.
 
-* [Cross-Testing Documentation](cross_testing/README.md)
-* [Phase 17 Checkpoint](checkpoints/phase-17-cross-testing-2026-12-12.md)
+| Work | What it added | State on 2026-12-23 |
+|---|---|---|
+| Phase 19 | [Task intelligence](task_intelligence/README.md) for multi-table competitions: relations, features, LightGBM, blending, inference notebook | Installed and used on one real competition task |
+| Model switching | [Automatic choice of the local model](model_switching.md) per request, with vision and [reasoning](reason_command.md) profiles | Installed; 2,738 tests passed on 2026-12-18 |
+| Phase 18.7 to 18.38 | [Chat page](ui/CHAT.md) with slash commands, file context, image labels and notebooks | Installed; 189 chat and UI tests passed on 2026-12-23 |
+| Phase 20 | [Obsidian and Graphify integration](integrations/README.md) | Installed; 16 tests passed and both vaults written |
 
-Stage 16 references:
+## Next Development Priority
 
-* [Knowledge Management Documentation](knowledge_management/README.md)
-* [Phase 16 Checkpoint](checkpoints/phase-16-knowledge-management-2026-12-11.md)
+The next work is testing on real competition data and fixing what it shows. The tests of Stages 17 and 18 use small synthetic data, so a system that passes them can still fail on a real dataset.
 
-Stage 15 references:
+1. Record a full-data `cv` score for ARKAVIDIA 11 Task 1. Only a 40,000-row sample has been measured. See the [Task 1 results](task_intelligence/ARKAVIDIA11_TASK1_HASIL.md).
+2. Try the assistant on more real tasks and data types. See [real data tests](real_data_tests/README.md).
+3. Split video data by subject, so the same person does not appear in both training and validation. This is being worked on.
+4. Run the full regression again after the chat and Phase 20 work. The last recorded full run is from 2026-12-18.
+5. Add continuous integration. The repository has no automated test run on GitHub yet.
 
-* [Experiment Management Documentation](experiment_management/README.md)
-* [Phase 15 Checkpoint](checkpoints/phase-15-experiment-management-2026-12-11.md)
-Stage 14 references:
+## Competition Compliance
 
-* [Prediction & Submission Documentation](prediction_submission/README.md)
-* [Phase 14 Checkpoint](checkpoints/phase-14-prediction-submission-2026-12-11.md)
-Stage 13 references:
+Restrictions on pretrained models and external data apply across stages. Policies distinguish `ALLOWED`, `PROHIBITED`, `RESTRICTED` and `UNKNOWN`, and UNKNOWN is never treated as permission.
 
-* [Shared Training Documentation](shared_training/README.md)
-* [Phase 13 Checkpoint](checkpoints/phase-13-shared-training-2026-12-11.md)
-Stage 12 references:
-
-* [Model Installation Documentation](model_installation/README.md)
-* [Phase 12 Checkpoint](checkpoints/phase-12-model-installation-2026-12-11.md)
-Stage 11 references:
-
-- [Model Recommendation Documentation](model_recommendation/README.md)
-- [Phase 11 Checkpoint](checkpoints/phase-11-model-recommendation-2026-12-10.md)
-Stage 10 references:
-
-* [Model Discovery Documentation](model_discovery/README.md)
-* [Phase 10 Checkpoint](checkpoints/phase-10-model-discovery-2026-12-10.md)
-Stage 9 references:
-
-- [Multimodal Documentation](multimodal/README.md)
-- [Phase 9 Checkpoint](checkpoints/phase-9-multimodal-2026-12-10.md)
-Stage 8 references:
-
-- [Video Documentation](video/README.md)
-- [Phase 8 Checkpoint](checkpoints/phase-8-video-2026-12-10.md)
-
-Stage 7 references:
-
-- [Audio Documentation](audio/README.md)
-- [Phase 7 Checkpoint](checkpoints/phase-7-audio-2026-12-10.md)
-
-Stage 6 references:
-
-- [NLP Documentation](nlp/README.md)
-- [Phase 6 Checkpoint](checkpoints/phase-6-nlp-2026-11-15.md)
-
-Stage 5 references:
-
-- [Vision Documentation](vision/README.md)
-- [Phase 05 Checkpoint](../reports/checkpoints/PHASE_05_COMPUTER_VISION.md)
-
-## Future Stage Notes
-
-### Stage 9 â€” Multimodal Intelligence
-
-Workflows that combine multiple data modalities.
-
-### Stage 10 â€” Hugging Face Model Discovery
-
-Discover relevant models from Hugging Face and other permitted sources. Discovery should consider task relevance, architecture, metadata, license, hardware requirements, model revision, and competition restrictions.
-
-### Competition Compliance
-
-Pretrained-model and external-data restrictions are cross-stage concerns. Future discovery, recommendation, installation, and training workflows must enforce these policies.
-
-At minimum, policies should distinguish `ALLOWED`, `PROHIBITED`, `RESTRICTED`, and `UNKNOWN`. UNKNOWN must not be treated as permission. This policy is a planned cross-stage capability and must not be represented as implemented until verified.
+The policy check was added in Phase 10.4 and is used by [model discovery](model_discovery/README.md), [recommendation](model_recommendation/README.md) and [installation](model_installation/README.md). [Shared training](shared_training/README.md) and [submission](prediction_submission/README.md) check the recorded decision for pretrained models. It does not replace reading the official rules, and enforcement in other workflows must not be claimed until verified.
 
 ## Governance
 

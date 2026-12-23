@@ -7,7 +7,7 @@
 - 19.7-19.8: ensemble turunan dan CatBoost.
 - 19.9: fitur silang dan agregat Task 1.
 - 19.10: blend hasil cross-validation.
-- Baseline Task 1 ARKAVIDIA 11 / Datavidia 11 di deliveries\arkavidia11\task1.
+- Baseline Task 1 ARKAVIDIA 11 / Datavidia 11 di `scripts/arkavidia11/task1_baseline.py`.
 
 ## Model switching (LM Studio, 6 GB VRAM)
 - config\models.json: satu tempat id model per tugas (agent, code, vision, embedding).
@@ -19,3 +19,26 @@
 ## Perintah /vision
 - /vision gambar.png pertanyaan (maksimal 4 gambar); memuat profil vision otomatis.
 - Dokumen: docs\vision_chat.md.
+
+## Perintah /reason, /auto, dan tool CSV
+- /reason: model reasoning lokal untuk merangkum dan menulis. Dokumen: docs/reason_command.md.
+- /auto: path file di awal pesan diarahkan ke alat yang cocok. Dokumen: docs/auto_routing.md.
+- Tool CSV baca-saja untuk /agent. Dokumen: docs/agent_data_tools.md.
+
+## Phase 20: Obsidian dan Graphify (2026-12-20)
+- 20: `python -m src.integrations` membaca registry obsidianmd/obsidian-releases dan menjalankan Graphify-Labs/graphify (hanya kode, lokal, tanpa LLM).
+- 20.1: vault pengetahuan otomatis saat /quit, dan perintah /vault.
+- 20.2-20.3: vault dari folder artifacts, dengan nama pendek dan tautan antar-run.
+- Dokumen: docs/integrations/README.md.
+
+## Phase 18.7-18.38: halaman chat (2026-12-20 sampai 2026-12-23)
+- 18.7-18.12: chat dengan menu garis miring, perintah terminal lewat kartu konfirmasi, baca gambar dan dokumen.
+- 18.13-18.17: /classify, audit label, /relabel, dan Jupyter.
+- 18.18-18.28: tampilan baru, konteks tersemat (termasuk PDF), halaman Aktivitas, dan pencarian vault.
+- 18.29-18.38: /sortir, /catatan, /notebook, dan /pip.
+- Dokumen: docs/ui/CHAT.md.
+
+## Perbaikan tabular (2026-12-23, PR 1)
+- Notebook core-3 berjalan tanpa repo.
+- Mode cv menyimpan model tiap fold, sehingga predict, notebook, dan report tidak perlu melatih ulang.
+- CatBoost ikut dilatih ulang dengan --refit.

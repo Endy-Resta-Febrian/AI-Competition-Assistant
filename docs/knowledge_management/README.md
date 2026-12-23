@@ -2,30 +2,28 @@
 
 Stage 16 turns the experiment records of Stage 15 into a knowledge base you
 can read and search: a knowledge graph and an Obsidian vault. Scope decision
-(Stage 16 start): everything is local. The tool writes files and does not
-run Graphify or any AI model; for Graphify it only prepares an input folder
-(Phase 16.5) that you may run yourself. No network, no cloud, no third-party
+(Stage 16 start): everything is local. The Stage 16 commands write files and
+do not run Graphify or any AI model; for Graphify they only prepare an input
+folder (Phase 16.5) that you may run yourself. No network, no cloud, no third-party
 package, and test labels are never used.
 
-Status: IN PROGRESS (NOT READY). `README.md` and `docs/ROADMAP.md` are not
-changed by the Phase 16.x installers; Stage 16 can only be marked READY by a
-separate mark script after the last phase passes a full regression.
-Stage 15 is READY.
+Status: READY since 2026-12-12. The full regression on the project machine
+passed 2,442 tests with 10 skipped. Evidence: [Stage 16 checkpoint](../checkpoints/phase-16-knowledge-management-2026-12-11.md).
 
 ## Stage 16 plan
 
 | Phase | Content | Status |
 |---|---|---|
-| 16.1 | Local knowledge graph from the Stage 15 records (JSON and GraphML) | DRAFT |
-| 16.2 | Obsidian vault writer: one note per item, frontmatter, wikilinks, tags | PLANNED |
-| 16.3 | Human notes kept safe: tool-written blocks are marked, your text is never overwritten | PLANNED |
-| 16.4 | Vault guard: no secrets, no absolute paths, no test labels, broken links, orphans | PLANNED |
-| 16.5 | Graph queries and report, and an input folder for Graphify (prepared, never run) | PLANNED |
-| 16.6 | Combined report, read-only agent tools, `/knowledge` command, close-out | PLANNED |
+| 16.1 | Local knowledge graph from the Stage 15 records (JSON and GraphML) | READY |
+| 16.2 | Obsidian vault writer: one note per item, frontmatter, wikilinks, tags | READY |
+| 16.3 | Human notes kept safe: tool-written blocks are marked, your text is never overwritten | READY |
+| 16.4 | Vault guard: no secrets, no absolute paths, no test labels, broken links, orphans | READY |
+| 16.5 | Graph queries and report, and an input folder for Graphify (prepared, never run) | READY |
+| 16.6 | Combined report, read-only agent tools, `/knowledge` command, close-out | READY |
 
 ## Phase 16.1 - Knowledge Graph
 
-Status: DRAFT. Needs Stage 15 installed (Phase 15.6.1 or later).
+Status: READY. Needs Stage 15 installed (Phase 15.6.1 or later).
 Module `src/knowledge_management/graph.py`. It only reads the Stage 15
 records and writes into a new folder. Nothing is run or uploaded.
 
@@ -60,7 +58,7 @@ reported. A registry or ledger that does not verify gives no graph.
 
 ## Phase 16.2 - Obsidian Vault Writer
 
-Status: DRAFT. Needs Phase 16.1 installed. Module
+Status: READY. Needs Phase 16.1 installed. Module
 `src/knowledge_management/vault.py`. It writes plain Markdown files from a
 graph written by `build` (Phase 16.1). Obsidian does not have to be
 installed; nothing is run and no network or AI model is used.
@@ -105,7 +103,7 @@ rewrites only the block.
 
 ## Phase 16.3 - Human Notes and Safe Sync
 
-Status: DRAFT. Needs Phase 16.2 installed. Module
+Status: READY. Needs Phase 16.2 installed. Module
 `src/knowledge_management/notes.py`. It reads your text back from a vault
 and updates the vault from a new graph without touching your text. Nothing
 is run and no network or AI model is used.
@@ -164,7 +162,7 @@ start of your text is unknown.
 
 ## Phase 16.4 - Vault Guard
 
-Status: DRAFT. Needs Phase 16.3 installed. Module
+Status: READY. Needs Phase 16.3 installed. Module
 `src/knowledge_management/guard.py`. It checks a vault and changes nothing
 in it: every Markdown file is read as text, also your own notes and files
 you added. Nothing is run and no network or AI model is used.
@@ -207,7 +205,7 @@ is a FAIL. Exit code 3 for FAIL (and, with `--strict`, for warnings).
 
 ## Phase 16.5 - Graph Queries, Report and Graphify Input
 
-Status: DRAFT. Needs Phase 16.4 installed. Module
+Status: READY. Needs Phase 16.4 installed. Module
 `src/knowledge_management/query.py`. Queries and the report read a graph
 written by `build`; nothing is run and no network or AI model is used.
 Graphify is never run, imported or installed by this tool.
@@ -261,7 +259,7 @@ vault and the graph are not changed.
 
 ## Phase 16.6 - One-Stop Status, Agent Tools and Orchestrator (Stage 16 close-out)
 
-Status: DRAFT until the Stage 16 mark script has run. Needs Phase 16.5
+Status: READY. Needs Phase 16.5
 installed. Module `src/knowledge_management/pipeline.py`, agent tools
 `src/agent/knowledge_management_tools.py`, and the `/knowledge` command.
 
@@ -303,5 +301,13 @@ and never return your note text. The orchestrator turns them on.
 | 16.5 | queries, report, Graphify input (`find`, `lineage`, `path`, `report`, `graphify-prepare`) | `report --output`, `graphify-prepare`: new file or folder |
 | 16.6 | one-stop `status`, agent tools, `/knowledge` | nothing |
 
-Graphify is never run by the tool. Stage 16 is marked READY only by
-`mark_stage16_ready.ps1` after this installer's full regression passed.
+Graphify is never run by the Stage 16 commands.
+
+## Related: the Phase 20 integration
+
+Phase 20 was added later, in a separate package (`src/integrations`). It can
+run [Graphify](https://github.com/Graphify-Labs/graphify) on source code
+without an LLM, read the
+[Obsidian release registry](https://github.com/obsidianmd/obsidian-releases),
+and refresh a Stage 16 vault when you type `/quit`. See
+[Obsidian and Graphify integration](../integrations/README.md).

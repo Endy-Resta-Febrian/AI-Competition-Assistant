@@ -5,21 +5,19 @@ Stage 12 takes the decision recorded in Stage 11 (`model_decision.json` +
 is the first stage that may download files, so every step is explicit,
 checked first, and limited to what the manifest names.
 
-Status: IN PROGRESS (NOT READY). `README.md` and `docs/ROADMAP.md` are
-not changed by the Phase 12.x installers; Stage 12 can only be marked
-READY by a separate mark script after the last phase passes a full
-regression. Stage 11 should be READY first (`mark_stage11_ready`).
+Status: READY since 2026-12-11. The full regression on the project machine
+passed 2,125 tests with 10 skipped. Evidence: [Stage 12 checkpoint](../checkpoints/phase-12-model-installation-2026-12-11.md).
 
 ## Stage 12 plan
 
 | Phase | Content | Status |
 |---|---|---|
-| 12.1 | Pre-flight: verify the decision folder, check disk, destination, gated token, local weights, downloader (no download) | DRAFT |
-| 12.2 | Local model registry and reuse of weights already on disk | PLANNED |
-| 12.3 | Controlled download with `huggingface_hub` (dry-run first, manifest file patterns only, pinned revision, hash check) | PLANNED |
-| 12.4 | Integrity check and smoke test of the installed model | PLANNED |
-| 12.5 | List, safe removal and cache clean-up | PLANNED |
-| 12.6 | Combined report, agent tools, `/model-install`, Stage 12 close-out | PLANNED |
+| 12.1 | Pre-flight: verify the decision folder, check disk, destination, gated token, local weights, downloader (no download) | READY |
+| 12.2 | Local model registry and reuse of weights already on disk | READY |
+| 12.3 | Controlled download with `huggingface_hub` (dry-run first, manifest file patterns only, pinned revision, hash check) | READY |
+| 12.4 | Integrity check and smoke test of the installed model | READY |
+| 12.5 | List, safe removal and cache clean-up | READY |
+| 12.6 | Combined report, agent tools, `/model-install`, Stage 12 close-out | READY |
 
 ## Phase 12.1 - Install Pre-flight
 
@@ -58,7 +56,7 @@ download: Phase 12.3 will download only after an explicit command.
 
 ## Phase 12.2 - Local Model Registry and Reuse of Weights
 
-Status: DRAFT. Needs Phase 12.1 installed.
+Status: READY. Needs Phase 12.1 installed.
 
 Module `src/model_installation/registry.py`. No network; nothing is
 copied or downloaded.
@@ -91,20 +89,9 @@ code 2). Run it before a model is used.
 .\.venv\Scripts\python.exe -m src.model_installation check --models-dir models --model facebook/convnext-tiny-224
 ```
 
-### Stage 12 phase status
-
-| Phase | Content | Status |
-|---|---|---|
-| 12.1 | Install pre-flight | DRAFT |
-| 12.2 | Local model registry and reuse of weights | DRAFT |
-| 12.3 | Controlled download with `huggingface_hub` | PLANNED |
-| 12.4 | Integrity check and smoke test | PLANNED |
-| 12.5 | List, safe removal, cache clean-up | PLANNED |
-| 12.6 | Combined report, agent tools, `/model-install`, close-out | PLANNED |
-
 ## Phase 12.3 - Controlled Download with huggingface_hub
 
-Status: DRAFT. Needs Phase 12.2 installed. The only phase of Stage 12
+Status: READY. Needs Phase 12.2 installed. The only phase of Stage 12
 that can use the network, and only with `--online`.
 
 Module `src/model_installation/download.py` (`install_model`). The
@@ -150,20 +137,9 @@ Rules:
 The delivery tests use a fake Hub API and downloader; the real
 `huggingface_hub` calls were not exercised in the delivery sandbox.
 
-### Stage 12 phase status
-
-| Phase | Content | Status |
-|---|---|---|
-| 12.1 | Install pre-flight | DRAFT |
-| 12.2 | Local model registry and reuse of weights | DRAFT |
-| 12.3 | Controlled download with `huggingface_hub` | DRAFT |
-| 12.4 | Integrity check and smoke test | PLANNED |
-| 12.5 | List, safe removal, cache clean-up | PLANNED |
-| 12.6 | Combined report, agent tools, `/model-install`, close-out | PLANNED |
-
 ## Phase 12.4 - Integrity Check and Smoke Test
 
-Status: DRAFT. Needs Phase 12.3 installed.
+Status: READY. Needs Phase 12.3 installed.
 
 Module `src/model_installation/verify.py` (`verify_model`,
 `read_safetensors_header`). Read-only: no network, no inference, no
@@ -194,20 +170,9 @@ inference. That belongs to Stage 13. The delivery tests use a fake
 .\.venv\Scripts\python.exe -m src.model_installation verify --models-dir models --model facebook/convnext-tiny-224@<revision> --smoke --record
 ```
 
-### Stage 12 phase status
-
-| Phase | Content | Status |
-|---|---|---|
-| 12.1 | Install pre-flight | DRAFT |
-| 12.2 | Local model registry and reuse of weights | DRAFT |
-| 12.3 | Controlled download with `huggingface_hub` | DRAFT |
-| 12.4 | Integrity check and smoke test | DRAFT |
-| 12.5 | List, safe removal, cache clean-up | PLANNED |
-| 12.6 | Combined report, agent tools, `/model-install`, close-out | PLANNED |
-
 ## Phase 12.5 - Usage, Safe Removal and Clean-up
 
-Status: DRAFT. Needs Phase 12.4 installed.
+Status: READY. Needs Phase 12.4 installed.
 
 Module `src/model_installation/manage.py` (`disk_usage`, `remove_model`,
 `clean_leftovers`). No network. Nothing outside the models folder is
@@ -242,22 +207,9 @@ may be your own files, so they are only reported.
 .\.venv\Scripts\python.exe -m src.model_installation clean --models-dir models --execute
 ```
 
-### Stage 12 phase status
-
-| Phase | Content | Status |
-|---|---|---|
-| 12.1 | Install pre-flight | DRAFT |
-| 12.2 | Local model registry and reuse of weights | DRAFT |
-| 12.3 | Controlled download with `huggingface_hub` | DRAFT |
-| 12.4 | Integrity check and smoke test | DRAFT |
-| 12.5 | Usage, safe removal, clean-up | DRAFT |
-| 12.6 | Combined report, agent tools, `/model-install`, close-out | PLANNED |
-
 ## Phase 12.6 - One-Stop Report, Agent Tools and Orchestrator
 
-Status: DRAFT. Needs Phase 12.5 installed. Stage 12 becomes READY only
-through the separate `mark_stage12_ready` script after a passing full
-regression (and Stage 11 READY first).
+Status: READY. Needs Phase 12.5 installed.
 
 ### One-stop report
 
@@ -306,19 +258,9 @@ otherwise). No tool uses the network, downloads, deletes or registers.
 runs the Stage 12 CLI inside the assistant (exit code 2 is shown as
 "berhenti (kode 2)"). A download still needs `--online --execute`.
 
-### Stage 12 phase status
+### Known limits
 
-| Phase | Content | Status |
-|---|---|---|
-| 12.1 | Install pre-flight | DRAFT |
-| 12.2 | Local model registry and reuse of weights | DRAFT |
-| 12.3 | Controlled download with `huggingface_hub` | DRAFT |
-| 12.4 | Integrity check and smoke test | DRAFT |
-| 12.5 | Usage, safe removal, clean-up | DRAFT |
-| 12.6 | One-stop report, agent tools, orchestrator | DRAFT |
-
-All phases become READY together when `mark_stage12_ready` is run with a
-passing full regression. Known limits: the real `huggingface_hub` and
+The real `huggingface_hub` and
 `safetensors` calls were not exercised in the delivery sandbox (fake
 Hub, downloader and tensor handle in the tests); the smoke test reads
 weights but does not build the model or run inference (Stage 13).
