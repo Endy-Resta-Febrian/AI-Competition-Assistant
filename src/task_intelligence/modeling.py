@@ -27,7 +27,24 @@ import pandas as pd
 
 from src.task_intelligence import pipeline_core as core
 from src.task_intelligence.builder import config_from_datamap
-from src.task_intelligence.schema import data_map_from_dict
+from src.task_intelligence.schema import data_map_from_dict, file_digest
+
+
+def data_fingerprint(cfg):
+    """Hash of the content of every table file, so a cache is never reused after the data changed."""
+    files = sorted({rel for t in cfg["tables"].values() for rel in t.values() if rel})
+    root = Path(cfg["data_dir"])
+    found = {rel: file_digest(root / rel) if (root / rel).is_file() else None for rel in files}
+    return hashlib.sha256(json.dumps(found, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def feature_cache_key(cfg, sample_rows, feature_set, fingerprint):
+    parts = [cfg["plan"], cfg["tables"], sample_rows, core.FEATURE_VERSION, fingerprint]
+    if feature_set == "core-2":               # core-1 and core-3 share the frames (and the cache) of earlier runs
+        parts.append(feature_set)
+    if cfg.get("derived"):
+        parts.append(cfg["derived"])
+    return hashlib.sha1(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:10]
 
 
 def load_inputs(out_dir):
@@ -91,12 +108,7 @@ def train_run(out_dir, data_dir=None, sample_rows=None, valid_size=0.2, seed=42,
     if extra:
         say(f"WARNING: classes in the data but not in the competition text: {extra}")
     cmap = {c: i for i, c in enumerate(classes)}
-    parts = [cfg["plan"], cfg["tables"], sample_rows, core.FEATURE_VERSION]
-    if feature_set == "core-2":               # core-1 and core-3 share the frames (and the cache) of earlier runs
-        parts.append(feature_set)
-    if cfg.get("derived"):
-        parts.append(cfg["derived"])
-    key = hashlib.sha1(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:10]
+    key = feature_cache_key(cfg, sample_rows, feature_set, data_fingerprint(cfg))
     cache = out / "cache" / f"features_{key}.pkl"
     if cache.is_file() and not rebuild:
         say(f"using cached features {cache}")

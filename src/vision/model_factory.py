@@ -79,12 +79,36 @@ class VisionModelFactory:
     """
     Constructs registered vision architectures.
 
-    This version only supports random initialization. It never downloads
-    pretrained weights or loads model checkpoints.
+    Random initialization is the default. ImageNet weights are available for
+    the classification models only, and only when the caller states that the
+    competition rules allow them (``pretrained_policy="allowed"``); TorchVision
+    downloads the weights once and keeps them in its own cache.
     """
 
-    def __init__(self, registry: Optional[VisionModelRegistry] = None):
+    PRETRAINED_POLICIES = ("allowed", "forbidden", "unknown")
+    PRETRAINED_MODELS = ("mobilenet_v3_small", "resnet18")
+
+    def __init__(self, registry: Optional[VisionModelRegistry] = None,
+                 pretrained_policy: str = "unknown"):
+        if pretrained_policy not in self.PRETRAINED_POLICIES:
+            raise ValueError(
+                f"pretrained_policy must be one of {self.PRETRAINED_POLICIES}."
+            )
         self.registry = registry or VisionModelRegistry()
+        self.pretrained_policy = pretrained_policy
+
+    @staticmethod
+    def _pretrained_classifier(models, torch, model_id, num_classes):
+        if model_id == "mobilenet_v3_small":
+            model = models.mobilenet_v3_small(
+                weights=models.MobileNet_V3_Small_Weights.IMAGENET1K_V1)
+            last = model.classifier[-1]
+            model.classifier[-1] = torch.nn.Linear(last.in_features, num_classes)
+        else:
+            model = models.resnet18(
+                weights=models.ResNet18_Weights.IMAGENET1K_V1)
+            model.fc = torch.nn.Linear(model.fc.in_features, num_classes)
+        return model
 
     def get_spec(self, model_id: str) -> VisionModelSpec:
         return self.registry.get(model_id)
@@ -105,13 +129,19 @@ class VisionModelFactory:
         if not isinstance(pretrained, bool):
             raise TypeError("pretrained must be a boolean.")
 
-        if pretrained:
+        if pretrained and self.pretrained_policy != "allowed":
             raise ValueError(
                 "Pretrained weights are disabled. "
-                "Verify competition policy before enabling them."
+                "Verify competition policy before enabling them "
+                "(pretrained_policy='allowed')."
             )
 
         spec = self.registry.get(model_id)
+
+        if pretrained and spec.model_id not in self.PRETRAINED_MODELS:
+            raise ValueError(
+                f"Pretrained weights are not available for {spec.model_id}."
+            )
 
         try:
             import torch
@@ -143,7 +173,11 @@ class VisionModelFactory:
                     f"CUDA device is unavailable: {target_device}"
                 ) from exc
 
-        if spec.model_id == "mobilenet_v3_small":
+        if pretrained:
+            model = self._pretrained_classifier(
+                models, torch, spec.model_id, num_classes)
+
+        elif spec.model_id == "mobilenet_v3_small":
             model = models.mobilenet_v3_small(
                 weights=None,
                 num_classes=num_classes,
