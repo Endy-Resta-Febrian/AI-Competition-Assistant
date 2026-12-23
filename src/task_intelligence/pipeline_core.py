@@ -561,21 +561,30 @@ def catboost_matrix(frame, cols, cats):
 
 
 def train_catboost(Xc, y, cats, idx_tr, idx_va, cw, iters, lr=0.15, depth=6, threads=0, seed=42, patience=30,
-                   progress=None):
-    """Train on ``idx_tr`` with early stopping on ``idx_va``; returns (model, validation probabilities, best iteration)."""
+                   progress=None, refit=False):
+    """Train on ``idx_tr`` with early stopping on ``idx_va``; returns (model, validation probabilities, best iteration).
+
+    With ``refit`` the returned model is trained again on all rows with 10% more iterations (as ``train_lgbm`` does);
+    the validation probabilities still come from the holdout model."""
     from catboost import CatBoostClassifier, Pool
     say = progress or (lambda *_: None)
     cores = os.cpu_count() or 4
     t = time.time()
-    m = CatBoostClassifier(loss_function="MultiClass", iterations=int(iters), learning_rate=lr, depth=depth,
-                           thread_count=min(threads if threads > 0 else max(1, cores // 2), cores), verbose=0,
-                           random_seed=seed, early_stopping_rounds=patience, border_count=64, one_hot_max_size=4,
-                           allow_writing_files=False)
+    kw = dict(loss_function="MultiClass", learning_rate=lr, depth=depth, verbose=0, random_seed=seed, border_count=64,
+              thread_count=min(threads if threads > 0 else max(1, cores // 2), cores), one_hot_max_size=4,
+              allow_writing_files=False)
+    m = CatBoostClassifier(iterations=int(iters), early_stopping_rounds=patience, **kw)
     m.fit(Pool(Xc.iloc[idx_tr], y[idx_tr], cat_features=cats, weight=cw[y[idx_tr]]),
           eval_set=Pool(Xc.iloc[idx_va], y[idx_va], cat_features=cats, weight=cw[y[idx_va]]))
     proba = m.predict_proba(Xc.iloc[idx_va])
-    say(f"catboost: {m.get_best_iteration() + 1} iterations, {time.time() - t:.0f}s")
-    return m, proba, int(m.get_best_iteration()) + 1
+    best_iter = int(m.get_best_iteration()) + 1
+    say(f"catboost: {best_iter} iterations, {time.time() - t:.0f}s")
+    if refit:
+        best_iter = max(1, int(best_iter * 1.1))
+        m = CatBoostClassifier(iterations=best_iter, **kw)
+        m.fit(Pool(Xc, y, cat_features=cats, weight=cw[y]))
+        say(f"catboost refitted on all {len(y):,} rows, {best_iter} iterations")
+    return m, proba, best_iter
 
 
 # ---------------------------------------------------------------- training
@@ -645,26 +654,45 @@ def train_lgbm(X, y, classes, valid_size=0.2, seed=42, rounds=3000, patience=200
 
 # ---------------------------------------------------------------- inference
 
-def predict_models(run_dir, meta, X, frame=None, enc=None):
+def predict_models(run_dir, meta, X=None, frame=None, enc=None):
     """Weighted average of the probabilities of every saved model (older runs have just model.txt).
 
     LightGBM entries use the encoded matrix ``X``; a CatBoost entry (kind "catboost") rebuilds its own matrix from
-    the feature ``frame`` with the columns saved in ``enc``."""
-    import lightgbm as lgb
+    the feature ``frame`` with the columns saved in ``enc``. An entry with its own ``encoders`` file (one fold of a
+    ``cv`` run) encodes ``frame`` with that file. ``X`` is computed from ``frame`` and ``enc`` when it is not given."""
+    import joblib
     models = meta.get("models") or [{"file": "model.txt", "best_iteration": meta["best_iteration"]}]
-    total, wsum = None, 0.0
+    total, wsum, Xc = None, 0.0, None
+    fold_file, fold_X = None, None        # one encoded fold in memory at a time
     for m in models:
         w = float(m.get("weight", 1.0))
         if m.get("kind") == "catboost":
-            import joblib
             if frame is None or enc is None or "catboost" not in enc:
                 raise ValueError("a CatBoost model needs the feature frame and the encoders")
             model = joblib.load(os.path.join(run_dir, m["file"]))
-            Xc = catboost_matrix(frame, enc["catboost"]["columns"], enc["catboost"]["cats"])
+            if Xc is None:
+                Xc = catboost_matrix(frame, enc["catboost"]["columns"], enc["catboost"]["cats"])
             p = model.predict_proba(Xc)
         else:
-            booster = lgb.Booster(model_file=os.path.join(run_dir, m["file"]))
-            p = booster.predict(X, num_iteration=m["best_iteration"])
+            if m.get("encoders"):
+                if m["encoders"] != fold_file:
+                    fold_X = None
+                    fold_X = apply_encoders(frame, joblib.load(os.path.join(run_dir, m["encoders"])))
+                    fold_file = m["encoders"]
+                data = fold_X
+            else:
+                if X is None:
+                    X = apply_encoders(frame, enc)
+                data = X
+            if m.get("kind") == "xgboost":
+                import xgboost as xgb
+                booster = xgb.Booster(model_file=os.path.join(run_dir, m["file"]))
+                booster.set_param({"device": "cpu"})
+                p = booster.predict(xgb.DMatrix(data, enable_categorical=True))
+            else:
+                import lightgbm as lgb
+                booster = lgb.Booster(model_file=os.path.join(run_dir, m["file"]))
+                p = booster.predict(data, num_iteration=m["best_iteration"])
         total = w * p if total is None else total + w * p
         wsum += w
     return total / wsum
@@ -684,8 +712,7 @@ def predict_run(run_dir, data_dir=None, nrows=None, sample_submission=None, prog
         piv, _lv = cross.scan_pivot(cfg, "test", frame[cfg["id_column"]], data_dir, enc["cross"].get("event_levels"),
                                     progress=say)
         frame = pd.concat([frame, cross.apply_cross(frame, enc["cross"], cfg, piv)], axis=1)
-    X = apply_encoders(frame, enc)
-    proba = predict_models(run_dir, meta, X, frame, enc)
+    proba = predict_models(run_dir, meta, None, frame, enc)
     mult = np.asarray(meta["class_multipliers"])
     classes = np.asarray(meta["classes"])
     sub = pd.DataFrame({cfg["id_column"]: frame[cfg["id_column"]].to_numpy(),

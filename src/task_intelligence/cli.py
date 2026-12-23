@@ -248,6 +248,7 @@ def cmd_cv(a):
                a.chunk_rows, a.block_ids, a.pause, _print)
     _print(json.dumps(r, indent=2, default=str))
     _print(f"submission: {Path(r['run_dir']) / 'submission.csv'}")
+    _print(f"next: notebook --run \"{r['run_dir']}\" --out <bundle folder>")
     return 0
 
 

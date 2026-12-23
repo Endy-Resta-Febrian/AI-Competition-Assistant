@@ -11,6 +11,8 @@
   * the test prediction is the mean of the fold models, blended with the same weights.
 
 Each (fold, model) result is saved as soon as it is done, so an interrupted run resumes where it stopped.
+The run folder keeps every fold model and its encoders, so ``predict`` and ``notebook`` reproduce the submission
+without training.
 No language model is involved.
 """
 
@@ -18,6 +20,7 @@ import gc
 import hashlib
 import json
 import os
+import shutil
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -133,7 +136,7 @@ def fit_lgbm(Xtr, ytr, Xva, yva, Xte, k, cw, seed, rounds, patience, threads, pa
                   callbacks=[lgb.early_stopping(patience, verbose=False), lgb.log_evaluation(0)])
     it = int(m.best_iteration)
     imp = pd.Series(m.feature_importance("gain"), index=list(Xtr.columns))
-    return m.predict(Xva, num_iteration=it), m.predict(Xte, num_iteration=it), it, imp
+    return m.predict(Xva, num_iteration=it), m.predict(Xte, num_iteration=it), it, imp, m
 
 
 def fit_xgb(Xtr, ytr, Xva, yva, Xte, k, cw, seed, rounds, patience, threads, lr, depth, gpu):
@@ -150,7 +153,8 @@ def fit_xgb(Xtr, ytr, Xva, yva, Xte, k, cw, seed, rounds, patience, threads, lr,
     dte = xgb.DMatrix(Xte, enable_categorical=True)
     m = xgb.train(p, dtr, rounds, evals=[(dva, "va")], early_stopping_rounds=patience, verbose_eval=False)
     rng = (0, m.best_iteration + 1)
-    return m.predict(dva, iteration_range=rng), m.predict(dte, iteration_range=rng), int(m.best_iteration) + 1
+    # only the best iterations are kept, so the saved model needs no iteration range
+    return m.predict(dva, iteration_range=rng), m.predict(dte, iteration_range=rng), rng[1], m[:rng[1]]
 
 
 def fit_catboost(Xc, y, cats, idx_tr, idx_va, Xc_te, cw, iters, lr, depth, threads, seed, patience, gpu):
@@ -166,7 +170,33 @@ def fit_catboost(Xc, y, cats, idx_tr, idx_va, Xc_te, cw, iters, lr, depth, threa
     m = CatBoostClassifier(**kw)
     m.fit(Pool(Xc.iloc[idx_tr], y[idx_tr], cat_features=cats, weight=cw[y[idx_tr]]),
           eval_set=Pool(Xc.iloc[idx_va], y[idx_va], cat_features=cats, weight=cw[y[idx_va]]))
-    return m.predict_proba(Xc.iloc[idx_va]), m.predict_proba(Xc_te), int(m.get_best_iteration()) + 1
+    return m.predict_proba(Xc.iloc[idx_va]), m.predict_proba(Xc_te), int(m.get_best_iteration()) + 1, m
+
+
+MODEL_SUFFIX = {"lgbm": ".txt", "xgb": ".ubj", "catboost": ".joblib"}
+
+
+def _model_file(npz, name):
+    """Fold model next to its (fold, model) result file."""
+    return npz.with_suffix(MODEL_SUFFIX[name])
+
+
+def _encoder_file(work, fold):
+    return work / f"fold{fold}_encoders.joblib"
+
+
+def _fold_done(work, fold, name, npz):
+    """True when the result, the model and (for encoded models) the encoders of a fold are all on disk."""
+    return npz.is_file() and _model_file(npz, name).is_file() and (
+        name == "catboost" or _encoder_file(work, fold).is_file())
+
+
+def _dump(obj, path):
+    """joblib dump that never leaves a half-written file under the final name."""
+    import joblib
+    tmp = path.with_name(path.name + ".tmp")
+    joblib.dump(obj, tmp, compress=3)
+    os.replace(tmp, path)
 
 
 # ---------------------------------------------------------------- driver
@@ -215,12 +245,20 @@ def run_cv(out_dir, data_dir=None, sample_rows=None, folds=5, seed=42, rounds=30
               if v is not None}
     say(f"{len(y):,} train rows, {len(test):,} test rows, {folds} folds ({'group ' + group_by if group_by else 'stratified'}), "
         f"models {list(models)}, work folder {work}")
-    cols_cb = Xc = Xc_te = None
-    imp_total = None
+    shared = {"classes": classes, "levels": levels}      # what every fold needs to rebuild the test frame
+    if state is not None:
+        shared["cross"] = state
+    if "catboost" in models:
+        cols_cb, cats_cb = core.catboost_columns(train, cfg)
+        shared["catboost"] = {"columns": cols_cb, "cats": cats_cb}
+    Xc = Xc_te = None
     for f in todo:
         tr, va = splits[f]
         files = {m: work / f"fold{f}_{m}_{sig[m]}.npz" for m in models}
-        need = [m for m in models if not files[m].is_file()]
+        need = [m for m in models if not _fold_done(work, f, m, files[m])]
+        old = [m for m in need if files[m].is_file()]
+        if old:
+            say(f"fold {f + 1}/{folds}: {', '.join(old)} finished earlier without a saved model; training again")
         if not need:
             say(f"fold {f + 1}/{folds}: done earlier")
             continue
@@ -229,17 +267,21 @@ def run_cv(out_dir, data_dir=None, sample_rows=None, folds=5, seed=42, rounds=30
             say(f"fold {f + 1}/{folds}: target encoding on the {len(tr):,} training rows only")
             Xtr, Xva, enc = core.fit_encoders(train.iloc[tr], train.iloc[va], y[tr], classes, cfg, seed)
             Xte = core.apply_encoders(test, enc)
+            _dump(enc, _encoder_file(work, f))
             ytr, yva = y[tr], y[va]
             if "lgbm" in need:
-                pv, pt, it, imp = fit_lgbm(Xtr, ytr, Xva, yva, Xte, k, cw, seed + f, rounds, patience, threads, params)
+                pv, pt, it, imp, model = fit_lgbm(Xtr, ytr, Xva, yva, Xte, k, cw, seed + f, rounds, patience, threads,
+                                                  params)
+                model.save_model(str(_model_file(files["lgbm"], "lgbm")), num_iteration=it)
                 np.savez_compressed(files["lgbm"], va=va, pv=pv.astype(np.float32), pt=pt.astype(np.float32), it=it)
                 imp.to_csv(work / f"importance_fold{f}.csv", header=["gain"])
                 say(f"  lightgbm: {it} iterations, fold macro F1 {core.macro_f1(yva, pv.argmax(1), k):.4f}, "
                     f"log loss {logloss(pv, yva):.4f}, {time.time() - t0:.0f}s")
             if "xgb" in need:
                 t1 = time.time()
-                pv, pt, it = fit_xgb(Xtr, ytr, Xva, yva, Xte, k, cw, seed + f, xgb_rounds, min(patience, 100), threads,
-                                     xgb_lr, xgb_depth, xgb_gpu)
+                pv, pt, it, model = fit_xgb(Xtr, ytr, Xva, yva, Xte, k, cw, seed + f, xgb_rounds, min(patience, 100),
+                                            threads, xgb_lr, xgb_depth, xgb_gpu)
+                model.save_model(str(_model_file(files["xgb"], "xgb")))
                 np.savez_compressed(files["xgb"], va=va, pv=pv.astype(np.float32), pt=pt.astype(np.float32), it=it)
                 say(f"  xgboost: {it} iterations, fold macro F1 {core.macro_f1(yva, pv.argmax(1), k):.4f}, "
                     f"log loss {logloss(pv, yva):.4f}, {time.time() - t1:.0f}s")
@@ -247,20 +289,45 @@ def run_cv(out_dir, data_dir=None, sample_rows=None, folds=5, seed=42, rounds=30
             gc.collect()
         if "catboost" in need:
             if Xc is None:
-                cols_cb, cats_cb = core.catboost_columns(train, cfg)
                 Xc = core.catboost_matrix(train, cols_cb, cats_cb)
                 Xc_te = core.catboost_matrix(test, cols_cb, cats_cb)
             t1 = time.time()
-            pv, pt, it = fit_catboost(Xc, y, cats_cb, tr, va, Xc_te, cw, cat_iters, cat_lr, cat_depth, threads,
-                                      seed + f, 30, cat_gpu)
+            pv, pt, it, model = fit_catboost(Xc, y, cats_cb, tr, va, Xc_te, cw, cat_iters, cat_lr, cat_depth, threads,
+                                             seed + f, 30, cat_gpu)
+            _dump(model, _model_file(files["catboost"], "catboost"))
             np.savez_compressed(files["catboost"], va=va, pv=pv.astype(np.float32), pt=pt.astype(np.float32), it=it)
             say(f"  catboost: {it} iterations, fold macro F1 {core.macro_f1(y[va], pv.argmax(1), k):.4f}, "
                 f"log loss {logloss(pv, y[va]):.4f}, {time.time() - t1:.0f}s")
         say(f"fold {f + 1}/{folds} finished in {time.time() - t0:.0f}s")
-    return finish_cv(out, work, cfg, spec, classes, y, test, models, todo, sample_rows, settings, say, sig)
+    return finish_cv(out, work, cfg, spec, classes, y, test, models, todo, sample_rows, settings, say, sig, shared)
 
 
-def finish_cv(out, work, cfg, spec, classes, y, test, models, folds_done, sample_rows, settings, say, sig):
+def save_fold_models(run, work, models, folds, weights, iters, sig, shared):
+    """Copy the fold models and encoders into the run folder; returns the ``models`` list of model_meta.json.
+
+    A model with blend weight 0 is left out. The weights of one model are shared equally by its folds, so the weighted
+    mean in ``pipeline_core.predict_models`` equals the blend of the fold means."""
+    _dump(shared, run / "encoders.joblib")
+    entries = []
+    for i, f in enumerate(folds):
+        for m in models:
+            if weights[m] <= 0:
+                continue
+            src = _model_file(work / f"fold{f}_{m}_{sig[m]}.npz", m)
+            name = f"model_{m}_fold{f}{MODEL_SUFFIX[m]}"
+            shutil.copyfile(src, run / name)
+            entry = {"file": name, "kind": {"lgbm": "lightgbm", "xgb": "xgboost"}.get(m, m), "fold": int(f),
+                     "best_iteration": iters[m][i], "weight": weights[m] / len(folds)}
+            if m != "catboost":
+                enc_name = f"encoders_fold{f}.joblib"
+                if not (run / enc_name).is_file():
+                    shutil.copyfile(_encoder_file(work, f), run / enc_name)
+                entry["encoders"] = enc_name
+            entries.append(entry)
+    return entries
+
+
+def finish_cv(out, work, cfg, spec, classes, y, test, models, folds_done, sample_rows, settings, say, sig, shared):
     k = len(classes)
     n = len(y)
     oof = {m: np.zeros((n, k), dtype=np.float32) for m in models}
@@ -268,10 +335,12 @@ def finish_cv(out, work, cfg, spec, classes, y, test, models, folds_done, sample
     covered = np.zeros(n, dtype=bool)
     nf = {m: 0 for m in models}
     iters = {m: [] for m in models}
+    used = []
     for f in folds_done:
-        ok = all((work / f"fold{f}_{m}_{sig[m]}.npz").is_file() for m in models)
+        ok = all(_fold_done(work, f, m, work / f"fold{f}_{m}_{sig[m]}.npz") for m in models)
         if not ok:
             continue
+        used.append(f)
         for m in models:
             z = np.load(work / f"fold{f}_{m}_{sig[m]}.npz")
             oof[m][z["va"]] = z["pv"]
@@ -317,6 +386,10 @@ def finish_cv(out, work, cfg, spec, classes, y, test, models, folds_done, sample
             say(f"WARNING: {miss} ids of the sample submission have no prediction")
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     run = out / "runs" / f"cv_{stamp}"
+    n_run = 1
+    while run.exists():                       # two runs in the same second
+        n_run += 1
+        run = out / "runs" / f"cv_{stamp}_{n_run}"
     run.mkdir(parents=True)
     sub.to_csv(run / "submission.csv", index=False)
     for m in models:
@@ -326,8 +399,9 @@ def finish_cv(out, work, cfg, spec, classes, y, test, models, folds_done, sample
     imps = [pd.read_csv(p, index_col=0)["gain"] for p in sorted(work.glob("importance_fold*.csv"))]
     if imps:
         pd.concat(imps, axis=1).mean(1).sort_values(ascending=False).to_csv(run / "feature_importance.csv", header=["gain"])
-    from sklearn.metrics import classification_report
-    rep = classification_report(yc, (pb * mult).argmax(1), labels=list(range(k)), target_names=classes, digits=4,
+    from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
+    pred_oof = (pb * mult).argmax(1)
+    rep = classification_report(yc, pred_oof, labels=list(range(k)), target_names=classes, digits=4,
                                 zero_division=0, output_dict=True)
     report = {"version": CV_VERSION, "classes": classes, "folds_done": int(n_done), "rows_scored": int(len(idx)),
               "models": per_model, "blend_weights": weights, "class_multipliers": [float(v) for v in mult],
@@ -335,6 +409,18 @@ def finish_cv(out, work, cfg, spec, classes, y, test, models, folds_done, sample
               "oof_log_loss": logloss(pb, yc), "report": rep, "settings": settings,
               "created": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     (run / "cv_report.json").write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
+    metrics = {"macro_f1_argmax": f1_arg, "macro_f1_tuned": f1_tuned, "macro_f1_tuned_half_split": f1_half,
+               "accuracy": float(accuracy_score(yc, pred_oof)), "log_loss": logloss(pb, yc)}
+    (run / "valid_report.json").write_text(json.dumps({"metrics": metrics, "report": rep, "confusion_matrix":
+                                                       confusion_matrix(yc, pred_oof, labels=list(range(k))).tolist()},
+                                                      indent=2), encoding="utf-8")
+    meta = {"config": cfg, "classes": classes, "kind": "cv", "folds": len(used),
+            "models": save_fold_models(run, work, models, used, weights, iters, sig, shared),
+            "class_multipliers": report["class_multipliers"], "metrics": metrics, "metric": spec.get("evaluation_metric"),
+            "sample_rows": sample_rows, "seed": settings["seed"], "spec_name": spec.get("name"),
+            "created": report["created"], "policies": spec.get("metadata", {}).get("policies"),
+            "rules": spec.get("constraints")}
+    (run / "model_meta.json").write_text(json.dumps(meta, indent=2, default=str), encoding="utf-8")
     say("test prediction counts: " + ", ".join(f"{c}={v:,}" for c, v in sub[cfg["target_column"]].value_counts().items()))
     say(f"DONE -> {run}")
     return {"run_dir": str(run), "oof_macro_f1_tuned": f1_tuned, "oof_macro_f1_argmax": f1_arg,

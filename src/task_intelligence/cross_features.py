@@ -19,6 +19,8 @@ state alone, so ``predict`` needs no retraining.
 import numpy as np
 import pandas as pd
 
+from src.task_intelligence.pipeline_core import table_path   # the notebook drops this line (same name in its core cell)
+
 CROSS_VERSION = "cross-1"
 CHUNK_ROWS = 500000
 
@@ -73,11 +75,10 @@ def scan_pivot(cfg, split, ids, data_dir=None, levels=None, chunk_rows=CHUNK_ROW
     """Mean gap and mean scan quality per shipment and event type, read from the scan table in chunks.
 
     Returns (DataFrame indexed by shipment id with columns ``xg_<event>`` and ``xq_<event>``, event levels)."""
-    from src.task_intelligence import pipeline_core as core
     prefix, key, table = _step_prefix(cfg, "scan")
     if prefix is None:
         return pd.DataFrame(index=pd.Index(ids)), list(levels or [])
-    path = core.table_path(cfg, table, split, data_dir)
+    path = table_path(cfg, table, split, data_dir)
     head = pd.read_csv(path, nrows=2)
     need = {"event_type", "gap_hours", "scan_quality"}
     if not need <= set(head.columns):
