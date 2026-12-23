@@ -854,12 +854,43 @@ def _distribution(values):
     return dict(sorted(counts.items()))
 
 
+def _split_groups(records, group_key, group_duplicates):
+    """Group id per record: rows that share a group value stay together, and
+    (with ``group_duplicates``) so do groups that share an identical file."""
+    parent = {}
+
+    def find(node):
+        while parent[node] != node:
+            parent[node] = parent[parent[node]]
+            node = parent[node]
+        return node
+
+    nodes = []
+    for record in records:
+        value = record.get(group_key)
+        if value is None or not str(value).strip():
+            raise ValueError(
+                f"Row {record['row']} has no '{group_key}' value; every "
+                "train/valid file needs one for a grouped split.")
+        node = ("group", str(value).strip())
+        parent.setdefault(node, node)
+        if group_duplicates and record.get("sha256"):
+            other = ("sha256", record["sha256"])
+            parent.setdefault(other, other)
+            parent[find(other)] = find(node)
+        nodes.append(node)
+    return np.array(["|".join(find(node)) for node in nodes], dtype=object)
+
+
 def split_audio_train_valid(records, valid_size=0.2, seed=42,
-                            stratify="auto", group_duplicates=True):
+                            stratify="auto", group_duplicates=True,
+                            group_key=None):
     """Split records (dicts with ``row``, ``label``, ``sha256``).
 
     Identical files (same SHA-256) stay in the same split when
     ``group_duplicates`` is True. The seed is stored in the result.
+    With ``group_key`` (a record key such as ``"group"``) all records with
+    the same value, for example one person, stay in the same split.
     """
     from sklearn.model_selection import (
         GroupShuffleSplit,
@@ -905,6 +936,14 @@ def split_audio_train_valid(records, valid_size=0.2, seed=42,
     group_count = int(len(set(groups)))
     duplicate_rows = int(len(groups) - group_count)
     use_groups = bool(group_duplicates) and duplicate_rows > 0
+    if group_key is not None:
+        groups = _split_groups(records, group_key, group_duplicates)
+        group_count = int(len(set(groups)))
+        use_groups = True
+        if group_count < 2:
+            raise ValueError(
+                "A grouped split needs at least two independent groups; "
+                f"'{group_key}' gives {group_count}.")
     if use_groups and group_count < 2:
         raise ValueError("All files are identical; cannot split by group.")
 
@@ -963,6 +1002,9 @@ def split_audio_train_valid(records, valid_size=0.2, seed=42,
         missing = sorted(set(distribution[TRAIN]) - set(distribution[VALID]))
         if use_stratify and missing:
             notes.append(f"classes_missing_in_valid: {missing}")
+        missing = sorted(set(distribution[VALID]) - set(distribution[TRAIN]))
+        if group_key is not None and missing:
+            notes.append(f"classes_missing_in_train: {missing}")
     return AudioSplitResult(
         train_rows=[records[i]["row"] for i in train_pos],
         valid_rows=[records[i]["row"] for i in valid_pos],

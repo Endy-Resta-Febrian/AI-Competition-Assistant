@@ -176,6 +176,17 @@ built-in reader handles those files in `auto` mode.
 - Train/valid split with a recorded seed, stratified by label when
   possible and grouped by SHA-256 so identical files never land on both
   sides (Phase 7.2 split helper). A predefined `valid` split is kept.
+- Groups (persons, cameras, sessions): with `--group-from-folder` (folder
+  dataset `class/subject_1/clip.mp4`) or `--group-column subject` (CSV
+  manifest) every clip of a group goes to one side, also when the person
+  appears in several classes. Identical files in two groups join those
+  groups. Every train/valid clip needs a group value. A predefined split
+  that has a group on both sides is kept with the warning
+  `groups_cross_predefined_splits`. A folder dataset with such sub-folders
+  and no group option still splits per clip, with the warning
+  `possible_groups_ignored`. `frames_state.json` records the group counts.
+- With few groups the valid share can differ from `--valid-size`; check
+  the clip counts and the `classes_missing_in_*` warnings.
 - Only TRAIN clips decide `num_frames="auto"` and the recorded
   per-channel mean/std (`train_channel_stats`, pixel values in [0, 1]).
 - Originals are never modified; their size and modification time are
@@ -371,8 +382,8 @@ them, `--embeddings auto|yes|no`).
 - Rows are exactly the rows of the 8.3 `features.csv`, so the
   comparison with Phase 8.4 is on the same validation split.
 - Leakage safety: per-feature mean/std from the TRAIN fit part only;
-  early stopping on a holdout taken from TRAIN (grouped by clip,
-  stratified when possible), never valid; augmentation (Gaussian noise,
+  early stopping on a holdout taken from TRAIN (grouped by clip, or by
+  the Phase 8.2 group when there is one; stratified when possible), never valid; augmentation (Gaussian noise,
   random frame dropout) on training batches only; test labels blanked.
 - PyTorch is optional and imported lazily; CUDA is used with
   `--device auto` when available; `--amp` for mixed precision on CUDA.
@@ -441,6 +452,9 @@ Outputs: `pipeline_report.json`, `summary.txt`, `evaluation.json`,
 # CSV manifest
 .\.venv\Scripts\python.exe -m src.video.video_pipeline D:\data\train.csv --path-column file `
     --label-column label --split-column split --output D:\work\video_run2
+# folder train/<label>/<subject>/*.mp4: no person in both train and valid
+.\.venv\Scripts\python.exe -m src.video.video_pipeline D:\data\videos --output D:\work\video_run4 `
+    --group-from-folder
 # reuse an existing Phase 8.3 folder, temporal model on GPU
 .\.venv\Scripts\python.exe -m src.video.video_pipeline D:\work\features_8_3 --output D:\work\video_run3 `
     --temporal on --temporal-model tcn --device auto --save-model
