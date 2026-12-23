@@ -1,9 +1,11 @@
 """Phase 18.33b: write a NEW baseline notebook (.ipynb) for a folder of csv tables. Nothing is run and nothing is overwritten.
 
-``/notebook DATA_FOLDER [--ke FILE.ipynb] [--target KOLOM] [--id KOLOM] [--model hgb|lightgbm]``
+``/notebook DATA_FOLDER [--ke FILE.ipynb] [--target KOLOM] [--id KOLOM] [--model hgb|lightgbm|xgboost|catboost]``
+``/notebook saran DATA_FOLDER``   only suggests a model (from the size of the main table and its column types); nothing is written.
     Without --ke the file goes to the folder named by ``notebook_dir`` in config/chat.json, or else next to the data folder.
     DATA_FOLDER holds ``train/`` and ``test/`` (same table names) and maybe shared tables and ``sample_submission.csv``. Only the
-    first line (the header) of each csv is read here. The notebook is a fixed, tested skeleton, not text made up by a model: it loads
+    header of each csv is read here, plus the first 200 rows of the main table for the
+    model suggestion (a rule of thumb, not a measured result). The notebook is a fixed, tested skeleton, not text made up by a model: it loads
     the tables, shows sizes and missing values, shows the target, joins the other tables onto the main one (a table whose key is
     unique is joined as it is, a table with many rows per key is summarised per key), trains a baseline with scikit-learn, checks it with
     cross-validation and writes a submission csv in the format of ``sample_submission.csv``. You open it with /jupyter open and run it yourself.
@@ -32,7 +34,7 @@ def parse(args):
             pos.append(args[i])
             i += 1
     if len(pos) != 1:
-        raise UiError("Pakai: /notebook FOLDER_DATA [--ke FILE.ipynb] [--target KOLOM] [--id KOLOM] [--model hgb|lightgbm]")
+        raise UiError("Pakai: /notebook FOLDER_DATA [--ke FILE.ipynb] [--target KOLOM] [--id KOLOM] [--model hgb|lightgbm|xgboost|catboost]")
     opts["model"] = opts["model"].lower()
     if opts["model"] not in MODELS:
         raise UiError(f"model tidak dikenal: {opts['model'][:30]} (pilih: {', '.join(MODELS)})")
@@ -56,7 +58,71 @@ def _tables(folder):
         raise UiError("cannot list the data folder")
 
 
-def plan(files, args, default_dir=None):
+SAMPLE_ROWS = 200
+
+
+def _profile(path, target):
+    """Rough size and column types of the main table, from its size and its first rows only."""
+    try:
+        with open(path, "rb") as fh:
+            header = fh.readline()
+            lines = [line for line in (fh.readline() for _ in range(SAMPLE_ROWS)) if line]
+        size = os.path.getsize(path)
+        with open(path, encoding="utf-8-sig", errors="replace", newline="") as fh:
+            reader = csv.reader(fh)
+            names = [c.strip() for c in next(reader, [])]
+            rows = [row for _, row in zip(range(SAMPLE_ROWS), reader)]
+    except (OSError, csv.Error):
+        return None
+    if not lines:
+        return None
+    count = len(lines) if len(lines) < SAMPLE_ROWS else int((size - len(header)) / (sum(map(len, lines)) / len(lines)))
+
+    def is_text(values):
+        for value in values:
+            try:
+                float(value)
+            except ValueError:
+                return True
+        return False
+
+    columns = [[r[i] for r in rows if i < len(r) and r[i] != ""] for i, name in enumerate(names) if name != target]
+    return {"rows": count, "columns": len(columns), "text": sum(1 for c in columns if is_text(c))}
+
+
+def recommend(profile):
+    """(model, reason) by a simple rule on the number of rows; the cross-validation score decides in the end."""
+    if profile is None:
+        return "hgb", "tabel utama belum bisa dinilai, jadi mulai dari model bawaan (tidak perlu pasang apa pun)"
+    rows = f"{profile['rows']:,}".replace(",", ".")
+    size = f"sekitar {rows} baris, {profile['columns']} kolom ({profile['text']} berisi teks)"
+    if profile["rows"] >= 100_000:
+        return "lightgbm", f"data besar ({size}): LightGBM cepat dan hemat memori"
+    if profile["rows"] < 50_000:
+        return "catboost", f"data kecil ({size}): CatBoost biasanya stabil tanpa banyak penalaan"
+    return "hgb", f"data sedang ({size}): model bawaan cukup dan tidak perlu pasang apa pun"
+
+
+def _missing(model):
+    return model if model != "hgb" and importlib.util.find_spec(model) is None else None
+
+
+def advise(files, args):
+    """Text for ``/notebook saran FOLDER``. Writes nothing."""
+    p = plan(files, args, advice_only=True)
+    model, reason = p["advice"]
+    folder = p["folder"]
+    lines = [f"Saran model untuk {folder}", "", f"  Tabel utama: {p['main'] or '(belum ketemu)'}   Target: {p['target'] or '(otomatis)'}",
+             f"  Saran      : {MODELS[model][3]}", f"  Alasan     : {reason}", ""]
+    if _missing(model):
+        lines.append(f"Pasang dulu : /pip pasang {model}")
+    lines.append(f'Buat        : /notebook "{folder}" --model {model}')
+    others = [m for m in MODELS if m != model]
+    lines += ["", f"Pembanding  : {', '.join(others)}. Ini aturan praktis, belum diuji pada datamu; bandingkan skor validasi silang dengan --ke NAMA_LAIN.ipynb."]
+    return "\n".join(lines)
+
+
+def plan(files, args, default_dir=None, advice_only=False):
     raw, opts = parse(args)
     folder = files.resolve(raw)
     if not os.path.isdir(folder):
@@ -83,6 +149,9 @@ def plan(files, args, default_dir=None):
     if id_col is None:
         sample = shared.get("sample_submission")
         id_col = sample[0] if sample else (train[main][0] if main else None)
+    advice = recommend(_profile(os.path.join(folder, "train", main + ".csv"), target) if main in train else None)
+    if advice_only:
+        return {"folder": folder, "main": main, "target": target, "advice": advice}
     if opts["to"]:
         out = files.resolve(opts["to"], must_exist=False)
     else:
@@ -98,8 +167,8 @@ def plan(files, args, default_dir=None):
     if os.path.exists(out):
         raise UiError("the notebook already exists and is not overwritten; choose another --ke")
     return {"folder": folder, "output": out, "main": main, "target": target, "id": id_col,
-            "train": train, "test": test, "shared": shared, "model": opts["model"],
-            "needs": "lightgbm" if opts["model"] == "lightgbm" and importlib.util.find_spec("lightgbm") is None else None,
+            "train": train, "test": test, "shared": shared, "model": opts["model"], "advice": advice,
+            "needs": _missing(opts["model"]),
             "text": build(folder, main, target, id_col, opts["model"])}
 
 
@@ -110,6 +179,11 @@ def card_text(p):
     if p["main"] is None:
         lines.append("  Catatan  : target tidak terdeteksi dari header; tambahkan --target KOLOM bila perlu.")
     lines.append(f"  Model    : {MODELS[p['model']][3]}")
+    suggested, reason = p["advice"]
+    if suggested == p["model"]:
+        lines.append(f"  Saran    : sudah sesuai ({reason})")
+    else:
+        lines.append(f"  Saran    : {MODELS[suggested][3]}, {reason}. Pakai dengan --model {suggested}")
     if p["needs"]:
         lines.append(f"  Catatan  : {p['needs']} belum terpasang; pasang dulu dengan /pip pasang {p['needs']}")
     lines.append("  Isi      : muat tabel, ringkasan, sebaran target, gabung tabel, model dasar, validasi silang, file submission.")
@@ -286,7 +360,7 @@ folds = (StratifiedKFold(FOLDS, shuffle=True, random_state=SEED).split(X_cv, y_c
 oof = np.zeros(len(X_cv))
 for tr, va in folds:
     model = make().fit(X_cv.iloc[tr], y_cv[tr])
-    oof[va] = model.predict(X_cv.iloc[va])
+    oof[va] = np.ravel(model.predict(X_cv.iloc[va]))
 if IS_CLASS:
     print("accuracy :", round(accuracy_score(y_cv, oof), 4))
     print("macro F1 :", round(f1_score(y_cv, oof, average="macro"), 4))
@@ -305,7 +379,7 @@ import time
 fit_idx = take(MAX_ROWS_FIT)
 final = make().fit(X_tr.iloc[fit_idx], y_enc[fit_idx])
 print("model akhir dilatih dengan", len(fit_idx), "baris")
-pred = np.concatenate([final.predict(X_te.iloc[i:i + 100_000]) for i in range(0, len(X_te), 100_000)])   # per potongan agar hemat memori
+pred = np.concatenate([np.ravel(final.predict(X_te.iloc[i:i + 100_000])) for i in range(0, len(X_te), 100_000)])   # per potongan agar hemat memori
 if IS_CLASS:
     pred = np.array(classes, dtype=object)[pred.astype(int)]
 ids = full.loc[~is_train, ID_COL].reset_index(drop=True) if ID_COL in full.columns else pd.Series(range(len(pred)))
@@ -332,6 +406,15 @@ MODELS = {
     "lightgbm": ("from lightgbm import LGBMClassifier, LGBMRegressor",
                  'LGBMClassifier(random_state=SEED, class_weight="balanced", n_estimators=300, learning_rate=0.05, num_leaves=63, verbose=-1)',
                  "LGBMRegressor(random_state=SEED, n_estimators=300, learning_rate=0.05, num_leaves=63, verbose=-1)", "LightGBM"),
+    "xgboost": ("from sklearn.utils.class_weight import compute_sample_weight\nfrom xgboost import XGBClassifier, XGBRegressor\n\n\n"
+                "class BalancedXGB(XGBClassifier):     # kelas jarang diberi bobot lebih, seperti model lain\n"
+                "    def fit(self, X, y, **kw):\n"
+                "        return super().fit(X, y, sample_weight=compute_sample_weight(\"balanced\", y), **kw)\n",
+                "BalancedXGB(random_state=SEED, n_estimators=300, learning_rate=0.05, max_depth=8)",
+                "XGBRegressor(random_state=SEED, n_estimators=300, learning_rate=0.05, max_depth=8)", "XGBoost"),
+    "catboost": ("from catboost import CatBoostClassifier, CatBoostRegressor",
+                 'CatBoostClassifier(random_seed=SEED, auto_class_weights="Balanced", iterations=500, verbose=False, allow_writing_files=False)',
+                 "CatBoostRegressor(random_seed=SEED, iterations=500, verbose=False, allow_writing_files=False)", "CatBoost"),
 }
 
 
