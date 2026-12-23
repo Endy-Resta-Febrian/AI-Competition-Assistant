@@ -12,7 +12,7 @@ One call (or one CLI command) goes from data to a submission file:
    be imported and the 8.3 sequences exist; ``"on"``: required;
    ``"off"``: skipped). Every model sees the same train/valid/test rows.
 4. Model selection on the VALIDATION split with the Stage 7.6 rule
-   (``select_audio_model``): highest primary metric; the temporal model
+   (``select_model``): highest primary metric; the temporal model
    must beat the best baseline by ``min_improvement``, otherwise the
    simpler baseline is chosen; cautions when the choice does not beat the
    majority reference or valid is small.
@@ -43,24 +43,24 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.audio.audio_baseline import (
+from src.media_common.baseline import (
     DEFAULT_MODELS,
     PREDICTION_COLUMN,
     REFERENCE_MODEL,
     SUPPORTED_METRICS,
     SUPPORTED_MODELS,
-    AudioBaselineClassifier,
-    AudioBaselineConfig,
+    FeatureClassifier,
+    FeatureClassifierConfig,
     _distribution,
     _json_safe,
     _predict_frame,
     _split_frames,
     _text,
-    evaluate_audio_predictions,
-    save_audio_baseline_artifacts,
+    evaluate_predictions,
+    save_baseline_artifacts,
 )
-from src.audio.audio_neural import _PrecomputedScores
-from src.audio.audio_pipeline import (
+from src.media_common.neural import _PrecomputedScores
+from src.media_common.selection import (
     METRIC_ALIASES,
     REFIT_MODES,
     _check_output,
@@ -71,16 +71,16 @@ from src.audio.audio_pipeline import (
     _top_confusions,
     _write_csv,
     _write_json,
-    resolve_audio_metric,
-    select_audio_model,
+    resolve_metric,
+    select_model,
 )
-from src.audio.audio_submission import (
+from src.media_common.submission import (
     ID_SOURCES,
-    AudioSubmissionConfig,
-    audio_file_ids,
-    build_audio_submission,
+    SubmissionConfig,
+    build_submission,
+    file_ids,
     read_sample_submission,
-    save_audio_submission,
+    save_submission,
 )
 from src.video.video_baseline import (
     FEATURE_GROUPS,
@@ -109,8 +109,8 @@ MISSING_TEST_MODES = ("majority", "error")
 SOURCE_KINDS = ("raw", "frames", "features")
 STATUS_COMPLETED = "COMPLETED"
 STATUS_NO_TEST = "COMPLETED_NO_TEST_SPLIT"
-VideoSubmissionConfig = AudioSubmissionConfig
-resolve_video_metric = resolve_audio_metric
+VideoSubmissionConfig = SubmissionConfig
+resolve_video_metric = resolve_metric
 DISCLAIMER = (
     "Model choice and metrics use the validation split of the provided data "
     "only. They are not a claim about real-world or leaderboard performance."
@@ -131,10 +131,10 @@ def select_video_model(candidates, primary_metric, min_improvement=0.01,
                        reference=None, valid_rows=None, min_valid_rows=30):
     """Stage 7.6 selection rule; ``family`` is ``baseline`` or ``neural``
     (the 8.5 temporal model counts as ``neural``)."""
-    selection = select_audio_model(candidates, primary_metric,
-                                   min_improvement=min_improvement,
-                                   reference=reference, valid_rows=valid_rows,
-                                   min_valid_rows=min_valid_rows)
+    selection = select_model(candidates, primary_metric,
+                             min_improvement=min_improvement,
+                             reference=reference, valid_rows=valid_rows,
+                             min_valid_rows=min_valid_rows)
     selection = dict(selection)
     selection["phase"] = PHASE
     selection["cautions"] = [c.replace("validation files", "validation clips")
@@ -160,8 +160,8 @@ class VideoPipelineConfig:
     frame_config: VideoFrameConfig | None = None
     feature_config: VideoFeatureConfig | None = None
     missing_test: str = "majority"
-    submission: AudioSubmissionConfig = field(
-        default_factory=AudioSubmissionConfig)
+    submission: SubmissionConfig = field(
+        default_factory=SubmissionConfig)
     save_model: bool = False
 
     def __post_init__(self):
@@ -219,7 +219,7 @@ class VideoPipelineConfig:
             raise TypeError("feature_config must be a VideoFeatureConfig.")
         if self.missing_test not in MISSING_TEST_MODES:
             raise ValueError(f"missing_test must be one of {MISSING_TEST_MODES}.")
-        if not isinstance(self.submission, AudioSubmissionConfig):
+        if not isinstance(self.submission, SubmissionConfig):
             raise TypeError("submission must be a VideoSubmissionConfig.")
         if not isinstance(self.save_model, bool):
             raise TypeError("save_model must be a bool.")
@@ -339,9 +339,9 @@ def _split_report(train, valid):
 def _fit_final_baseline(chosen_result, train, valid, feature_names, refit):
     if refit == "train":
         return chosen_result.classifier, int(len(train))
-    config = AudioBaselineConfig.from_dict(chosen_result.report["config"])
+    config = FeatureClassifierConfig.from_dict(chosen_result.report["config"])
     combined = pd.concat([train, valid])
-    classifier = AudioBaselineClassifier(feature_names, config)
+    classifier = FeatureClassifier(feature_names, config)
     classifier.fit(combined, "label")
     return classifier, int(len(combined))
 
@@ -463,7 +463,7 @@ def run_video_pipeline(source, output_dir, config=None, sample_submission=None,
         class_weight=config.class_weight, include_reference=True,
         feature_groups=config.feature_groups)
     baseline_results, baseline_comparison = run.results, run.comparison
-    paths["baseline"] = save_audio_baseline_artifacts(
+    paths["baseline"] = save_baseline_artifacts(
         baseline_results, baseline_comparison, output / "baseline")
     _write_json(output / "baseline" / "video_baseline_summary.json", run.summary)
     selected = select_feature_groups(all_names, config.feature_groups)
@@ -545,7 +545,7 @@ def run_video_pipeline(source, output_dir, config=None, sample_submission=None,
     # 5. evaluation of the chosen model (valid) ------------------------------
     valid_predictions = chosen.valid_predictions.copy()
     labels = list(chosen.report["validation"]["confusion_matrix"]["labels"])
-    full = evaluate_audio_predictions(
+    full = evaluate_predictions(
         valid_predictions["label"], valid_predictions[PREDICTION_COLUMN],
         metrics=SUPPORTED_METRICS, labels=labels)
     errors = valid_predictions[~valid_predictions["correct"].astype(bool)]
@@ -672,16 +672,16 @@ def run_video_pipeline(source, output_dir, config=None, sample_submission=None,
             "test_labels_used": False,
         })
         submission, submission_report = steps.run(
-            "submission", build_audio_submission,
+            "submission", build_submission,
             test_predictions.drop(columns=["fallback"]), config.submission,
             sample_submission=sample_submission)
         submission_report = dict(submission_report, phase=PHASE,
                                  fallback_rows=len(fallback))
-        test_predictions.insert(0, "submission_id", audio_file_ids(
+        test_predictions.insert(0, "submission_id", file_ids(
             test_predictions, submission_report["id_source"]))
         paths["test_predictions"] = _write_csv(output / "test_predictions.csv",
                                                test_predictions)
-        paths["submission"] = save_audio_submission(
+        paths["submission"] = save_submission(
             submission, output / "submission.csv", config.submission)
         paths["submission_report"] = _write_json(
             output / "submission_report.json", submission_report)
@@ -882,7 +882,7 @@ def main(argv=None):
             min_improvement=args.min_improvement, refit=args.refit,
             valid_size=args.valid_size, frame_config=frame_config,
             feature_config=feature_config, missing_test=args.missing_test,
-            submission=AudioSubmissionConfig(
+            submission=SubmissionConfig(
                 id_column=args.id_column, target_column=args.target_column,
                 id_source=args.id_source,
                 label_mapping=_label_mapping(args.label_mapping)),

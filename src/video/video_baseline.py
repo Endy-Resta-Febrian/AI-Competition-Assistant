@@ -33,18 +33,18 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.audio.audio_baseline import (
+from src.media_common.baseline import (
     DEFAULT_METRICS,
     DEFAULT_MODELS,
     DISCLAIMER,
     SUPPORTED_METRICS,
     SUPPORTED_MODELS,
-    AudioBaselineConfig,
+    FeatureClassifierConfig,
     lightgbm_available,
     load_feature_table,
-    run_audio_baseline,
-    run_audio_baselines,
-    save_audio_baseline_artifacts,
+    run_feature_baseline,
+    run_feature_baselines,
+    save_baseline_artifacts,
 )
 
 PHASE = "8.4"
@@ -231,10 +231,10 @@ def run_feature_group_ablation(table, feature_names, model="logistic_regression"
                    for g in present]
     entries = []
     for name, columns in candidates:
-        config = AudioBaselineConfig(model=model, seed=seed,
-                                     class_weight=class_weight)
-        result = run_audio_baseline(table, columns, config=config,
-                                    metrics=metrics)
+        config = FeatureClassifierConfig(model=model, seed=seed,
+                                         class_weight=class_weight)
+        result = run_feature_baseline(table, columns, config=config,
+                                      metrics=metrics)
         entries.append({
             "groups": name,
             "n_features": len(columns),
@@ -267,7 +267,7 @@ def run_video_baselines(table, feature_names, feature_state=None,
         raise TypeError("table must be a pandas DataFrame.")
     selected = select_feature_groups(feature_names, feature_groups)
     filled, kept, imputation = impute_with_train_median(table, selected)
-    results, comparison = run_audio_baselines(
+    results, comparison = run_feature_baselines(
         filled, kept, models=models, metrics=metrics,
         primary_metric=primary_metric, seed=seed, class_weight=class_weight,
         include_reference=include_reference, level="file",
@@ -347,8 +347,8 @@ def save_video_baseline_artifacts(run, output_dir):
     if not isinstance(run, VideoBaselineRun):
         raise TypeError("run must be a VideoBaselineRun.")
     output = Path(output_dir)
-    paths = save_audio_baseline_artifacts(run.results, run.comparison,
-                                          output)
+    paths = save_baseline_artifacts(run.results, run.comparison,
+                                    output)
     summary_path = output / "video_baseline_summary.json"
     summary_path.write_text(json.dumps(run.summary, indent=2,
                                        ensure_ascii=False), encoding="utf-8")

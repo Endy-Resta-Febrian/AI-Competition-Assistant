@@ -52,14 +52,13 @@ import pandas as pd
 from src.audio.audio_preprocessor import (
     AudioDecodeError,
     AudioDependencyError,
-    AudioPreprocessingAuditLog,
     AudioPreprocessingConfig,
     AudioPreprocessor,
     decode_audio,
     resample_audio,
-    split_audio_train_valid,
     to_mono,
 )
+from src.media_common.splitting import PreprocessingAuditLog, split_train_valid
 from src.multimodal.multimodal_loader import (
     MODALITIES,
     MODALITY_AUDIO,
@@ -83,7 +82,6 @@ from src.video.video_frames import (
     decode_clip,
     resize_frame,
 )
-
 
 TRAIN = "train"
 VALID = "valid"
@@ -464,7 +462,7 @@ class PreparedMultimodalData:
     dropped: pd.DataFrame
     split_manifest: pd.DataFrame
     state: dict
-    audit_log: AudioPreprocessingAuditLog
+    audit_log: PreprocessingAuditLog
     originals_unchanged: bool
     paths: dict
     warnings: list
@@ -524,7 +522,7 @@ def _assign_splits(samples, groups, config, audit, excluded=()):
         records = [{"row": r, "label": by_row[r]["label"],
                     "sha256": groups[r]} for r in train_rows]
         try:
-            result = split_audio_train_valid(
+            result = split_train_valid(
                 records, valid_size=config.valid_size, seed=config.seed,
                 stratify=config.stratify, group_duplicates=True)
         except ValueError as exc:
@@ -671,7 +669,7 @@ def prepare_multimodal_dataset(
     arrays_dir = output / "arrays"
     arrays_dir.mkdir()
 
-    audit = AudioPreprocessingAuditLog()
+    audit = PreprocessingAuditLog()
     warnings = []
     profiler = profiler or MultimodalProfiler(
         required_modalities=config.required_modalities,

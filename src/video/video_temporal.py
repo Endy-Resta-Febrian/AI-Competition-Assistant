@@ -42,7 +42,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.audio.audio_baseline import (
+from src.media_common.baseline import (
     DEFAULT_METRICS,
     PREDICTION_COLUMN,
     SUPPORTED_METRICS,
@@ -53,9 +53,9 @@ from src.audio.audio_baseline import (
     _resolve_metrics,
     _split_frames,
     _text,
-    evaluate_audio_predictions,
+    evaluate_predictions,
 )
-from src.audio.audio_neural import (
+from src.media_common.neural import (
     SUPPORTED_DEVICES_HINT,
     _check_local_path,
     _holdout_split,
@@ -66,10 +66,10 @@ from src.audio.audio_neural import (
     _set_seed,
     _validate_device_string,
     _versions,
-    compare_with_audio_baseline,
-    load_audio_baseline_report,
+    compare_with_baseline,
+    load_baseline_report,
 )
-from src.audio.audio_preprocessor import split_audio_train_valid
+from src.media_common.splitting import split_train_valid
 from src.video.video_features import load_sequence
 
 PHASE = "8.5"
@@ -298,8 +298,8 @@ def _group_holdout(keys, labels, groups, fraction, seed):
     """Early-stopping holdout made of whole groups: (keys, stratified)."""
     records = [{"row": i, "label": label, "group": group}
                for i, (label, group) in enumerate(zip(labels, groups))]
-    split = split_audio_train_valid(records, valid_size=fraction, seed=seed,
-                                    group_key="group")
+    split = split_train_valid(records, valid_size=fraction, seed=seed,
+                              group_key="group")
     return {keys[i] for i in split.valid_rows}, split.stratified
 
 
@@ -607,7 +607,7 @@ class VideoTemporalClassifier:
                 hold_loss = float(-np.mean(np.log(
                     proba[np.arange(len(y_hold)), y_hold] + 1e-12)))
                 predicted = [classes[i] for i in np.argmax(proba, axis=1)]
-                evaluation = evaluate_audio_predictions(
+                evaluation = evaluate_predictions(
                     [classes[i] for i in y_hold], predicted,
                     metrics=("accuracy", "macro_f1"), labels=classes)
                 entry["holdout_loss"] = hold_loss
@@ -819,7 +819,7 @@ def run_video_temporal(data, config=None, metrics=DEFAULT_METRICS,
 
     adapter = _PrecomputedScores(classes, classifier.predict_proba(pick(valid)))
     valid_predictions = _predict_frame(adapter, valid, "file", "row", "label")
-    evaluation = evaluate_audio_predictions(
+    evaluation = evaluate_predictions(
         valid_predictions["label"], valid_predictions[PREDICTION_COLUMN],
         metrics=metrics, labels=classes + unseen)
     valid_predictions["correct"] = (
@@ -920,13 +920,13 @@ def run_video_temporal(data, config=None, metrics=DEFAULT_METRICS,
 
 def load_video_baseline_report(path, model=None):
     """Phase 8.4 ``baseline_report.json`` (or pick one from its folder)."""
-    return load_audio_baseline_report(path, model)
+    return load_baseline_report(path, model)
 
 
 def compare_with_video_baseline(baseline_report, temporal_report, metrics=None):
     """Metric differences against a Phase 8.4 report on the same split."""
-    comparison = compare_with_audio_baseline(baseline_report, temporal_report,
-                                             metrics)
+    comparison = compare_with_baseline(baseline_report, temporal_report,
+                                       metrics)
     comparison = dict(comparison)
     comparison["phase"] = PHASE
     comparison["warnings"] = [w.replace("Phase 7.3 config_id",
