@@ -1,0 +1,205 @@
+"""DATASLAYER pipeline on synthetic data (no real competition data)."""
+import contextlib
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+import pandas as pd
+
+from src.dataslayer import clip, features, frames, model, pose, submission, videos
+from src.dataslayer.__main__ import main
+
+RNG = np.random.default_rng(0)
+
+
+def make_pose(steps=64, look_away=(), missing=()):
+    """One seated person; the nose moves sideways during ``look_away`` steps."""
+    array = np.full((pose.NUM_FRAMES, 33, 5), np.nan, np.float32)
+    array[:, :, 4] = 0
+    array[:steps, :, 4] = 1
+    base = np.full((33, 2), 0.5)
+    base[[11, 12]] = [[0.4, 0.4], [0.6, 0.4]]
+    base[[23, 24]] = [[0.42, 0.8], [0.58, 0.8]]
+    base[[15, 16]] = [[0.4, 0.7], [0.6, 0.7]]
+    base[0] = [0.5, 0.2]
+    for i in range(steps):
+        points = base + RNG.normal(0, 0.001, base.shape)
+        points[0, 0] += 0.3 * (i in look_away)
+        array[i, :, :2], array[i, :, 2], array[i, :, 3] = points, 0, 0.9
+    array[list(missing), :, :4] = np.nan
+    return array
+
+
+class EventTest(unittest.TestCase):
+    def test_events_far_apart_are_not_joined(self):
+        # two looks of 1 s, 14 s apart, with nobody detected in between
+        look = [*range(0, 4), *range(60, 64)]
+        f = features.pose_features(make_pose(80, look, missing=range(4, 60)))
+        self.assertEqual(f["kepala_menoleh>0.35_kali"], 2)
+        self.assertEqual(f["kepala_menoleh>0.35_terlama_dtk"], 1.0)
+
+    def test_a_short_miss_stays_inside_the_event(self):
+        known = np.ones(12, bool)
+        known[[4, 5]] = False
+        active = np.zeros(12, bool)
+        active[[2, 3, 6, 7]] = True
+        self.assertEqual(features.events(active, known), (1, 6))
+        known[:] = True         # seen and not active: two events
+        self.assertEqual(features.events(active, known), (2, 2))
+        self.assertEqual(features.events([False] * 5, [True] * 5), (0, 0))
+
+    def test_nobody_detected(self):
+        f = features.pose_features(make_pose(40, missing=range(40)))
+        self.assertEqual(f, {"frame_terdeteksi": 0.0, "durasi_dtk": 10.0})
+
+
+class VideoIndexTest(unittest.TestCase):
+    def test_describe(self):
+        root = Path("root")
+        row = videos.describe(root / "cheat/subject_1/front_Looking_Around.MOV", root, "train")
+        self.assertEqual((row["kelas"], row["subjek"], row["sudut"], row["aksi"]),
+                         ("cheat", "subject_1", "front", "looking_around"))
+        row = videos.describe(root / "video_001.mov", root, "test")
+        self.assertEqual((row["kelas"], row["subjek"], row["sudut"], row["aksi"]), ("", "", "", ""))
+        with self.assertRaises(ValueError):
+            videos.describe(root / "video_001.mov", root, "train")
+        self.assertEqual(videos.video_key("cheat\\s\\a.MOV"), "cheat/s/a.MOV")
+
+    def test_extraction_resumes_and_records_failures(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, out = Path(tmp) / "in", Path(tmp) / "out"
+            root.mkdir()
+            for name in ("a.mp4", "b.mp4", "c.mp4"):
+                (root / name).touch()
+            calls = []
+
+            def make(path):
+                calls.append(path.name)
+                if path.name == "b.mp4":
+                    raise RuntimeError("broken")
+                return np.zeros(3)
+
+            for _ in range(2):
+                rows = videos.extract_arrays(root, out, "test", make, "index.csv", say=lambda *_: None)
+            self.assertEqual(calls, ["a.mp4", "b.mp4", "c.mp4", "b.mp4"])
+            self.assertEqual([r["status"] for r in rows], ["ok", "gagal:RuntimeError", "ok"])
+            self.assertEqual(len(pd.read_csv(out / "index.csv")), 3)
+
+
+class SubmissionTest(unittest.TestCase):
+    VIDEOS = ["x/v1.mov", "x/v2.mov", "y/v3.mov"]
+    LABELS = ["cheat", "normal", "cheat"]
+
+    def sample(self, text):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "sample.csv"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_follows_the_sample(self):
+        for ids in (["v3", "v1"], ["v3.mov", "v1.mov"], ["y/v3.mov", "x/v1.mov"], ["y\\v3", "x\\v1"]):
+            path = self.sample("id,target\n" + "".join(f"{i},0\n" for i in ids))
+            table = submission.build(self.VIDEOS, self.LABELS, path, {"cheat": "1", "normal": "0"})
+            self.assertEqual(list(table.columns), ["id", "target"])
+            self.assertEqual(table["id"].tolist(), ids)
+            self.assertEqual(table["target"].tolist(), ["1", "1"])
+
+    def test_refuses_to_guess(self):
+        with self.assertRaisesRegex(ValueError, "--labels"):
+            submission.build(self.VIDEOS, self.LABELS, self.sample("id,target\nv1,0\n"))
+        with self.assertRaisesRegex(ValueError, "match no video"):
+            submission.build(self.VIDEOS, self.LABELS, self.sample("id,target\nv9,cheat\n"))
+        with self.assertRaisesRegex(ValueError, "uniquely"):
+            submission.build(["x/v1.mov", "y/v1.mov"], ["cheat", "normal"], self.sample("id,target\nv1,cheat\n"))
+        with self.assertRaises(ValueError):
+            submission.parse_labels("cheat=1")
+
+    def test_without_a_sample(self):
+        table = submission.build(self.VIDEOS, self.LABELS)
+        self.assertEqual(table.values.tolist(), [["v1.mov", "cheat"], ["v2.mov", "normal"], ["v3.mov", "cheat"]])
+
+
+class PipelineTest(unittest.TestCase):
+    """Train and predict from extracted arrays; cheaters look away, others do not."""
+
+    def write(self, work, split, names):
+        folders = {k: work / (v if split == "train" else f"{v}_test") for k, v in
+                   {"frames": "dataslayer_frames", "pose": "dataslayer_pose_rapat", "clip": "dataslayer_clip"}.items()}
+        rows, vectors = [], []
+        for name, cheat in names:
+            path = Path("r") / name
+            row = {**videos.describe(path, "r", split), "status": "ok", "file_npy": videos.array_name(path, "r")}
+            look = RNG.choice(60, 12, replace=False) if cheat else ()
+            for key, array in (("frames", RNG.integers(0, 255, (16, 18, 32, 3), np.uint8)),
+                               ("pose", make_pose(60, set(look)))):
+                folders[key].mkdir(parents=True, exist_ok=True)
+                np.save(folders[key] / row["file_npy"], array)
+            rows.append(row)
+            vectors.append(RNG.normal(size=(16, 24)).astype(np.float16))
+        videos.write_index(folders["frames"] / frames.INDEX, rows)
+        videos.write_index(folders["pose"] / pose.INDEX, [{**r, "tingkat_deteksi": "1.0"} for r in rows],
+                           ("tingkat_deteksi",))
+        folders["clip"].mkdir(parents=True)
+        # as written on Windows by the first version of the script
+        table = pd.DataFrame(rows)
+        table["video"] = table["video"].str.replace("/", "\\")
+        table.to_csv(folders["clip"] / clip.INDEX, index=False)
+        np.savez(folders["clip"] / clip.EMBEDDINGS, frames=np.stack(vectors), video=table["video"].to_numpy(object))
+        return folders
+
+    def run_main(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main([str(a) for a in args])
+        return code, out.getvalue() + err.getvalue()
+
+    def test_train_and_predict(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work, run = Path(tmp) / "work", Path(tmp) / "run"
+            self.write(work, "train", [(f"{label}/subject_{s}/{view}_act.mov", label == "cheat")
+                                       for label in ("cheat", "normal") for s in range(8) for view in ("front", "side")])
+            with mock.patch.object(model, "REPEATS", 1):
+                code, text = self.run_main("--work", work, "train", "--output", run)
+            self.assertEqual(code, 0, text)
+            meta = json.loads((run / "model.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(meta["candidates"]), 10)
+            self.assertFalse(any("act" in c for c in meta["columns"]))
+            best = max(c["score"] for c in meta["candidates"])
+            self.assertGreater(best, 0.85, text)
+            self.assertEqual(self.run_main("--work", work, "train", "--output", run)[0], 2)
+
+            truth = [("a1.mov", True), ("a2.mov", False), ("a3.mov", True), ("a4.mov", False)]
+            folders = self.write(work, "test", truth)
+            index = pd.read_csv(folders["pose"] / pose.INDEX, keep_default_na=False)
+            index.loc[3, ["status", "file_npy"]] = ["gagal:RuntimeError", ""]
+            index.to_csv(folders["pose"] / pose.INDEX, index=False)
+            sample = Path(tmp) / "sample.csv"
+            sample.write_text("video,label\na4,0\na3,0\na2,0\na1,0\n", encoding="utf-8")
+            target = Path(tmp) / "submission.csv"
+            command = ("--work", work, "predict", "--model", run, "--output", target, "--sample", sample,
+                       "--labels", "cheat=1,normal=0")
+            code, text = self.run_main(*command)
+            self.assertEqual(code, 0, text)
+            if "pose" in meta["blocks"]:
+                self.assertIn("1 of 4 videos have no pose features", text)
+            table = pd.read_csv(target)
+            self.assertEqual(table["video"].tolist(), ["a4", "a3", "a2", "a1"])
+            self.assertEqual(table["label"].tolist()[1:], [1, 0, 1])
+            self.assertEqual(self.run_main(*command)[0], 2)         # never overwrites
+
+    def test_a_subject_is_never_on_both_sides(self):
+        subjects = np.repeat([f"s{i}" for i in range(11)], 4)
+        seen = []
+        for train, valid in model.subject_folds(subjects, 0):
+            self.assertFalse(set(subjects[train]) & set(subjects[valid]))
+            seen += valid.tolist()
+        self.assertEqual(sorted(seen), list(range(44)))
+
+
+if __name__ == "__main__":
+    unittest.main()

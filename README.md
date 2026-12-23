@@ -211,6 +211,7 @@ AI-Competition-Assistant/
 |   |-- training/ evaluation/ submission/         tabular models and metrics
 |   |-- competition/ technical_evaluation/        competition specs and checks
 |   |-- vision/ nlp/ audio/ video/ multimodal/    one package per modality
+|   |-- dataslayer/              exam video competition: features, training, submission
 |   |-- model_discovery/ model_recommendation/ model_installation/
 |   |-- shared_training/ prediction_submission/ experiment_management/ notebook/
 |   |-- knowledge_management/ integrations/       vaults, Obsidian, Graphify
