@@ -54,6 +54,7 @@ class VideoDataset:
     schema_profile: dict
     issues: list = field(default_factory=list)
     ignored_files: int = 0
+    group_column: str | None = None
 
     @property
     def file_count(self):
@@ -79,6 +80,17 @@ def _infer_folder_candidates(relative_path):
         return first, label
     label = first if len(parts) >= 2 else None
     return None, label
+
+
+def _infer_folder_group(relative_path):
+    """Folder right below the class folder, e.g. ``cheat/subject_1/a.mp4``.
+
+    Without a class folder (``test/subject_1/a.mp4``) the folder next to the
+    file is the only candidate, so the result is None there."""
+    folders = Path(relative_path).parts[:-1]
+    if folders and folders[0].casefold() in SPLIT_NAMES:
+        folders = folders[1:]
+    return folders[1] if len(folders) >= 2 else None
 
 
 def _is_candidate_video(path):
@@ -173,6 +185,8 @@ def load_video_dataset(
     video_root=None,
     label_from_folder=True,
     encoding="utf-8-sig",
+    group_column=None,
+    group_from_folder=False,
 ):
     """Index a video dataset from a folder or a CSV manifest.
 
@@ -185,9 +199,23 @@ def load_video_dataset(
     paths, relative to ``video_root`` (default: the manifest's folder) or
     absolute. ``label_column`` defaults to ``label`` when that column
     exists. Extra manifest columns are preserved.
+
+    Groups (one person, one camera session...) keep related clips in one
+    split. Folder mode: ``group_from_folder=True`` takes the folder below the
+    class folder (``class/subject_1/clip.mp4``). Manifest mode:
+    ``group_column`` names a column. Without them, a folder dataset that has
+    such sub-folders gets a ``possible_groups_ignored`` issue.
     """
     source_path = Path(source)
     issues = []
+    if source_path.is_dir() and group_column is not None:
+        raise ValueError(
+            "group_column needs a CSV manifest; use group_from_folder for a "
+            "folder dataset.")
+    if source_path.is_file() and group_from_folder:
+        raise ValueError(
+            "group_from_folder needs a folder dataset; use group_column for "
+            "a CSV manifest.")
 
     if source_path.is_dir():
         root = source_path.resolve()
@@ -218,6 +246,26 @@ def load_video_dataset(
                     "issue": "no_label_folder",
                     "detail": "File is not inside a class sub-folder.",
                 })
+        found = [_infer_folder_group(r) for r in dataframe["relative_path"]]
+        resolved_group = None
+        if group_from_folder:
+            if not any(found):
+                raise ValueError(
+                    "group_from_folder found no folder below the class "
+                    "folders (expected class/group/clip).")
+            dataframe["group"] = pd.Series(found, index=dataframe.index,
+                                           dtype=object)
+            resolved_group = "group"
+        elif len({g for g in found if g}) > 1:
+            issues.append({
+                "relative_path": None,
+                "issue": "possible_groups_ignored",
+                "detail": (
+                    f"{len({g for g in found if g})} sub-folders below the "
+                    "class folders look like groups (for example persons). "
+                    "Clips of one group can land in both train and valid; use "
+                    "group_from_folder (--group-from-folder) to prevent it."),
+            })
         source_kind = "folder"
         resolved_path_column = "relative_path"
         identifier_columns = ["relative_path"]
@@ -255,6 +303,15 @@ def load_video_dataset(
                     f"Split column '{split_column}' does not exist."
                 )
         resolved_split = split_column
+        if group_column is not None:
+            if group_column not in manifest.columns:
+                raise ValueError(
+                    f"Group column '{group_column}' does not exist."
+                )
+            if group_column in (path_column, resolved_label, split_column):
+                raise ValueError(
+                    "Group column cannot be the path, label or split column.")
+        resolved_group = group_column
         if resolved_label is not None and resolved_label == path_column:
             raise ValueError("Label column cannot be the path column.")
 
@@ -364,4 +421,5 @@ def load_video_dataset(
         schema_profile=schema_profile,
         issues=issues,
         ignored_files=int(ignored),
+        group_column=resolved_group,
     )

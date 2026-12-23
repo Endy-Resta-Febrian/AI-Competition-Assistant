@@ -298,13 +298,14 @@ FRAME_COLUMNS = (
     "row", "split", "label", "relative_path", "frames_path", "num_frames",
     "height", "width", "decoder", "rotation", "duration_seconds",
     "original_height", "original_width", "sha256", "flags",
-    "mean_brightness", "mean_motion",
+    "mean_brightness", "mean_motion", "group",
 )
 _QUARANTINE_COLUMNS = (
     "row", "relative_path", "original_path", "quarantine_path", "split",
     "reasons", "sha256", "copied", "note",
 )
-_SPLIT_COLUMNS = ("row", "relative_path", "split", "label", "sha256")
+_SPLIT_COLUMNS = ("row", "relative_path", "split", "label", "sha256",
+                  "group")
 
 
 def prepare_video_frames(
@@ -326,6 +327,11 @@ def prepare_video_frames(
     ``output_dir`` must be new or empty and, for folder datasets, outside
     the dataset root. Original files are never modified or deleted.
     Labels of test rows are never used and are not written to outputs.
+
+    When the dataset has groups (``group_from_folder`` or ``group_column``,
+    see ``load_video_dataset``), all clips of a group go to one side of the
+    train/valid split. A predefined split is kept, with a warning when a group
+    is on both sides.
     """
     if config is None:
         config = VideoFrameConfig()
@@ -363,6 +369,15 @@ def prepare_video_frames(
     decoders = available_video_decoders()
     report = (profiler or VideoProfiler()).profile(dataset)
     records = report["files"]
+    group_column = dataset.group_column
+    groups = ([None] * len(dataset.dataframe) if group_column is None
+              else dataset.dataframe[group_column].tolist())
+    for record in records:
+        value = groups[int(record["row"])]
+        text = "" if value is None or pd.isna(value) else str(value).strip()
+        record["group"] = text or None
+    group_hint = next((i["detail"] for i in dataset.issues
+                       if i["issue"] == "possible_groups_ignored"), None)
     before = {
         r["video_path"]: _fingerprint(r["video_path"])
         for r in records if r.get("video_path")
@@ -438,6 +453,9 @@ def prepare_video_frames(
             1 for h in {r["sha256"] for r in valid_records if r["sha256"]}
             if h in train_hashes
         )
+        crossing_groups = sorted(
+            {r["group"] for r in train_records if r["group"]}
+            & {r["group"] for r in valid_records if r["group"]})
         split_info = {
             "seed": int(seed),
             "strategy": "predefined",
@@ -453,17 +471,24 @@ def prepare_video_frames(
             "warnings": (
                 ["duplicate_files_cross_predefined_splits"]
                 if crossing else []
+            ) + (
+                [f"groups_cross_predefined_splits: {len(crossing_groups)}"]
+                if crossing_groups else []
             ),
         }
     else:
         result = split_audio_train_valid(
             pool, valid_size=valid_size, seed=seed, stratify=stratify,
             group_duplicates=group_duplicates,
+            group_key="group" if group_column is not None else None,
         )
         valid_set = set(result.valid_rows)
         train_records = [r for r in pool if r["row"] not in valid_set]
         valid_records = [r for r in pool if r["row"] in valid_set]
         split_info = result.to_dict()
+        if group_hint:
+            split_info["warnings"].append(
+                "possible_groups_ignored: " + group_hint)
     if not train_records:
         raise ValueError("Training split is empty after quarantine.")
     test_hashes = {r["sha256"] for r in test_records if r["sha256"]}
@@ -476,6 +501,17 @@ def prepare_video_frames(
             f"duplicate_files_shared_with_test: {len(leaking)}"
         )
     split_info["test_rows"] = len(test_records)
+    split_info["group_column"] = group_column
+    if group_column is not None:
+        named = {name: {r["group"] for r in part if r["group"]}
+                 for name, part in ((TRAIN, train_records),
+                                    (VALID, valid_records),
+                                    (TEST, test_records))}
+        split_info["groups"] = {name: len(v) for name, v in named.items()}
+        # None: the test clips have no group names, so it cannot be known
+        split_info["test_groups_seen_in_train_valid"] = (
+            len(named[TEST] & (named[TRAIN] | named[VALID]))
+            if named[TEST] else None)
     for record in train_records:
         record["_split"] = TRAIN
     for record in valid_records:
@@ -566,6 +602,7 @@ def prepare_video_frames(
                 "mean_brightness": round(clip.stats["mean_brightness"], 4),
                 "mean_motion": None if clip.stats["mean_motion"] is None
                 else round(clip.stats["mean_motion"], 4),
+                "group": record.get("group"),
             })
             audit.record("decode", "clip_extracted", split=split_name,
                          row=record["row"],
@@ -599,6 +636,7 @@ def prepare_video_frames(
             "label": record.get("label") if record["_split"] != TEST
             else None,
             "sha256": record.get("sha256"),
+            "group": record.get("group"),
         })
     paths = {
         "frames_manifest": str(_write_csv(
@@ -673,7 +711,7 @@ def load_frame_manifest(output_dir):
         raise FileNotFoundError(
             f"{output} is not a Phase 8.2 output (frames_manifest.csv / "
             "frames_state.json missing).")
-    frame = pd.read_csv(manifest, dtype={"label": str, "split": str},
+    frame = pd.read_csv(manifest, dtype={"label": str, "split": str, "group": str},
                         keep_default_na=False, na_values=[""])
     state = json.loads(state_path.read_text(encoding="utf-8"))
     return frame, state
@@ -704,7 +742,9 @@ def format_frames_summary(result):
         f"  quarantined   : {counts['quarantined']} "
         f"(decoder missing: {counts['decoder_missing']})",
         f"  split         : {state['split'].get('strategy')} "
-        f"seed={state['seed']}",
+        f"seed={state['seed']}"
+        + (f", groups {state['split']['groups']}"
+           if state["split"].get("groups") else ""),
         f"  originals     : unchanged={state['originals_unchanged']}",
     ]
     for warning in state["warnings"]:
@@ -730,6 +770,12 @@ def main(argv=None):
     parser.add_argument("--label-column", default=None)
     parser.add_argument("--split-column", default=None)
     parser.add_argument("--video-root", default=None)
+    parser.add_argument("--group-column", default=None,
+                        help="CSV manifest column (e.g. subject) whose clips "
+                             "must stay in one split.")
+    parser.add_argument("--group-from-folder", action="store_true",
+                        help="Folder dataset class/subject/clip: keep every "
+                             "subject folder in one split.")
     parser.add_argument("--num-frames", type=_frames_arg, default="auto")
     parser.add_argument("--sampling", choices=SAMPLING_MODES,
                         default="uniform")
@@ -750,9 +796,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     source = Path(args.source)
-    loader_kwargs = {}
+    loader_kwargs = {"group_column": args.group_column,
+                     "group_from_folder": args.group_from_folder}
     if source.is_file():
-        loader_kwargs = {
+        loader_kwargs |= {
             "path_column": args.path_column,
             "label_column": args.label_column,
             "split_column": args.split_column,
