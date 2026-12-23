@@ -6,25 +6,23 @@ modality (tabular, text, image, audio, video, multimodal), every task
 (missing values, imbalance, constant columns, duplicate rows, unicode text,
 media files). Everything is local: standard library, no network, no AI model.
 
-Status: IN PROGRESS (NOT READY). `README.md` and `docs/ROADMAP.md` are not
-changed by the Phase 17.x installers; Stage 17 can only be marked READY by a
-separate mark script after the last phase passes a full regression.
-Stage 16 must be installed.
+Status: READY since 2026-12-13. The full regression on the project machine
+passed 2,519 tests with 11 skipped. Evidence: [Stage 17 checkpoint](../checkpoints/phase-17-cross-testing-2026-12-12.md).
 
 ## Stage 17 plan
 
 | Phase | Content | Status |
 |---|---|---|
-| 17.1 | Scenario catalog and deterministic synthetic datasets for every scenario | DRAFT |
-| 17.2 | Scenario runner: the existing stages run on each scenario, PASS/FAIL/SKIP per step | PLANNED |
-| 17.3 | Cross-test guard: test answers never read, same seed same result, writes only in the run folder | PLANNED |
-| 17.4 | Coverage matrix, run comparison and regression report | PLANNED |
-| 17.5 | Your own local datasets as scenarios (read-only compatibility sweep) | PLANNED |
-| 17.6 | One-stop status, read-only agent tools, `/crosstest` command, close-out | PLANNED |
+| 17.1 | Scenario catalog and deterministic synthetic datasets for every scenario | READY |
+| 17.2 | Scenario runner: the existing stages run on each scenario, PASS/FAIL/SKIP per step | READY |
+| 17.3 | Cross-test guard: test answers never read, same seed same result, writes only in the run folder | READY |
+| 17.4 | Coverage matrix, run comparison and regression report | READY |
+| 17.5 | Your own local datasets as scenarios (read-only compatibility sweep) | READY |
+| 17.6 | One-stop status, read-only agent tools, `/crosstest` command, close-out | READY |
 
 ## Phase 17.1 - Scenario Catalog and Synthetic Fixtures
 
-Status: DRAFT. Needs Stage 16 installed. Package `src/cross_testing`
+Status: READY. Needs Stage 16 installed. Package `src/cross_testing`
 (`catalog.py`, `fixtures.py`, `cli.py`). Only `make` writes, and only into
 a new folder.
 
@@ -75,7 +73,7 @@ and compares them. Exit code 3 when the check fails, 2 on an error.
 
 ## Phase 17.2 - Scenario Runner
 
-Status: DRAFT. Needs Phase 17.1 installed. Module
+Status: READY. Needs Phase 17.1 installed. Module
 `src/cross_testing/runner.py`, commands `run` and `results`.
 
 ```powershell
@@ -120,7 +118,7 @@ Exit code 3 when a step failed, 2 on an error.
 
 ## Phase 17.3 - Cross-Test Guard
 
-Status: DRAFT. Needs Phase 17.2 installed. Module
+Status: READY. Needs Phase 17.2 installed. Module
 `src/cross_testing/guard.py`, option `run --guard [--repeat]` and command
 `guard`.
 
@@ -160,7 +158,7 @@ fails or a step failed.
 
 ## Phase 17.4 - Result Matrix, Run Comparison and Report
 
-Status: DRAFT. Needs Phase 17.3 installed. Module
+Status: READY. Needs Phase 17.3 installed. Module
 `src/cross_testing/matrix.py`, commands `matrix`, `compare` and `report`.
 
 ```powershell
@@ -206,7 +204,7 @@ writing: an absolute path or a secret stops it and nothing is written.
 
 ## Phase 17.5 - Sweep of Your Own Datasets
 
-Status: DRAFT. Needs Phase 17.4 installed. Module
+Status: READY. Needs Phase 17.4 installed. Module
 `src/cross_testing/sweep.py`, command `sweep`.
 
 ```powershell
@@ -259,7 +257,7 @@ it is written. Exit code 3 when a file or pair fails, 2 on an error.
 
 ## Phase 17.6 - One-Stop Status, Agent Tools and Orchestrator (Stage 17 close-out)
 
-Status: DRAFT until the Stage 17 mark script has run. Needs Phase 17.5
+Status: READY. Needs Phase 17.5
 installed. Module `src/cross_testing/pipeline.py`, agent tools
 `src/agent/cross_testing_tools.py`, and the `/crosstest` command.
 
@@ -308,6 +306,3 @@ them on.
 | 17.4 | matrix, comparison, report (`matrix`, `compare`, `report`) | `report`: a new file |
 | 17.5 | sweep of your own datasets (`sweep`) | `--report`: a new file |
 | 17.6 | one-stop `status`, agent tools, `/crosstest` | nothing |
-
-Stage 17 is marked READY only by `mark_stage17_ready.ps1` after this
-installer's full regression passed.

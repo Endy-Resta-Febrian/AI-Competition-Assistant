@@ -6,21 +6,19 @@ and turns the records of Stages 13 and 14 into notebooks. Scope decision
 you open and run them yourself. Everything is local: no tracker service,
 no cloud, no network. Test labels are never used.
 
-Status: IN PROGRESS (NOT READY). `README.md` and `docs/ROADMAP.md` are
-not changed by the Phase 15.x installers; Stage 15 can only be marked
-READY by a separate mark script after the last phase passes a full
-regression. Stage 14 is READY.
+Status: READY since 2026-12-11. The full regression on the project machine
+passed 2,363 tests with 10 skipped. Evidence: [Stage 15 checkpoint](../checkpoints/phase-15-experiment-management-2026-12-11.md).
 
 ## Stage 15 plan
 
 | Phase | Content | Status |
 |---|---|---|
-| 15.1 | Experiment registry: runs, predictions, submissions, environment, tags, notes | DRAFT |
-| 15.2 | Reproducibility manifest and verification | PLANNED |
-| 15.3 | Notebook generation from records (run report, prediction and submission notebooks) | PLANNED |
-| 15.4 | Notebook validation and guard (valid JSON, no secrets, no absolute paths, no test labels) | PLANNED |
-| 15.5 | Lineage (data, split, run, prediction, submission, ledger), queries, stale records | PLANNED |
-| 15.6 | Combined report, read-only agent tools, `/experiments` command, close-out | PLANNED |
+| 15.1 | Experiment registry: runs, predictions, submissions, environment, tags, notes | READY |
+| 15.2 | Reproducibility manifest and verification | READY |
+| 15.3 | Notebook generation from records (run report, prediction and submission notebooks) | READY |
+| 15.4 | Notebook validation and guard (valid JSON, no secrets, no absolute paths, no test labels) | READY |
+| 15.5 | Lineage (data, split, run, prediction, submission, ledger), queries, stale records | READY |
+| 15.6 | Combined report, read-only agent tools, `/experiments` command, close-out | READY |
 
 ## Phase 15.1 - Experiment Registry
 
@@ -86,7 +84,7 @@ Tests: `tests/test_experiment_management_registry.py` (16 tests).
 
 ## Phase 15.2 - Reproducibility Manifest and Verification
 
-Status: DRAFT. Needs Phase 15.1 installed. Module
+Status: READY. Needs Phase 15.1 installed. Module
 `src/experiment_management/reproducibility.py`. Nothing is trained,
 predicted, uploaded or executed; no network is used. Test labels are never
 used.
@@ -134,7 +132,7 @@ OK. The command exits 0 for the first two verdicts and 2 otherwise.
 
 ## Phase 15.3 - Notebooks from Records
 
-Status: DRAFT. Needs Phase 15.2 installed. Module
+Status: READY. Needs Phase 15.2 installed. Module
 `src/experiment_management/notebooks.py`. A notebook is only WRITTEN: the
 tool never executes it, starts no kernel and no process, and uses no
 network. Test labels are never read.
@@ -176,7 +174,7 @@ run the cells yourself.
 
 ## Phase 15.4 - Notebook Validation and Guard
 
-Status: DRAFT. Needs Phase 15.3 installed. Module
+Status: READY. Needs Phase 15.3 installed. Module
 `src/experiment_management/notebook_guard.py`. A notebook is checked as
 text: it is never executed, imported or started, and no network is used.
 
@@ -218,7 +216,7 @@ overwrites one.
 
 ## Phase 15.5 - Lineage, Tag Queries and Stale Records
 
-Status: DRAFT. Needs Phase 15.4 installed. Module
+Status: READY. Needs Phase 15.4 installed. Module
 `src/experiment_management/lineage.py`. All three commands only read: the
 registry, the folders it indexes and, if given, the submission ledger.
 Nothing is written, run or sent, and no network is used.
@@ -268,7 +266,7 @@ never reported CURRENT.
 
 ## Phase 15.6 - One-Stop Report, Agent Tools and Orchestrator (Stage 15 close-out)
 
-Status: DRAFT. Needs Phase 15.5 installed. Modules
+Status: READY. Needs Phase 15.5 installed. Modules
 `src/experiment_management/pipeline.py` and
 `src/agent/experiment_management_tools.py`, the `/experiments` command and
 the opt-in `include_experiments=True` agent tools. Everything only reads
@@ -322,8 +320,3 @@ Registering, tagging, writing manifests and notebooks stay user commands.
 - lineage is as good as the ids and hashes in the registry; a parent that
   was never registered is reported unresolved
 - no cloud tracker, no network, no use of test labels
-
-### Still required on the project machine
-
-The installer's targeted tests and the full regression. After it passes,
-`mark_stage15_ready.ps1` is the only thing that marks Stage 15 READY.

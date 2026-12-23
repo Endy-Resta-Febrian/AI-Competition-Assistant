@@ -5,24 +5,23 @@ Hugging Face Hub and from models already on this machine. It reads
 metadata only. It does not download weights, does not choose a model
 (Stage 11), and does not install one (Stage 12).
 
-Stage 10 status: IN PROGRESS. Only Phase 10.1 exists. Stage 9 is not
-READY yet either (its installers and regression still have to run on the
-project machine), so Stage 10 work is early and ROADMAP.md is unchanged.
+Status: READY since 2026-12-11. The full regression on the project machine
+passed 2,025 tests with 9 skipped. Evidence: [Stage 10 checkpoint](../checkpoints/phase-10-model-discovery-2026-12-10.md).
 
 ## Stage 10 plan
 
 | Phase | Scope | Status |
 |---|---|---|
-| 10.1 | Read-only discovery client, normalised model-card record, cache, offline mode, local weights source | DRAFT (this delivery) |
-| 10.2 | Task-aware queries from Stage 3-9 profiles (task, modality, label count, input size, language) and relevance ranking (pipeline tag, architecture family, popularity, recency, size) | PLANNED |
-| 10.3 | License and metadata intelligence: license normalisation (SPDX ids, "other", missing), commercial / research / non-commercial flags, gated terms, base-model and dataset lineage, card completeness | PLANNED |
-| 10.4 | Competition compliance policy: ALLOWED / PROHIBITED / RESTRICTED / UNKNOWN from the competition spec (pretrained models, external data, license, size limits), UNKNOWN blocks use, audit trail | PLANNED |
-| 10.5 | Hardware fit: local GPU / CPU / RAM / disk profile, memory estimate per dtype and batch, fit verdict per model | PLANNED |
-| 10.6 | Discovery report, CLI and agent tool integration, orchestrator command, end-to-end tests, Stage 10 closeout | PLANNED |
+| 10.1 | Read-only discovery client, normalised model-card record, cache, offline mode, local weights source | READY |
+| 10.2 | Task-aware queries from Stage 3-9 profiles (task, modality, label count, input size, language) and relevance ranking (pipeline tag, architecture family, popularity, recency, size) | READY |
+| 10.3 | License and metadata intelligence: license normalisation (SPDX ids, "other", missing), commercial / research / non-commercial flags, gated terms, base-model and dataset lineage, card completeness | READY |
+| 10.4 | Competition compliance policy: ALLOWED / PROHIBITED / RESTRICTED / UNKNOWN from the competition spec (pretrained models, external data, license, size limits), UNKNOWN blocks use, audit trail | READY |
+| 10.5 | Hardware fit: local GPU / CPU / RAM / disk profile, memory estimate per dtype and batch, fit verdict per model | READY |
+| 10.6 | Discovery report, CLI and agent tool integration, orchestrator command, end-to-end tests, Stage 10 closeout | READY |
 
 Competition compliance is a cross-stage concern (ROADMAP, Competition
-Compliance). Until Phase 10.4 is implemented and verified, every record
-says `competition_status = UNKNOWN`, and UNKNOWN is never permission.
+Compliance). A discovery record starts with `competition_status = UNKNOWN`
+until the Phase 10.4 policy check is run, and UNKNOWN is never permission.
 
 ## Phase 10.1 - Discovery Client and Model-Card Record
 
@@ -141,7 +140,7 @@ agent tools, orchestrator command, other model hubs.
 
 ## Phase 10.2 - Task-Aware Discovery and Ranking
 
-Status: DRAFT (Stage 10 is NOT READY; Phase 10.3 and later are not started).
+Status: READY.
 
 ### Modules
 
@@ -216,7 +215,7 @@ for item in report.ranking.ranked:
 
 ## Phase 10.3 - License and Metadata Review
 
-Status: DRAFT (Stage 10 is NOT READY; Phase 10.4 and later are not started).
+Status: READY.
 
 This is a transparent heuristic, not legal advice. Read the license text
 and the competition rules before using a model.
@@ -282,7 +281,7 @@ Rules:
 
 ## Phase 10.4 - Competition Compliance Policy
 
-Status: DRAFT (Stage 10 is NOT READY; Phase 10.5 and later are not started).
+Status: READY.
 
 The policy applies the rules that YOU write into a policy file from the
 official competition rules. The assistant does not read or guess the
@@ -343,7 +342,7 @@ or UNKNOWN result in another area.
 
 ## Phase 10.5 - Hardware Fit Check
 
-Status: DRAFT (Stage 10 is NOT READY; Phase 10.6 is not started).
+Status: READY.
 
 Rough rules of thumb, confidence low. Hardware data stays on this
 machine; it is never put in a Hub query.
@@ -404,19 +403,7 @@ formula, reasons, and warnings.
 
 ## Phase 10.6 - Combined Report, Agent Tools and Orchestrator
 
-Status: DRAFT. Stage 10 stays NOT READY until the separate script
-`mark_stage10_ready.ps1` is run with a passing full regression.
-
-### Phase status (supersedes the plan table at the top of this file)
-
-| Phase | Scope | Status |
-|---|---|---|
-| 10.1 | Discovery client, model-card record, cache, offline mode, local weights | DRAFT |
-| 10.2 | Task-aware queries and relevance ranking | DRAFT |
-| 10.3 | License and metadata review (heuristic, not legal advice) | DRAFT |
-| 10.4 | Competition compliance policy (user-filled policy file) | DRAFT |
-| 10.5 | Hardware fit check | DRAFT |
-| 10.6 | Combined report, one-stop CLI, agent tools, orchestrator command | DRAFT |
+Status: READY.
 
 ### Combined report
 

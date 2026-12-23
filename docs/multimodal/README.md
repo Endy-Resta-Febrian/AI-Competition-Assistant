@@ -1,7 +1,7 @@
 # Multimodal Intelligence (Stage 9)
 
-Status: Phase 9.1 (loader and profiler) is implemented. Phase 9.2 and
-later are not started. Stage 9 is NOT READY.
+Status: READY since 2026-12-10. The full regression on the project machine
+passed 1,887 tests with 9 skipped. Evidence: [Stage 9 checkpoint](../checkpoints/phase-9-multimodal-2026-12-10.md).
 
 ## Phase 9.1 - Loader and Profiler
 
@@ -357,8 +357,7 @@ mtime) before and after; `originals_unchanged` reports the result.
   tokenisation here.
 - Exact-content grouping only (same as 9.1); near duplicates can still
   cross splits.
-- Not wired into the orchestrator or agent tools. Synthetic tests only;
-  Stage 9 is NOT READY.
+- Synthetic tests only.
 
 ## Phase 9.3 - Classic Feature Extraction
 
@@ -457,8 +456,7 @@ table always has the same columns. With `zero`, a model can only tell
 - The A/V correlation uses the clip motion series; it is 0.0 when either
   series is constant (for example with a single frame).
 - Feature selection and model training are out of scope (Phase 9.4+).
-- Synthetic tests only; not wired into the orchestrator or agent tools.
-  Stage 9 is NOT READY.
+- Synthetic tests only.
 
 ## Phase 9.4 - Classic Fusion Baselines
 
@@ -549,8 +547,8 @@ Options: `--late-model`, `--late-methods mean,weighted,stacking`,
   a softmax for fusion.
 - Best-experiment selection on VALID is optimistic; no separate holdout.
 - `test_predictions.csv` is not a competition submission (no format
-  mapping); not wired into the orchestrator or agent tools.
-- Synthetic tests only. Stage 9 is NOT READY.
+  mapping); Phase 9.6 writes the submission.
+- Synthetic tests only.
 
 ## Phase 9.5 - Neural Fusion
 
@@ -647,7 +645,7 @@ returns exit code 2 with a clear message when PyTorch is missing.
   encoder from Stage 7/8 is used here.
 - No hyperparameter search; small datasets often favour Phase 9.4.
 - Classification only; best variant chosen on VALID (optimistic).
-- Not wired into the orchestrator or agent tools. Stage 9 is NOT READY.
+- Synthetic tests only.
 
 ## Phase 9.6 - End-to-End Pipeline, Submission and Integration
 
@@ -736,6 +734,3 @@ Outputs: `pipeline_report.json`, `summary.txt`, `evaluation.json`,
 - The agent tools are read-only; the pipeline is started by the user.
 - Tests use synthetic data; no claim about real-world or leaderboard
   accuracy.
-
-Stage 9 status: NOT READY until the full regression passes on the
-project machine; then run `mark_stage9_ready.ps1` (separate script).

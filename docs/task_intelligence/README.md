@@ -1,6 +1,12 @@
 # Multi-Table Task Intelligence (Phase 19)
 
-Status: DRAFT until the full regression has passed after installing Phase 19.
+Status: IN PROGRESS. Phases 19.1 to 19.10 are installed. The full regression
+after 19.10 passed 2,712 tests with 10 skipped on the project machine
+(2026-12-17). The best submission so far is a `core-3` LightGBM run: Macro F1
+0.6113 on the internal holdout and 0.5869 public / 0.5854 private on the
+leaderboard (see the [Task 1 results](ARKAVIDIA11_TASK1_HASIL.md)). Still open:
+a full-data `cv` run (Phase 19.10) and Tasks 2 to 4.
+
 Needs Phase 18.6. New package `src/task_intelligence`, agent tools
 `src/agent/task_tools.py` and the `/task` command of the orchestrator;
 `src/agent/tools.py` and `src/orchestrator/app.py` get anchored patches.
@@ -131,7 +137,7 @@ and `task_spec_show` (a saved `understand` result).
   `route_segments.segmen_hub_id -> hubs` found by value although the names
   differ; `TANPA_PROMO` reported;
 * builder on 20 000 shipments: all 206 columns of
-  `deliveries\arkavidia11\task1\task1_baseline.py` reproduced with identical
+  `scripts\arkavidia11\task1_baseline.py` reproduced with identical
   values (other prefixes), plus 16 `courier_hub_*` columns;
 * OCR of the 5-page screenshot PDF: id, target, all 7 classes and Macro F1
   found by code alone.
@@ -333,8 +339,11 @@ table for the gap pivot. Cross features are cached in `cache/cross_<key>_cross-1
 
 Quick check on a sample (the customer overlap is small on a sample, so the gain is understated):
 `python -m src.task_intelligence train --out <folder> --data <data> --sample-rows 40000 --feature-set core-3 --rounds 150`.
+On the full Task 1 data (549 features, 443 iterations, 2711 s) core-3 reached Macro F1 0.6093 argmax / 0.6113 tuned, accuracy 0.699
+and log loss 0.846 on the holdout. The leaderboard gave 0.58693 public / 0.58536 private.
+
 The generated notebook of a core-3 run contains the code of `cross_features` next to `pipeline_core`, so it runs without this
-repository. `RETRAIN = True` trains one LightGBM model into a separate `retrained` folder and leaves the saved models alone.
+repository. Executed on the full data, it wrote a submission with the same SHA-256 as the original run (2026-12-23). `RETRAIN = True` trains one LightGBM model into a separate `retrained` folder and leaves the saved models alone.
 
 ## K-fold out-of-fold training and blend: `cv` (Phase 19.10)
 

@@ -6,21 +6,19 @@ files only, a submission ledger, and blending of runs weighted by the
 validation split. Nothing is uploaded and no cloud service is used; the
 test labels are never used.
 
-Status: IN PROGRESS (NOT READY). `README.md` and `docs/ROADMAP.md` are
-not changed by the Phase 14.x installers; Stage 14 can only be marked
-READY by a separate mark script after the last phase passes a full
-regression. Stage 13 is READY.
+Status: READY since 2026-12-11. The full regression on the project machine
+passed 2,286 tests with 10 skipped. Evidence: [Stage 14 checkpoint](../checkpoints/phase-14-prediction-submission-2026-12-11.md).
 
 ## Stage 14 plan
 
 | Phase | Content | Status |
 |---|---|---|
-| 14.1 | Prediction contract: spec, source-run checks, test data checks, test prediction file | DRAFT |
-| 14.2 | Inference adapters per modality: dry run, resources, predictor, batch and resume, determinism check | PLANNED |
-| 14.3 | Mapping to the `sample_submission` format (id and target columns, label mapping, per task) | PLANNED |
-| 14.4 | Submission validation and guard (rows, NaN, label domain, distribution shift, duplicates) | PLANNED |
-| 14.5 | Submission ledger and blending of runs (weights from validation only) | PLANNED |
-| 14.6 | Combined report, agent tools, orchestrator command, close-out | PLANNED |
+| 14.1 | Prediction contract: spec, source-run checks, test data checks, test prediction file | READY |
+| 14.2 | Inference adapters per modality: dry run, resources, predictor, batch and resume, determinism check | READY |
+| 14.3 | Mapping to the `sample_submission` format (id and target columns, label mapping, per task) | READY |
+| 14.4 | Submission validation and guard (rows, NaN, label domain, distribution shift, duplicates) | READY |
+| 14.5 | Submission ledger and blending of runs (weights from validation only) | READY |
+| 14.6 | Combined report, agent tools, orchestrator command, close-out | READY |
 
 ## Phase 14.1 - Prediction Contract
 
@@ -92,12 +90,10 @@ Decisions:
 - a test id that is a train or validation row of the training data is a
   FAIL, not a warning
 
-Still required on the project machine: the installer's targeted tests
-and the full regression.
 
 ## Phase 14.2 - Inference Adapters, Resume and Determinism
 
-Status: DRAFT. Needs Phase 14.1 installed. Module
+Status: READY. Needs Phase 14.1 installed. Module
 `src/prediction_submission/inference.py`. Standard library only; no
 network; no upload. The shared layer never loads a model: the *loader*
 you name does, and the layer owns everything around it (dry run,
@@ -172,7 +168,7 @@ Tests: `tests/test_prediction_submission_inference.py` (19 tests).
 
 ## Phase 14.3 - Mapping to the Submission Format
 
-Status: DRAFT. Needs Phase 14.2 installed. Module
+Status: READY. Needs Phase 14.2 installed. Module
 `src/prediction_submission/mapping.py`. Standard library only; the result
 is a local file, nothing is uploaded.
 
@@ -232,7 +228,7 @@ Tests: `tests/test_prediction_submission_mapping.py` (13 tests).
 
 ## Phase 14.4 - Submission Validation and Guard
 
-Status: DRAFT. Needs Phase 14.3 installed. Module
+Status: READY. Needs Phase 14.3 installed. Module
 `src/prediction_submission/validation.py`. Standard library only; nothing
 is uploaded; the only file written is `submission_validation.json`.
 
@@ -269,7 +265,7 @@ Tests: `tests/test_prediction_submission_validation.py` (11 tests).
 
 ## Phase 14.5 - Submission Ledger and Blending
 
-Status: DRAFT. Needs Phase 14.4 installed. Modules
+Status: READY. Needs Phase 14.4 installed. Modules
 `src/prediction_submission/ledger.py` and `blend.py`. Nothing is
 uploaded and no cloud service is used. Test labels are never used.
 
@@ -327,9 +323,7 @@ Tests: `tests/test_prediction_submission_ledger.py` (12 tests).
 
 ## Phase 14.6 - One-Stop Report, Agent Tools and Orchestrator (Stage 14 close-out)
 
-Status: DRAFT until the Stage 14 mark script is run (see
-`mark_stage14_ready.ps1` and the Stage 14 decision in the Phase 14
-checkpoint). Needs Phase 14.5 installed. Standard library only; nothing
+Status: READY. Needs Phase 14.5 installed. Standard library only; nothing
 is predicted, uploaded or changed by the report, the agent tools or the
 command.
 

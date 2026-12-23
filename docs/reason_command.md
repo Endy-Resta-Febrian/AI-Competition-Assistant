@@ -6,8 +6,17 @@
 membuka file lain, dan tidak menjalankan apa pun. Untuk bekerja di data pakai
 `/agent`.
 
-Prasyarat: profil `reasoning` ada di `config/models.json` (tambahkan dengan
-`deliveries\add_profile\add_reasoning_profile.ps1`).
+Prasyarat: profil `reasoning` ada di `config/models.json`. Profil ini tidak ada
+di konfigurasi bawaan repo. Unduh modelnya di LM Studio, cek id-nya dengan
+`lms ls`, lalu tambahkan blok ini di dalam `"profiles"`:
+
+```json
+"reasoning": {
+    "model": "qwen3-4b-instruct-2507",
+    "context_length": null,
+    "description": "Berpikir dan menulis (/reason)"
+}
+```
 
 ## Cara pakai
 
@@ -43,7 +52,7 @@ menjelaskan teks yang kamu berikan lewat `--file`, dan periksa angkanya. Catatan
 
 ## Kalau gagal
 
-* `Profil 'reasoning' tidak ada`: jalankan `add_reasoning_profile.ps1`.
+* `Profil 'reasoning' tidak ada`: tambahkan blok di bagian Prasyarat.
 * `Model '...' is not downloaded`: cek id dengan `lms ls`, perbaiki di `models.json`.
 * `/model auto off` membuat `/reason` tidak mengganti model; muat dulu dengan
   `/model use reasoning`.

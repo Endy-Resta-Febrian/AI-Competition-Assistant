@@ -145,6 +145,8 @@ Peningkatan keamanan yang perlu dipertimbangkan:
 
 Dokumen ini mencatat kondisi implementasi Agent Core berdasarkan pemeriksaan terakhir pada 9 November 2026.
 
+**Pembaruan 2026-12-23:** tool yang ditambahkan untuk Stage 9 sampai 19 dan tool CSV juga hanya membaca. Halaman chat punya kartu konfirmasi untuk perintah yang menulis atau menjalankan program; pengamannya dijelaskan di [dokumentasi chat](../ui/CHAT.md). Kontrol baru ini belum diaudit secara independen.
+
 Perubahan arsitektur dan kontrol keamanan harus diikuti dengan pembaruan dokumentasi serta pengujian regresi.
 
 Agent Core tetap dikategorikan sebagai infrastruktur pendukung lintas fase, bukan fase tersendiri dalam AI Competition Assistant v3.0 Master Roadmap.
