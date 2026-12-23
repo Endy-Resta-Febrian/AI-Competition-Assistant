@@ -42,7 +42,7 @@ from src.ui import chat_vision
 from src.ui import server as base_server
 from src.ui.state import UiError, default_repo_root, project_overview
 
-PHASE_18_7 = "18.36"
+PHASE_18_7 = "18.38"
 MAX_BODY = 16384
 MAX_MESSAGE = 4000
 PIN_CHARS = 6000        # most characters of all pinned context files together that are put into the agent history
@@ -59,7 +59,7 @@ LOCAL_COMMANDS = {
     "/image": ("/image FILE [pertanyaan]", "Jelaskan gambar dengan model vision (lokal)"),
     "/classify": ("/classify [KONTEKS] FOLDER [--audit]", "Klasifikasi folder gambar ke CSV baru; --audit membandingkan dengan label train"),
     "/catatan": ("/catatan \"TEKS\" [--ke NOMOR_ATAU_NAMA]", "Tambahkan catatan ke konteks tersemat (disimpan di file .catatan.md di sampingnya; file konteks tidak diubah)"),
-    "/notebook": ("/notebook FOLDER_DATA [--ke FILE.ipynb] [--target KOLOM] [--id KOLOM]", "Buat notebook dasar (file .ipynb baru, tidak dijalankan) dari folder data train/test"),
+    "/notebook": ("/notebook FOLDER_DATA [--ke FILE.ipynb] [--target KOLOM] [--id KOLOM] [--model hgb|lightgbm]", "Buat notebook dasar (file .ipynb baru, tidak dijalankan) dari folder data train/test"),
     "/pip": ("/pip cek NOTEBOOK.ipynb  |  /pip pasang NAMA ...", "Cek paket yang kurang untuk notebook, atau pasang paket dari daftar putih ke venv ini (selalu minta konfirmasi)"),
     "/sortir": ("/sortir HASIL.csv --gambar FOLDER --ke FOLDER_BARU [--min-confidence 0.9]", "Salin gambar train ke subfolder per label (tidak_pasti untuk yang ragu); gambar asli tidak diubah"),
     "/relabel": ("/relabel make|apply FILE.csv", "Buat file label bersih dari hasil audit (CSV baru, Anda yang memutuskan)"),

@@ -353,3 +353,9 @@ Keamanan: hanya nama biasa dari daftar putih (jupyterlab, pandas, numpy, scikit-
 ## Phase 18.37 - Notebook hemat memori
 
 Notebook yang dibuat `/notebook` kini aman untuk tabel besar (jutaan baris). Fitur disimpan sebagai float32, tabel mentah dibuang dari memori setelah fitur dibuat, validasi silang memakai contoh bertingkat (`MAX_ROWS_CV`, bawaan 200.000 baris), model akhir dilatih dengan contoh bertingkat (`MAX_ROWS_FIT`, bawaan 600.000 baris), dan prediksi test dilakukan per 100.000 baris. Kedua batas ada di sel konfigurasi; isi `None` untuk memakai semua baris bila RAM cukup. Notebook yang sudah dibuat tidak berubah: buat yang baru dengan `/notebook ... --ke NAMA_BARU.ipynb`.
+
+## Phase 18.38 - Gabung tabel dan LightGBM
+
+Perbaikan: tabel referensi yang ada di `train/` dan `test/` (misalnya pelanggan, kurir, hub) dulu ditumpuk sehingga kuncinya dobel dan isinya diringkas menjadi angka hitungan. Kini tabel yang sama persis dipakai sekali, baris kembar pada tabel referensi yang sebagian sama dibuang, dan kunci yang unik didahulukan. Notebook yang sudah dibuat tidak berubah: buat yang baru dengan `--ke NAMA_BARU.ipynb`.
+
+Baru: `/notebook FOLDER_DATA --model lightgbm` menulis model dasar LightGBM (bawaan `hgb`, yaitu HistGradientBoosting dari scikit-learn). Pasang pustakanya dengan `/pip pasang lightgbm`.

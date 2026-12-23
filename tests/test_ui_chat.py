@@ -1893,6 +1893,26 @@ class NotebookTests(unittest.TestCase):
         self.assertEqual(missing.handle("/notebook task1")[0]["kind"], "error")
         self.assertEqual(chat_fs.load_chat_config(self.repo)["notebook_dir"], None)
 
+    def test_model_choice_and_reference_tables(self):
+        from src.ui import chat_notebook as nb
+
+        def codes(model):
+            plan = nb.plan(self.files, ["task1", "--ke", f"m_{model}.ipynb", "--model", model])
+            return plan, "\n".join("".join(c["source"]) for c in json.loads(plan["text"])["cells"] if c["cell_type"] == "code")
+
+        plan, text = codes("hgb")
+        self.assertIn("HistGradientBoostingClassifier", text)
+        self.assertNotIn("lightgbm", text)                                                  # /pip cek must not ask for it
+        self.assertIn("a.equals(b)", text)                                                  # a table that is the same in train and test is used once
+        plan, text = codes("LightGBM")
+        self.assertIn("from lightgbm import", text)
+        self.assertNotIn("HistGradientBoosting", text)
+        self.assertNotIn("__MODEL", text)
+        compile(text, "cells", "exec")
+        self.assertIn("LightGBM", nb.card_text(plan))
+        with self.assertRaises(UiError):
+            nb.plan(self.files, ["task1", "--model", "xgboost"])
+
     def test_refusals(self):
         s = chat.ChatSession(self.repo, self.files, None, False, runner=fake_runner(self.repo))
         for cmd in ("/notebook", "/notebook nonexistent", "/notebook task1 --ke x.txt", "/notebook task1 --ke nofolder/x.ipynb",
@@ -1958,7 +1978,9 @@ class ActivityTests(unittest.TestCase):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def session(self, name):
-        state = os.path.join(self.state_dir, name + ".json")
+        folder = os.path.join(self.state_dir, name)                    # one folder per session: its activity log is not shared with other tests
+        os.makedirs(folder, exist_ok=True)
+        state = os.path.join(folder, "state.json")
         return chat.ChatSession(self.repo, self.files, None, False, runner=fake_runner(self.repo), vision=self.cfg,
                                 vision_client=ScriptedVision([]), state_path=state)
 
@@ -2016,7 +2038,7 @@ class ActivityTests(unittest.TestCase):
         event = [e for e in s.activity.events() if e["kind"] in ("audit", "classify")][-1]
         self.assertTrue(any(role == "context" for _, role in event["inputs"]))
         self.assertTrue(event["outputs"][0].endswith("act1.csv"))
-        self.assertTrue(os.path.isfile(os.path.join(self.state_dir, "chat_activity.jsonl")))
+        self.assertTrue(os.path.isfile(os.path.join(self.state_dir, "flow", "chat_activity.jsonl")))
         listing = s.handle("/aktivitas")[0]["text"]
         self.assertIn("aturan.md", listing)
         card = s.handle("/aktivitas hapus")[0]

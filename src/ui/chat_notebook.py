@@ -1,6 +1,6 @@
 """Phase 18.33b: write a NEW baseline notebook (.ipynb) for a folder of csv tables. Nothing is run and nothing is overwritten.
 
-``/notebook DATA_FOLDER [--ke FILE.ipynb] [--target KOLOM] [--id KOLOM]``
+``/notebook DATA_FOLDER [--ke FILE.ipynb] [--target KOLOM] [--id KOLOM] [--model hgb|lightgbm]``
     Without --ke the file goes to the folder named by ``notebook_dir`` in config/chat.json, or else next to the data folder.
     DATA_FOLDER holds ``train/`` and ``test/`` (same table names) and maybe shared tables and ``sample_submission.csv``. Only the
     first line (the header) of each csv is read here. The notebook is a fixed, tested skeleton, not text made up by a model: it loads
@@ -10,6 +10,7 @@
 """
 
 import csv
+import importlib.util
 import json
 import os
 
@@ -19,8 +20,8 @@ MAX_TABLES = 60
 
 
 def parse(args):
-    pos, opts, i = [], {"to": None, "target": None, "id": None}, 0
-    names = {"--ke": "to", "--target": "target", "--id": "id"}
+    pos, opts, i = [], {"to": None, "target": None, "id": None, "model": "hgb"}, 0
+    names = {"--ke": "to", "--target": "target", "--id": "id", "--model": "model"}
     while i < len(args):
         if args[i] in names and i + 1 < len(args):
             opts[names[args[i]]] = args[i + 1]
@@ -31,7 +32,10 @@ def parse(args):
             pos.append(args[i])
             i += 1
     if len(pos) != 1:
-        raise UiError("Pakai: /notebook FOLDER_DATA [--ke FILE.ipynb] [--target KOLOM] [--id KOLOM]")
+        raise UiError("Pakai: /notebook FOLDER_DATA [--ke FILE.ipynb] [--target KOLOM] [--id KOLOM] [--model hgb|lightgbm]")
+    opts["model"] = opts["model"].lower()
+    if opts["model"] not in MODELS:
+        raise UiError(f"model tidak dikenal: {opts['model'][:30]} (pilih: {', '.join(MODELS)})")
     return pos[0], opts
 
 
@@ -94,7 +98,9 @@ def plan(files, args, default_dir=None):
     if os.path.exists(out):
         raise UiError("the notebook already exists and is not overwritten; choose another --ke")
     return {"folder": folder, "output": out, "main": main, "target": target, "id": id_col,
-            "train": train, "test": test, "shared": shared, "text": build(folder, main, target, id_col)}
+            "train": train, "test": test, "shared": shared, "model": opts["model"],
+            "needs": "lightgbm" if opts["model"] == "lightgbm" and importlib.util.find_spec("lightgbm") is None else None,
+            "text": build(folder, main, target, id_col, opts["model"])}
 
 
 def card_text(p):
@@ -103,7 +109,10 @@ def card_text(p):
     lines.append(f"  Tabel utama: {p['main'] or '(belum ketemu, notebook mencarinya sendiri)'}   Target: {p['target'] or '(otomatis)'}   Kunci: {p['id'] or '(otomatis)'}")
     if p["main"] is None:
         lines.append("  Catatan  : target tidak terdeteksi dari header; tambahkan --target KOLOM bila perlu.")
-    lines.append("  Isi      : muat tabel, ringkasan, sebaran target, gabung tabel, model dasar scikit-learn, validasi silang, file submission.")
+    lines.append(f"  Model    : {MODELS[p['model']][3]}")
+    if p["needs"]:
+        lines.append(f"  Catatan  : {p['needs']} belum terpasang; pasang dulu dengan /pip pasang {p['needs']}")
+    lines.append("  Isi      : muat tabel, ringkasan, sebaran target, gabung tabel, model dasar, validasi silang, file submission.")
     return "\n".join(lines)
 
 
@@ -175,14 +184,22 @@ for name in shared:
         others[name] = shared[name]
 for name in train_t:
     if name != MAIN:
-        others[name] = pd.concat([train_t[name], test_t.get(name, pd.DataFrame())], ignore_index=True)
+        a, b = train_t[name], test_t.get(name, pd.DataFrame())
+        if a.equals(b):                       # tabel referensi yang sama persis di train dan test: pakai sekali saja
+            others[name] = a
+            continue
+        both = pd.concat([a, b], ignore_index=True)
+        first = a.columns[0]
+        if first != ID_COL and first in b.columns and a[first].is_unique and b[first].is_unique:
+            both = both.drop_duplicates()     # tabel referensi yang sebagian sama: buang baris kembar
+        others[name] = both
 
 
 def add_table(full, name, df):
     common = [c for c in df.columns if c in full.columns and c not in ("_split", TARGET)]
     if not common:
         return full, False
-    key = ID_COL if ID_COL in common else common[0]
+    key = ID_COL if ID_COL in common else next((c for c in common if df[c].is_unique), common[0])
     if df[key].is_unique:
         part = df.rename(columns={c: f"{name}__{c}" for c in df.columns if c != key})
         part = part.loc[:, [c for c in part.columns if c == key or c not in full.columns]]
@@ -223,6 +240,7 @@ for col in list(feat.columns):
 for col in feat.select_dtypes(exclude="number").columns:
     feat[col] = pd.Categorical(feat[col].astype(str)).codes
 feat = feat.replace([np.inf, -np.inf], np.nan)
+feat.columns = ["".join("_" if ch in '[]{}",:' else ch for ch in str(c)) for c in feat.columns]
 is_train = (full["_split"] == "train").values
 feat = feat.astype("float32")                      # separuh memori dibanding float64
 X_tr, X_te = feat[is_train], feat[~is_train]
@@ -235,7 +253,7 @@ gc.collect()
 """),
         md("## 5. Model dasar dan validasi silang"),
         code("""
-from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
+__MODEL_IMPORT__
 from sklearn.metrics import accuracy_score, classification_report, f1_score, mean_squared_error
 from sklearn.model_selection import KFold, StratifiedKFold
 
@@ -244,10 +262,10 @@ X_tr = X_tr.reset_index(drop=True)
 if IS_CLASS:
     classes = sorted(y.astype(str).unique())
     y_enc = y.astype(str).map({c: i for i, c in enumerate(classes)}).values
-    make = lambda: HistGradientBoostingClassifier(random_state=SEED, class_weight="balanced")
+    make = lambda: __MODEL_CLASSIFIER__
 else:
     y_enc = y.values.astype(float)
-    make = lambda: HistGradientBoostingRegressor(random_state=SEED)
+    make = lambda: __MODEL_REGRESSOR__
 
 
 def take(limit):
@@ -307,9 +325,21 @@ sub.head()
     ]
 
 
-def build(folder, main, target, id_col):
+MODELS = {
+    "hgb": ("from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor",
+            'HistGradientBoostingClassifier(random_state=SEED, class_weight="balanced")', "HistGradientBoostingRegressor(random_state=SEED)",
+            "HistGradientBoosting (scikit-learn)"),
+    "lightgbm": ("from lightgbm import LGBMClassifier, LGBMRegressor",
+                 'LGBMClassifier(random_state=SEED, class_weight="balanced", n_estimators=300, learning_rate=0.05, num_leaves=63, verbose=-1)',
+                 "LGBMRegressor(random_state=SEED, n_estimators=300, learning_rate=0.05, num_leaves=63, verbose=-1)", "LightGBM"),
+}
+
+
+def build(folder, main, target, id_col, model="hgb"):
     cells = []
+    imp, classifier, regressor, _ = MODELS[model]
     for n, (kind, src) in enumerate(_cells(folder, main, target, id_col)):
+        src = src.replace("__MODEL_IMPORT__", imp).replace("__MODEL_CLASSIFIER__", classifier).replace("__MODEL_REGRESSOR__", regressor)
         cell = {"cell_type": kind, "id": f"c{n:03d}", "metadata": {}, "source": src.splitlines(keepends=True)}
         if kind == "code":
             cell.update({"execution_count": None, "outputs": []})
