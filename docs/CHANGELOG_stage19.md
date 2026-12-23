@@ -42,3 +42,7 @@
 - Notebook core-3 berjalan tanpa repo.
 - Mode cv menyimpan model tiap fold, sehingga predict, notebook, dan report tidak perlu melatih ulang.
 - CatBoost ikut dilatih ulang dengan --refit.
+
+## Pembagian video per subjek (2026-12-23, PR 2)
+- `--group-from-folder` dan `--group-column` menjaga semua klip satu orang di sisi yang sama, train atau valid.
+- Dokumen: docs/video/README.md.

@@ -178,7 +178,7 @@ The last recorded full regression on the project machine passed 2,738 tests with
 ### Known limitations
 
 * Text, audio, video and multimodal pipelines support classification only. The text, audio and video pipelines run from their own commands, not from the assistant.
-* Automatic video splits group identical files but not people, so scores can be too high when one person appears in several clips.
+* Video splits keep each person on one side only when you ask for it, with `--group-from-folder` or `--group-column` ([guide](docs/video/README.md)). Without these options, scores can be too high when one person appears in several clips.
 * The vision model factory trains from scratch and rejects pretrained weights.
 * Most tests use small synthetic data. There is no continuous integration yet.
 * Small local models can misread text and images. Check their output before you rely on it.

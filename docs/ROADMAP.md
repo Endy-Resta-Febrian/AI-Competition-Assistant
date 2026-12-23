@@ -74,7 +74,7 @@ The next work is testing on real competition data and fixing what it shows. The 
 
 1. Record a full-data `cv` score for ARKAVIDIA 11 Task 1. Only a 40,000-row sample has been measured. See the [Task 1 results](task_intelligence/ARKAVIDIA11_TASK1_HASIL.md).
 2. Try the assistant on more real tasks and data types. See [real data tests](real_data_tests/README.md).
-3. Split video data by subject, so the same person does not appear in both training and validation. This is being worked on.
+3. Use the new per-subject video split (`--group-from-folder` or `--group-column`, merged on 2026-12-23) on real video data. See [Video](video/README.md).
 4. Run the full regression again after the chat and Phase 20 work. The last recorded full run is from 2026-12-18.
 5. Add continuous integration. The repository has no automated test run on GitHub yet.
 
