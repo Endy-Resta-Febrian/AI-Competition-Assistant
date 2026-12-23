@@ -113,7 +113,7 @@ class TestVisionGPUEndToEnd(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if not torch.cuda.is_available():
-            raise RuntimeError("CUDA unavailable.")
+            raise unittest.SkipTest("CUDA unavailable.")
 
         cls.device = "cuda:0"
         cls.previous_threads = torch.get_num_threads()

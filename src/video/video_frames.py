@@ -35,6 +35,7 @@ import math
 import shutil
 import struct
 import subprocess
+import tempfile
 from dataclasses import dataclass, field
 from importlib import import_module
 from importlib.util import find_spec
@@ -411,8 +412,15 @@ def _ffmpeg_frames(path, width, height, fps):
         "-map", "0:v:0", "-f", "rawvideo", "-pix_fmt", "rgb24",
         "-fps_mode", "passthrough", "-",
     ]
-    process = subprocess.Popen(command, stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE)
+    # stderr goes to a file: a pipe nobody reads fills up on a damaged video
+    # and ffmpeg then blocks forever.
+    log = tempfile.TemporaryFile()
+    try:
+        process = subprocess.Popen(command, stdout=subprocess.PIPE,
+                                   stderr=log)
+    except BaseException:
+        log.close()
+        raise
     frame_bytes = int(width) * int(height) * 3
     index = 0
     try:
@@ -430,12 +438,14 @@ def _ffmpeg_frames(path, width, height, fps):
             process.kill()
         except OSError:
             pass
-        stderr = process.stderr.read().decode("utf-8", "replace")
-        process.stderr.close()
         process.wait(timeout=_FFMPEG_TIMEOUT)
+        log.seek(0, io.SEEK_END)
+        log.seek(max(0, log.tell() - 4096))
+        stderr = log.read().decode("utf-8", "replace")
+        log.close()
         if index == 0:
             raise VideoDecodeError(
-                f"ffmpeg produced no frame: {stderr.strip()[:300]}")
+                f"ffmpeg produced no frame: {stderr.strip()[-300:]}")
 
 
 def _payload_to_rgb(decoder, payload):
@@ -560,6 +570,7 @@ def decode_clip(
             f"No decoder available for {record.get('container')} / "
             f"{record.get('video_codec')}. " + INSTALL_HINT)
     errors = []
+    decode_failed = False
     for name in order:
         flags = []
         try:
@@ -581,10 +592,11 @@ def decode_clip(
             errors.append(f"{name}: {type(exc).__name__}: {exc}")
             continue
         except VideoDecodeError as exc:
-            if decoder == "auto" and name == "builtin":
-                errors.append(f"{name}: {exc}")
-                continue
-            raise
+            if decoder != "auto":
+                raise
+            errors.append(f"{name}: {exc}")
+            decode_failed = True
+            continue
         frames = []
         original_size = None
         for _target, _index, _time, payload in chosen:
@@ -627,6 +639,9 @@ def decode_clip(
             flags=flags,
             stats=stats,
         )
+    if decode_failed:
+        raise VideoDecodeError(
+            "No decoder could read this file (" + "; ".join(errors) + ").")
     raise VideoDecoderMissingError(
         "No decoder could read this file ("
         + "; ".join(errors) + "). " + INSTALL_HINT)
