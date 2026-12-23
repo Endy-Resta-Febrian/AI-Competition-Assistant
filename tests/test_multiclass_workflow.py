@@ -129,6 +129,13 @@ class TestMulticlassWorkflow(MulticlassCase):
         self.assertIsNone(result.training_result)
         self.assertIn("class_columns", str(result.errors))
 
+    def test_mapper_leaves_two_class_log_loss_to_the_adapter(self):
+        result = self.run_flow(
+            self.spec("log_loss"), ["a", "b", "b"], ["target"]
+        )
+        self.assertEqual(result.status, WorkflowStatus.FAILED)
+        self.assertIn("fewer than three classes", str(result.errors))
+
     def test_two_classes_are_rejected_before_training(self):
         result = self.run_flow(
             self.spec("macro_f1"), ["a", "b", "b"], ["target"]

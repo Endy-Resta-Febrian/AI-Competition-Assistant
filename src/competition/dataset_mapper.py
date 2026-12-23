@@ -253,6 +253,7 @@ class DatasetMapper:
             writes_probability_columns(self.spec)
             and target_column in train.columns
             and id_column in submission.columns
+            and train[target_column].nunique() > 2
         ):
             try:
                 probability_columns(
