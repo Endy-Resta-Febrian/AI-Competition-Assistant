@@ -1911,7 +1911,25 @@ class NotebookTests(unittest.TestCase):
         compile(text, "cells", "exec")
         self.assertIn("LightGBM", nb.card_text(plan))
         with self.assertRaises(UiError):
-            nb.plan(self.files, ["task1", "--model", "xgboost"])
+            nb.plan(self.files, ["task1", "--model", "randomforest"])
+
+    def test_model_suggestion_writes_nothing(self):
+        from src.ui import chat_notebook as nb
+        s = chat.ChatSession(self.repo, self.files, None, False, runner=fake_runner(self.repo))
+        before = sorted(os.listdir(self.repo))
+        reply = s.handle("/notebook saran task1")[0]
+        self.assertEqual(reply["kind"], "notice")
+        self.assertIn("--model catboost", reply["text"])                                    # a tiny table
+        self.assertEqual(sorted(os.listdir(self.repo)), before)
+        self.assertEqual(nb.recommend({"rows": 1_200_000, "columns": 37, "text": 9})[0], "lightgbm")
+        self.assertEqual(nb.recommend({"rows": 70_000, "columns": 5, "text": 0})[0], "hgb")
+        self.assertEqual(nb.recommend(None)[0], "hgb")
+        self.assertIn("--model catboost", s.handle("/notebook task1 --ke s.ipynb")[0]["text"])
+        for model in ("xgboost", "catboost"):
+            plan = nb.plan(self.files, ["task1", "--ke", "x.ipynb", "--model", model])
+            for cell in json.loads(plan["text"])["cells"]:
+                if cell["cell_type"] == "code":
+                    compile("".join(cell["source"]), "cell", "exec")
 
     def test_refusals(self):
         s = chat.ChatSession(self.repo, self.files, None, False, runner=fake_runner(self.repo))

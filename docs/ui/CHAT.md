@@ -15,7 +15,7 @@ python -m src.ui.chat --root "D:\data-saya"      # lalu buka http://127.0.0.1:87
 | `/image`, atau jalur gambar di dalam pesan | Bertanya tentang gambar, bisa bersama dokumen | 18.9, 18.12 |
 | `/konteks`, `/catatan` | Menyematkan file atau PDF sebagai konteks, dan menambah catatan | 18.19 sampai 18.25, 18.32 |
 | `/classify` (`--audit`), `/relabel`, `/sortir` | Saran label gambar, tinjauan label, dan salin per label | 18.13 sampai 18.17, 18.29 |
-| `/notebook`, `/jupyter`, `/pip` | Membuat dan menjalankan notebook, memasang paket | 18.14, 18.34 sampai 18.38 |
+| `/notebook`, `/jupyter`, `/pip` | Membuat dan menjalankan notebook, memasang paket | 18.14, 18.34 sampai 18.39 |
 | `/aktivitas` | Riwayat pekerjaan penting | 18.27 |
 
 Setiap perintah yang menulis file atau menjalankan program meminta konfirmasi dulu. Bagian di bawah adalah catatan per fase.
@@ -380,3 +380,7 @@ Notebook yang dibuat `/notebook` kini aman untuk tabel besar (jutaan baris). Fit
 Perbaikan: tabel referensi yang ada di `train/` dan `test/` (misalnya pelanggan, kurir, hub) dulu ditumpuk sehingga kuncinya dobel dan isinya diringkas menjadi angka hitungan. Kini tabel yang sama persis dipakai sekali, baris kembar pada tabel referensi yang sebagian sama dibuang, dan kunci yang unik didahulukan. Notebook yang sudah dibuat tidak berubah: buat yang baru dengan `--ke NAMA_BARU.ipynb`.
 
 Baru: `/notebook FOLDER_DATA --model lightgbm` menulis model dasar LightGBM (bawaan `hgb`, yaitu HistGradientBoosting dari scikit-learn). Pasang pustakanya dengan `/pip pasang lightgbm`.
+
+## Phase 18.39 - Saran model
+
+`/notebook saran FOLDER_DATA` menyarankan model tanpa menulis file: LightGBM bila tabel utama sekitar 100.000 baris atau lebih, CatBoost bila di bawah 50.000, selain itu model bawaan (`hgb`). Kartu konfirmasi `/notebook` juga menampilkan saran ini. Pilihan `--model` sekarang `hgb`, `lightgbm`, `xgboost`, atau `catboost`. Saran dihitung dari ukuran file dan 200 baris pertama tabel utama; ini aturan praktis, bukan hasil uji, jadi bandingkan skor validasi silang sebelum memilih.
