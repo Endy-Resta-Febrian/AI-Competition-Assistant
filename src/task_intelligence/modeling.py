@@ -163,7 +163,7 @@ def train_run(out_dir, data_dir=None, sample_rows=None, valid_size=0.2, seed=42,
         idx_tr = train_test_split(np.arange(len(y)), test_size=valid_size, stratify=y, random_state=seed)[0]
         cw_arr = np.asarray(info["class_weights"])
         cmodel, pcat, cit = core.train_catboost(Xc, y, cats, idx_tr, idx_va, cw_arr, catboost_iters, cat_lr, cat_depth,
-                                                threads, seed, progress=say)
+                                                threads, seed, progress=say, refit=refit)
         enc["catboost"] = {"columns": cols, "cats": cats}
         n_l = len(models)
         weights = [(1.0 - cat_weight) / n_l] * n_l + [float(cat_weight)]

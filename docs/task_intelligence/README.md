@@ -305,7 +305,8 @@ reads the raw feature frame with text columns and the foreign keys (courier_id, 
 categoricals, so it builds its own ordered target statistics and is a different kind of model from LightGBM with
 out-of-fold target encoding. The model is saved as `model_catboost.joblib` (joblib) and listed with its weight in
 `model_meta.json`; `predict` and the notebook rebuild the same matrix from the saved column list. The notebook bundle
-copies the file and `requirements.txt` lists catboost. Runs without `--catboost-iters` are unchanged.
+copies the file and `requirements.txt` lists catboost. With `--refit` CatBoost is trained again on all rows with 10% more
+iterations, as LightGBM is; the reported score still comes from the holdout. Runs without `--catboost-iters` are unchanged.
 
 Measured on the Task 1 sample (same split, no language model anywhere): on 250k main and lookup rows LightGBM 0.5014,
 CatBoost 0.5060, blend 0.5097 (log loss 1.0626, 1.0610, 1.0536). With the full pipeline on 150k shipments (35 derived
@@ -332,7 +333,8 @@ table for the gap pivot. Cross features are cached in `cache/cross_<key>_cross-1
 
 Quick check on a sample (the customer overlap is small on a sample, so the gain is understated):
 `python -m src.task_intelligence train --out <folder> --data <data> --sample-rows 40000 --feature-set core-3 --rounds 150`.
-The generated notebook does not include core-3 (it embeds pipeline_core only); use `train` and `predict`.
+The generated notebook of a core-3 run contains the code of `cross_features` next to `pipeline_core`, so it runs without this
+repository. `RETRAIN = True` trains one LightGBM model into a separate `retrained` folder and leaves the saved models alone.
 
 ## K-fold out-of-fold training and blend: `cv` (Phase 19.10)
 
@@ -352,5 +354,7 @@ single holdout of `train` (whose estimate was optimistic: validation 0.611, lead
 * Resume: every (fold, model) result is saved in `DIR\cv_cache\<key>\` when it finishes; run the same command again to continue.
   `--only-folds 1` runs a single fold for a quick check (scores then cover that fold only).
 * Output: `DIR\runs\cv_<time>\` with `submission.csv`, `cv_report.json`, `oof_<model>.npy`, `test_<model>.npy`, `feature_importance.csv`.
-  There is no separate `predict` for a cv run: the submission is written at the end (the fold models are not kept).
+  The folder also holds every fold model (`model_<model>_fold<k>.*`) with the encoders of its fold, `encoders.joblib`,
+  `model_meta.json` and `valid_report.json`, so `predict`, `notebook` and `report` work on a cv run without training. A model
+  with blend weight 0 is not copied. A fold finished by an older version has no saved model and is trained again on resume.
 * RAM: each fold copies the frame once for the encoders; with 16 GB use `--threads 4` and do not run two runs at once.
