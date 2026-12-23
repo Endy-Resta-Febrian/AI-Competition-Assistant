@@ -83,15 +83,12 @@ def _settings_key(d):
     return hashlib.sha1(json.dumps(d, sort_keys=True, default=str).encode()).hexdigest()[:10]
 
 
-def load_frames(out, cfg, spec, sample_rows, feature_set, rebuild, chunk_rows, block_ids, pause, say):
+def load_frames(out, cfg, spec, sample_rows, feature_set, rebuild, chunk_rows, block_ids, pause, say,
+                fingerprint=None):
     """Same frames and caches as ``train`` (feature set core-1 and core-3 share the frame cache)."""
+    from src.task_intelligence.modeling import data_fingerprint, feature_cache_key
     cfg["feature_set"] = feature_set
-    parts = [cfg["plan"], cfg["tables"], sample_rows, core.FEATURE_VERSION]
-    if feature_set == "core-2":
-        parts.append(feature_set)
-    if cfg.get("derived"):
-        parts.append(cfg["derived"])
-    key = hashlib.sha1(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:10]
+    key = feature_cache_key(cfg, sample_rows, feature_set, fingerprint or data_fingerprint(cfg))
     cache = out / "cache" / f"features_{key}.pkl"
     if cache.is_file() and not rebuild:
         say(f"using cached features {cache}")
@@ -206,7 +203,7 @@ def run_cv(out_dir, data_dir=None, sample_rows=None, folds=5, seed=42, rounds=30
            models=("lgbm",), cat_iters=300, cat_lr=0.2, cat_depth=6, cat_gpu=False, xgb_rounds=0, xgb_lr=0.05,
            xgb_depth=7, xgb_gpu=False, rebuild=False, chunk_rows=core.CHUNK_ROWS, block_ids=core.BLOCK_IDS, pause=0.0,
            progress=None):
-    from src.task_intelligence.modeling import _classes, _tune_flag, make_config
+    from src.task_intelligence.modeling import _classes, _tune_flag, data_fingerprint, make_config
     say = progress or (lambda *_: None)
     out = Path(out_dir)
     cfg, spec = make_config(out, data_dir)
@@ -216,8 +213,9 @@ def run_cv(out_dir, data_dir=None, sample_rows=None, folds=5, seed=42, rounds=30
     classes, _ = _classes(cfg, spec, sample_rows)
     k = len(classes)
     cmap = {c: i for i, c in enumerate(classes)}
+    fingerprint = data_fingerprint(cfg)
     train, test, levels, state = load_frames(out, cfg, spec, sample_rows, feature_set, rebuild, chunk_rows, block_ids,
-                                             pause, say)
+                                             pause, say, fingerprint)
     y = train[cfg["target_column"]].astype(str).map(cmap).to_numpy().astype(int)
     groups = train[group_by].astype(str).to_numpy() if group_by else None
     if group_by and group_by not in train.columns:
@@ -230,7 +228,8 @@ def run_cv(out_dir, data_dir=None, sample_rows=None, folds=5, seed=42, rounds=30
     if "xgb" in models and xgb_rounds <= 0:
         xgb_rounds = 1500
     settings = {"v": CV_VERSION, "folds": folds, "seed": seed, "sample_rows": sample_rows, "group_by": group_by,
-                "feature_set": feature_set, "derived": cfg.get("derived"), "plan": cfg["plan"], "n": int(len(y))}
+                "feature_set": feature_set, "derived": cfg.get("derived"), "plan": cfg["plan"], "n": int(len(y)),
+                "data": fingerprint}
     # hyper-parameters go into the file name of each model, so adding CatBoost later keeps the finished LightGBM folds
     sig = {"lgbm": _settings_key([rounds, patience, lr, leaves, min_leaf]),
            "catboost": _settings_key([cat_iters, cat_lr, cat_depth]),

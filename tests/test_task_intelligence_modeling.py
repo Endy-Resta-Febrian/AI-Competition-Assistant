@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.task_intelligence import modeling, pipeline_core as core
+from src.task_intelligence import cv_blend, modeling, pipeline_core as core
 from src.task_intelligence.cli import main as task_main
 from src.task_intelligence.notebook import build_notebook, write_bundle
 from src.task_intelligence.pipeline import understand_task
@@ -94,6 +94,30 @@ class TrainTests(Base):
         (bad / "competition_spec.json").write_text(json.dumps(spec), encoding="utf-8")
         with self.assertRaises(ValueError):
             modeling.make_config(bad)
+
+
+class FeatureCacheTests(Base):
+    def test_changed_data_is_not_served_from_the_cache(self):
+        root, out = self.tmp / "data2", self.tmp / "out2"
+        shutil.copytree(self.root, root)
+        shutil.copytree(self.out, out, ignore=shutil.ignore_patterns("runs", "cache"))
+        cfg, spec = modeling.make_config(out, root)
+        load = lambda: cv_blend.load_frames(out, cfg, spec, None, "core-1", False, core.CHUNK_ROWS, core.BLOCK_IDS,
+                                            0.0, said.append)[0]
+        said = []
+        first = load()
+        said.clear()
+        pd.testing.assert_frame_equal(first, load())
+        self.assertTrue(any("using cached features" in s for s in said))
+        before = modeling.data_fingerprint(cfg)
+        path = Path(core.table_path(cfg, cfg["main_table"], "train"))
+        table = pd.read_csv(path)
+        table.loc[0, "status"] = "lost" if table.loc[0, "status"] != "lost" else "late"
+        table.to_csv(path, index=False)
+        self.assertNotEqual(before, modeling.data_fingerprint(cfg))
+        said.clear()
+        self.assertEqual(load().loc[0, "status"], table.loc[0, "status"])
+        self.assertFalse(any("using cached features" in s for s in said))
 
 
 class EncoderTests(Base):

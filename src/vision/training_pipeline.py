@@ -17,6 +17,10 @@ class VisionTrainingConfig:
     gradient_clip_norm: Optional[float] = 1.0
     ignore_index: Optional[int] = None
     early_stopping_patience: Optional[int] = None
+    lr_schedule: str = "constant"          # or "cosine" (per epoch)
+    warmup_epochs: int = 0
+    label_smoothing: float = 0.0           # classification only
+    restore_best: bool = True              # return the best epoch, not the last
 
     def __post_init__(self):
         if not isinstance(self.task_type, str) or not self.task_type.strip():
@@ -69,6 +73,36 @@ class VisionTrainingConfig:
                     "early_stopping_patience must be a positive integer or None."
                 )
 
+        if self.lr_schedule not in ("constant", "cosine"):
+            raise ValueError("lr_schedule must be 'constant' or 'cosine'.")
+
+        if (
+            not isinstance(self.warmup_epochs, int)
+            or isinstance(self.warmup_epochs, bool)
+            or self.warmup_epochs < 0
+        ):
+            raise ValueError("warmup_epochs must be a non-negative integer.")
+
+        if (
+            not isinstance(self.label_smoothing, (int, float))
+            or isinstance(self.label_smoothing, bool)
+            or not 0 <= self.label_smoothing < 1
+        ):
+            raise ValueError("label_smoothing must be in [0, 1).")
+
+        if not isinstance(self.restore_best, bool):
+            raise ValueError("restore_best must be a boolean.")
+
+    def learning_rate_factor(self, epoch: int) -> float:
+        """Multiplier of learning_rate for a 1-based epoch."""
+        if epoch <= self.warmup_epochs:
+            return epoch / (self.warmup_epochs + 1)
+        if self.lr_schedule == "constant":
+            return 1.0
+        done = epoch - self.warmup_epochs - 1
+        total = max(1, self.epochs - self.warmup_epochs)
+        return 0.01 + 0.99 * 0.5 * (1 + math.cos(math.pi * done / total))
+
 
 @dataclass
 class VisionTrainingResult:
@@ -96,6 +130,8 @@ class VisionTrainingPipeline:
         targets require boxes [N,4] and labels [N].
 
     Detection validation metrics must be supplied through validation_fn.
+    For the other tasks validation_fn is optional and replaces the
+    validation loss (lower is better, e.g. 1 - macro F1).
     """
 
     TASK_ALIASES = {
@@ -182,6 +218,7 @@ class VisionTrainingPipeline:
         task_type,
         device,
         ignore_index=None,
+        label_smoothing=0.0,
     ):
         import torch.nn.functional as F
 
@@ -304,7 +341,8 @@ class VisionTrainingPipeline:
                         "Classification labels must have shape [B]."
                     )
 
-                loss = F.cross_entropy(output, labels)
+                loss = F.cross_entropy(
+                    output, labels, label_smoothing=label_smoothing)
 
             else:
                 logits = self._extract_segmentation_logits(output)
@@ -398,6 +436,7 @@ class VisionTrainingPipeline:
                 task_type,
                 device,
                 config.ignore_index,
+                config.label_smoothing,
             )
 
             loss.backward()
@@ -571,10 +610,17 @@ class VisionTrainingPipeline:
 
         best_metric = None
         best_epoch = None
+        best_state = None
         epochs_completed = 0
         patience_counter = 0
 
         for epoch in range(1, config.epochs + 1):
+            learning_rate = (
+                config.learning_rate * config.learning_rate_factor(epoch)
+            )
+            for group in optimizer.param_groups:
+                group["lr"] = learning_rate
+
             train_loss, train_samples = self._train_epoch(
                 torch,
                 model,
@@ -589,24 +635,23 @@ class VisionTrainingPipeline:
             validation_samples = 0
 
             if val_loader is not None:
-                if task_type == "detection":
-                    if validation_fn is not None:
-                        model.eval()
-                        with torch.no_grad():
-                            value = validation_fn(model, val_loader, device)
+                if validation_fn is not None:
+                    model.eval()
+                    with torch.no_grad():
+                        value = validation_fn(model, val_loader, device)
 
-                        if (
-                            not isinstance(value, (int, float))
-                            or isinstance(value, bool)
-                            or not math.isfinite(value)
-                        ):
-                            raise ValueError(
-                                "validation_fn must return a finite lower-is-better number."
-                            )
+                    if (
+                        not isinstance(value, (int, float))
+                        or isinstance(value, bool)
+                        or not math.isfinite(value)
+                    ):
+                        raise ValueError(
+                            "validation_fn must return a finite lower-is-better number."
+                        )
 
-                        validation_metric = float(value)
+                    validation_metric = float(value)
 
-                else:
+                elif task_type != "detection":
                     validation_metric = self._evaluate_loss(
                         torch,
                         model,
@@ -621,6 +666,7 @@ class VisionTrainingPipeline:
                 "train_loss": train_loss,
                 "validation_metric": validation_metric,
                 "train_samples": train_samples,
+                "learning_rate": learning_rate,
             })
 
             epochs_completed = epoch
@@ -637,6 +683,11 @@ class VisionTrainingPipeline:
                 best_metric = validation_metric
                 best_epoch = epoch
                 patience_counter = 0
+                if config.restore_best:
+                    best_state = {
+                        key: value.detach().cpu().clone()
+                        for key, value in model.state_dict().items()
+                    }
             elif validation_metric is not None:
                 patience_counter += 1
 
@@ -677,6 +728,9 @@ class VisionTrainingPipeline:
             ):
                 print("Early stopping triggered.")
                 break
+
+        if best_state is not None and best_epoch != epochs_completed:
+            model.load_state_dict(best_state)
 
         return VisionTrainingResult(
             model=model,

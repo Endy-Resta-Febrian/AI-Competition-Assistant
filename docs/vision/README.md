@@ -21,6 +21,7 @@ The Vision subsystem supports image dataset inspection, annotation validation, t
 | `model_registry.py` | Registered architecture specifications |
 | `model_factory.py` | Model construction and device placement |
 | `model_recommender.py` | Candidate recommendations based on task, runtime, hardware, readiness, and pretrained policy |
+| `classification_baseline.py` | Classification baseline from a split manifest, compared with the majority class |
 | `training_pipeline.py` | Training, validation, early stopping, checkpoint creation |
 | `inference_pipeline.py` | Batch and loader inference |
 | `evaluation_pipeline.py` | Task metrics and JSON reports |
@@ -58,15 +59,26 @@ Segmentation: YOLO polygons, COCO polygons, COCO uncompressed RLE structural val
 
 The factory supports CPU, CUDA, and automatic device selection. Detection `num_classes` includes background.
 
-The current factory uses scratch initialization and rejects pretrained loading. The recommender recognizes `allowed`, `forbidden`, and `unknown`; unknown does not authorize pretrained recommendations. The recommender does not search Hugging Face, download models, install packages, load external checkpoints, or start training.
+The factory uses scratch initialization by default. ImageNet weights for MobileNetV3-Small and ResNet18 load only with `VisionModelFactory(pretrained_policy="allowed")`, that is, after the competition rules were checked; TorchVision downloads them once. The recommender recognizes `allowed`, `forbidden`, and `unknown`; unknown does not authorize pretrained recommendations. The recommender does not search Hugging Face, download models, install packages, load external checkpoints, or start training.
 
 Model discovery, recommendation and installation are handled by [Stage 10](../model_discovery/README.md), [Stage 11](../model_recommendation/README.md) and [Stage 12](../model_installation/README.md).
 
 ## 6. Training and Inference
 
-Training supports classification, detection, and segmentation. Implemented behavior includes AdamW, finite loss/gradient validation, optional gradient clipping, validation, early stopping when a metric is available, and atomic checkpoint writing. AMP/mixed precision is not exposed by the current training configuration.
+Training supports classification, detection, and segmentation. Implemented behavior includes AdamW, finite loss/gradient validation, optional gradient clipping, validation, early stopping when a metric is available, and atomic checkpoint writing. `fit()` returns the weights of the best validation epoch (`restore_best=False` keeps the last one). `lr_schedule="cosine"`, `warmup_epochs` and `label_smoothing` are optional, and `validation_fn` can replace the validation loss for every task. AMP/mixed precision is not exposed by the current training configuration.
 
 Inference produces classification logits/probabilities/predicted classes, detection boxes/labels/scores, or segmentation logits/predicted masks. Inference restores the model's previous train/evaluation mode.
+
+### Classification baseline
+
+```powershell
+python -m src.vision.classification_baseline --manifest split.csv --output runs\first --metric macro_f1
+```
+
+- The manifest needs an image path, `label` and `split`; `group_id` and `sha256` are checked for leakage. Test rows are counted but never opened.
+- `--metric` should be the competition metric. It selects the epoch, and for `accuracy` the predictions are also corrected back to the natural class mix.
+- `--pretrained-policy allowed` starts from ImageNet weights. Use it only when the rules permit pretrained models.
+- `summary.txt` compares the model with always predicting the majority class and warns when the model does not win.
 
 ## 7. Evaluation
 

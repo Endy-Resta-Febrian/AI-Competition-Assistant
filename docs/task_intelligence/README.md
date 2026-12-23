@@ -208,7 +208,8 @@ python -m src.task_intelligence notebook --run DIR\runs\run_... --out BUNDLE_DIR
 4. writes `runs\run_*`: `model.txt` (LightGBM text format), `encoders.joblib`,
    `model_meta.json`, `submission.csv` (sample submission order),
    `valid_report.json`, `feature_importance.csv`. Features are cached in
-   `cache\` (`--rebuild` ignores the cache).
+   `cache\`; the key includes a hash of the CSV contents, so changed data is
+   never served from an old cache (`--rebuild` forces a rebuild).
 
 `predict` loads the saved model and encoders and builds the test features
 again from the data folder; it never trains. Its output equals the
@@ -361,6 +362,7 @@ single holdout of `train` (whose estimate was optimistic: validation 0.611, lead
   (`oof_macro_f1_tuned_half_split`), the more honest number. The test prediction is the mean of the fold models, blended with the same
   weights and multipliers.
 * Resume: every (fold, model) result is saved in `DIR\cv_cache\<key>\` when it finishes; run the same command again to continue.
+  Folds computed from other data are not reused.
   `--only-folds 1` runs a single fold for a quick check (scores then cover that fold only).
 * Output: `DIR\runs\cv_<time>\` with `submission.csv`, `cv_report.json`, `oof_<model>.npy`, `test_<model>.npy`, `feature_importance.csv`.
   The folder also holds every fold model (`model_<model>_fold<k>.*`) with the encoders of its fold, `encoders.joblib`,
