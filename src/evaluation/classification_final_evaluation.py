@@ -5,6 +5,7 @@ import pandas as pd
 from sklearn.base import clone
 
 from src.evaluation.classification_metrics import ClassificationMetrics
+from src.evaluation.multiclass_metrics import MulticlassMetrics
 from src.evaluation.classification_model_comparison import (
     ClassificationTrainerInput,
 )
@@ -21,7 +22,7 @@ class ClassificationFinalEvaluationResult:
     pipeline: object
     model_input_type: str
     metrics: dict
-    probabilities: pd.Series
+    probabilities: pd.Series | pd.DataFrame    # one column per class for multiclass
     training_samples: int
     holdout_samples: int
     feature_count: int
@@ -127,16 +128,56 @@ class ClassificationFinalEvaluator:
 
         return classes
 
+    @staticmethod
+    def _validate_multiclass_classes(y, partition_name):
+        try:
+            classes = np.unique(y)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"Kelas target {partition_name} tidak valid."
+            ) from exc
+
+        if len(classes) < 3:
+            raise ValueError(
+                f"Target {partition_name} harus memiliki "
+                "minimal tiga kelas."
+            )
+
+        return classes
+
+    def _validate_audit_fraction(self, selection_result):
+        value = getattr(selection_result, "audit_fraction", None)
+
+        if (
+            isinstance(value, (bool, np.bool_))
+            or not isinstance(
+                value,
+                (int, float, np.integer, np.floating),
+            )
+            or not np.isfinite(value)
+            or not 0 < value <= 1
+            or not np.isclose(float(value), self.audit_fraction)
+        ):
+            raise ValueError(
+                "Audit fraction evaluator tidak sesuai "
+                "dengan hasil seleksi model."
+            )
+
     def evaluate(
         self,
         selection_result,
         training_result,
         preprocessing_result,
     ):
-        if getattr(selection_result, "task_type", None) != "binary":
+        task_type = getattr(selection_result, "task_type", None)
+
+        if task_type not in {"binary", "multiclass"}:
             raise ValueError(
-                "Final evaluator hanya mendukung klasifikasi biner."
+                "Final evaluator hanya mendukung klasifikasi "
+                "biner dan multikelas."
             )
+
+        multiclass = task_type == "multiclass"
 
         selected_model_name = getattr(
             selection_result,
@@ -149,29 +190,8 @@ class ClassificationFinalEvaluator:
                 "Nama model terpilih tidak tersedia."
             )
 
-        selection_audit_fraction = getattr(
-            selection_result,
-            "audit_fraction",
-            None,
-        )
-
-        if (
-            isinstance(selection_audit_fraction, (bool, np.bool_))
-            or not isinstance(
-                selection_audit_fraction,
-                (int, float, np.integer, np.floating),
-            )
-            or not np.isfinite(selection_audit_fraction)
-            or not 0 < selection_audit_fraction <= 1
-            or not np.isclose(
-                float(selection_audit_fraction),
-                self.audit_fraction,
-            )
-        ):
-            raise ValueError(
-                "Audit fraction evaluator tidak sesuai "
-                "dengan hasil seleksi model."
-            )
+        if not multiclass:
+            self._validate_audit_fraction(selection_result)
 
         required_training_attributes = [
             "models",
@@ -257,12 +277,18 @@ class ClassificationFinalEvaluator:
             [y_train, y_validation]
         )
 
-        expected_classes = self._validate_binary_classes(
+        validate_classes = (
+            self._validate_multiclass_classes
+            if multiclass
+            else self._validate_binary_classes
+        )
+
+        expected_classes = validate_classes(
             y_train_validation,
             "train + validation",
         )
 
-        holdout_classes = self._validate_binary_classes(
+        holdout_classes = validate_classes(
             y_holdout,
             "holdout",
         )
@@ -273,9 +299,11 @@ class ClassificationFinalEvaluator:
                 "dengan kelas train dan validation."
             )
 
-        positive_label = training_result.positive_label
+        positive_label = (
+            None if multiclass else training_result.positive_label
+        )
 
-        if not np.any(expected_classes == positive_label):
+        if not multiclass and not np.any(expected_classes == positive_label):
             raise ValueError(
                 "positive_label tidak ditemukan dalam target training."
             )
@@ -490,7 +518,7 @@ class ClassificationFinalEvaluator:
             fitted_classes == positive_label
         )
 
-        if len(positive_indices) != 1:
+        if not multiclass and len(positive_indices) != 1:
             raise ValueError(
                 "Posisi positive_label dalam classes_ tidak valid."
             )
@@ -535,23 +563,37 @@ class ClassificationFinalEvaluator:
                 "Jumlah probabilitas setiap baris harus sama dengan 1."
             )
 
-        positive_probabilities = probability_matrix[
-            :,
-            positive_indices[0],
-        ]
+        if multiclass:
+            metrics = MulticlassMetrics.calculate(
+                y_holdout,
+                probability_matrix,
+                labels=fitted_classes.tolist(),
+            )
 
-        metrics = ClassificationMetrics.calculate(
-            y_holdout,
-            positive_probabilities,
-            audit_fraction=self.audit_fraction,
-            positive_label=positive_label,
-        )
+            probabilities = pd.DataFrame(
+                probability_matrix,
+                index=X_holdout.index,
+                columns=fitted_classes.tolist(),
+            )
 
-        probabilities = pd.Series(
-            positive_probabilities,
-            index=X_holdout.index,
-            name="fraud_probability",
-        )
+        else:
+            positive_probabilities = probability_matrix[
+                :,
+                positive_indices[0],
+            ]
+
+            metrics = ClassificationMetrics.calculate(
+                y_holdout,
+                positive_probabilities,
+                audit_fraction=self.audit_fraction,
+                positive_label=positive_label,
+            )
+
+            probabilities = pd.Series(
+                positive_probabilities,
+                index=X_holdout.index,
+                name="fraud_probability",
+            )
 
         return ClassificationFinalEvaluationResult(
             selected_model_name=selected_model_name,

@@ -9,6 +9,12 @@ import tempfile
 import numpy as np
 import pandas as pd
 
+from src.competition.multiclass import (
+    probability_columns,
+    uses_multiclass,
+    writes_probability_columns,
+)
+
 
 @dataclass(frozen=True)
 class SubmissionGenerationResult:
@@ -47,10 +53,12 @@ class SubmissionEngine:
             spec, "prediction_column", None
         )
 
-        for name, value in (
-            ("id_column", id_column),
-            ("prediction_column", prediction_column),
-        ):
+        required = [("id_column", id_column)]
+
+        if not writes_probability_columns(spec):
+            required.append(("prediction_column", prediction_column))
+
+        for name, value in required:
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(
                     f"Competition {name} must be configured."
@@ -191,6 +199,54 @@ class SubmissionEngine:
 
         return numeric
 
+    @staticmethod
+    def _extract_labels(predictions, test_dataframe):
+        """Predicted classes; text labels are allowed."""
+        if not isinstance(predictions, pd.Series):
+            raise TypeError(
+                "Multiclass label predictions must be a pandas Series."
+            )
+
+        if not predictions.index.equals(test_dataframe.index):
+            raise ValueError(
+                "Prediction index/order must match test dataframe."
+            )
+
+        if predictions.isna().any():
+            raise ValueError(
+                "Submission predictions contain missing values."
+            )
+
+        return predictions.to_numpy()
+
+    @staticmethod
+    def _extract_probabilities(predictions, test_dataframe):
+        if not isinstance(predictions, pd.DataFrame):
+            raise TypeError(
+                "Multiclass probabilities must be a pandas DataFrame "
+                "with one column per class."
+            )
+
+        if not predictions.index.equals(test_dataframe.index):
+            raise ValueError(
+                "Prediction index/order must match test dataframe."
+            )
+
+        values = predictions.to_numpy(dtype=float)
+
+        if (
+            not np.isfinite(values).all()
+            or (values < 0).any()
+            or (values > 1).any()
+            or not np.allclose(values.sum(axis=1), 1.0, atol=1e-6)
+        ):
+            raise ValueError(
+                "Multiclass probabilities must be between 0 and 1 "
+                "and sum to 1 per row."
+            )
+
+        return values
+
     def build_submission(
         self,
         predictions,
@@ -213,19 +269,35 @@ class SubmissionEngine:
             id_column,
         )
 
-        if prediction_column not in sample_submission.columns:
+        if writes_probability_columns(spec):
+            values = self._extract_probabilities(
+                predictions,
+                test_dataframe,
+            )
+            prediction_column = probability_columns(
+                spec,
+                predictions.columns,
+                sample_submission.columns,
+                id_column,
+            )
+
+        elif prediction_column not in sample_submission.columns:
             raise ValueError(
                 f"Prediction column '{prediction_column}' is missing "
                 "from sample submission schema."
             )
 
-        values = self._extract_prediction_values(
-            predictions,
-            test_dataframe,
-            prediction_column,
-        )
+        elif uses_multiclass(spec):
+            values = self._extract_labels(predictions, test_dataframe)
 
-        if task_type == "classification":
+        else:
+            values = self._extract_prediction_values(
+                predictions,
+                test_dataframe,
+                prediction_column,
+            )
+
+        if task_type == "classification" and not uses_multiclass(spec):
             if (
                 (values < 0).any()
                 or (values > 1).any()
