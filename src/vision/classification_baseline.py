@@ -245,6 +245,7 @@ def run_classification_baseline(manifest, output, config=None, image_root=None,
     y = [valid_set.index[r["label"]] for r in valid]
 
     def validate(model, loader, device):
+        # The pipeline minimizes; printed and reported values are turned back.
         probabilities = _predict(model, loader, device) * prior
         return 1.0 - scores(y, probabilities.argmax(1), classes)[config.metric]
 
@@ -263,6 +264,7 @@ def run_classification_baseline(manifest, output, config=None, image_root=None,
             label_smoothing=config.label_smoothing),
         checkpoint_path=output / "model_best.pt",
         validation_fn=validate,
+        describe_metric=lambda value: f"validation {config.metric}={1.0 - value:.4f}",
         pretrained=config.pretrained,
     )
     device = next(result.model.parameters()).device
