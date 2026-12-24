@@ -989,6 +989,17 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(len(read_csv(out)), 6)
         os.remove(os.path.join(self.repo, "pics", "e.png"))
 
+    def test_rapikan_is_shown_and_used(self):
+        from unittest import mock
+        from src.ui import chat_classify as cc
+        plan = cc.plan(self.files, self.args("--rapikan", "--limit", "2", out="run_tidy.csv"), self.cfg)
+        self.assertIn("Rapikan", cc.card_text(plan))
+        with mock.patch.object(cc, "_tidy", side_effect=lambda image, side: image) as tidy:
+            job = cc.ClassifyJob(self.files, plan, self.cfg, ScriptedVision(['{"label": "A1"}'] * 2))
+            job.thread.join(10)
+        self.assertEqual((job.state, tidy.call_count), ("done", 2))
+        self.assertNotIn("Rapikan", cc.card_text(cc.plan(self.files, self.args(out="run_plain.csv"), self.cfg)))
+
     def test_job_stops_after_repeated_failures_and_can_cancel(self):
         from src.ui import chat_classify as cc
         plan = cc.plan(self.files, self.args(out="run_fail.csv"), self.cfg)
