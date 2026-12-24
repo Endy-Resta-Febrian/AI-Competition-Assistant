@@ -153,6 +153,56 @@ def _verify_file(path, sibling):
     return None
 
 
+def place_files(repo_id, revision, selected, destination, models_dir, make_entry, downloader=None, token=None):
+    """Download exactly ``selected``, check every file, move them to ``destination`` and register them.
+
+    ``make_entry(destination, files)`` builds the registry entry. On any problem
+    nothing is left behind and nothing is registered. Returns the entry.
+    """
+    destination = Path(destination)
+    partial = destination.with_name(destination.name + PARTIAL_SUFFIX)
+    if partial.exists():
+        raise InstallationError(f"leftover partial download: {partial} (remove it and run again)")
+    downloader = downloader if downloader is not None else default_downloader
+    partial.mkdir(parents=True)
+    moved = False
+    try:
+        try:
+            downloader(repo_id=repo_id, revision=revision, local_dir=str(partial),
+                       allow_patterns=[s.rfilename for s in selected], token=token)
+        except InstallationError:
+            raise
+        except Exception as error:
+            raise InstallationError(f"download failed: {type(error).__name__}: {_scrub(error, token)}") from error
+        cache = partial / ".cache"
+        if cache.exists():
+            shutil.rmtree(cache)
+        wanted = {s.rfilename: s for s in selected}
+        present = {p.relative_to(partial).as_posix(): p for p in partial.rglob("*") if p.is_file()}
+        problems = [f"missing after download: {n}" for n in sorted(set(wanted) - set(present))]
+        problems += [f"unexpected file: {n}" for n in sorted(set(present) - set(wanted))]
+        for name in sorted(set(wanted) & set(present)):
+            problem = _verify_file(present[name], wanted[name])
+            if problem:
+                problems.append(problem)
+        if problems:
+            raise InstallationError("verification failed: " + "; ".join(problems[:10]))
+        files = inventory(partial)
+        if destination.exists():
+            destination.rmdir()
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(partial, destination)
+        moved = True
+        entry = make_entry(destination, files)
+        add_entry(models_dir, entry)
+    except BaseException:
+        shutil.rmtree(partial, ignore_errors=True)
+        if moved:
+            shutil.rmtree(destination, ignore_errors=True)
+        raise
+    return entry
+
+
 def install_model(decision_dir, models_dir=DEFAULT_MODELS_DIR, online=False, execute=False, allow_pickle=False,
                   max_gb=None, disk_margin=DEFAULT_DISK_MARGIN, environ=None, api=None, downloader=None,
                   find_spec=None, free_bytes=_free_bytes):
@@ -214,47 +264,9 @@ def install_model(decision_dir, models_dir=DEFAULT_MODELS_DIR, online=False, exe
     if not execute:
         result["warnings"].append("nothing was downloaded; add --execute to download these files")
         return result
-    destination = Path(pre["destination"])
-    partial = destination.with_name(destination.name + PARTIAL_SUFFIX)
-    if partial.exists():
-        raise InstallationError(f"leftover partial download: {partial} (remove it and run again)")
-    downloader = downloader if downloader is not None else default_downloader
-    partial.mkdir(parents=True)
-    moved = False
-    try:
-        try:
-            downloader(repo_id=repo_id, revision=revision, local_dir=str(partial),
-                       allow_patterns=[s.rfilename for s in selected], token=token)
-        except InstallationError:
-            raise
-        except Exception as error:
-            raise InstallationError(f"download failed: {type(error).__name__}: {_scrub(error, token)}") from error
-        cache = partial / ".cache"
-        if cache.exists():
-            shutil.rmtree(cache)
-        wanted = {s.rfilename: s for s in selected}
-        present = {p.relative_to(partial).as_posix(): p for p in partial.rglob("*") if p.is_file()}
-        problems = [f"missing after download: {n}" for n in sorted(set(wanted) - set(present))]
-        problems += [f"unexpected file: {n}" for n in sorted(set(present) - set(wanted))]
-        for name in sorted(set(wanted) & set(present)):
-            problem = _verify_file(present[name], wanted[name])
-            if problem:
-                problems.append(problem)
-        if problems:
-            raise InstallationError("verification failed: " + "; ".join(problems[:10]))
-        files = inventory(partial)
-        if destination.exists():
-            destination.rmdir()
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(partial, destination)
-        moved = True
-        entry = build_entry(decision, manifest, destination, files, allow_pickle, source="hub")
-        add_entry(models_dir, entry)
-    except BaseException:
-        shutil.rmtree(partial, ignore_errors=True)
-        if moved:
-            shutil.rmtree(destination, ignore_errors=True)
-        raise
+    entry = place_files(repo_id, revision, selected, pre["destination"], models_dir,
+                        lambda path, files: build_entry(decision, manifest, path, files, allow_pickle, source="hub"),
+                        downloader, token)
     result.update({"mode": "downloaded", "downloaded": True, "registry_key": entry["key"], "format": entry["format"]})
     return result
 

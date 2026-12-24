@@ -24,6 +24,7 @@ secrets/
 *.key
 
 # Model weights and checkpoints
+/models/
 *.gguf
 *.safetensors
 *.pt

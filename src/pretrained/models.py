@@ -30,15 +30,17 @@ MODELS = {
 }
 
 
-def load(name, weights=None):
-    """(network, revision). ``weights`` is a local folder used instead of the Hub."""
+def load(name, weights=None, models_dir=None):
+    """(network, revision), from ``weights``, else the fetched models, else the Hub."""
+    from src.pretrained.store import locate
     try:
         from transformers import AutoModel
     except ImportError as exc:
         raise RuntimeError("Install transformers first: pip install transformers") from exc
-    source = str(weights) if weights else MODELS[name].repo
-    network = AutoModel.from_pretrained(source, local_files_only=bool(weights))
-    revision = getattr(network.config, "_commit_hash", None) or ""
+    name = str(weights) if weights else MODELS[name].repo
+    path, revision = locate(name, models_dir)
+    network = AutoModel.from_pretrained(path, local_files_only=bool(weights) or path != name)
+    revision = revision or getattr(network.config, "_commit_hash", None) or ""
     # An image-text model: only the image half is needed.
     return getattr(network, "vision_model", network).eval(), revision
 
