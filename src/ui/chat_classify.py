@@ -1,6 +1,6 @@
 """Phase 18.13: classify a folder of images into a NEW csv file from the chat page.
 
-``/classify KONTEKS.md FOLDER_GAMBAR [--output hasil.csv] [--classes A1,A2] [--limit N] [--resume]``
+``/classify KONTEKS.md FOLDER_GAMBAR [--output hasil.csv] [--classes A1,A2] [--limit N] [--resume] [--rapikan]``
 
 The context file holds the rules and the label codes (the images themselves carry no label). The classes are read
 from ``--classes`` or found by the vision model in the context file; they are shown on the confirmation card. Each image
@@ -74,14 +74,14 @@ def parse_classes(text):
 
 def parse_args(args, default_context=None):
     opts = {"output": None, "classes": None, "limit": None, "resume": False, "audit": False, "allow_test_folder": False,
-            "label_from": "auto"}
+            "rapikan": False, "label_from": "auto"}
     pos, i = [], 0
     while i < len(args):
         a = args[i]
         if a in ("--output", "--classes", "--limit", "--label-from") and i + 1 < len(args):
             opts[a[2:].replace("-", "_")] = args[i + 1]
             i += 2
-        elif a in ("--resume", "--audit", "--allow-test-folder"):
+        elif a in ("--resume", "--audit", "--allow-test-folder", "--rapikan"):
             opts[a[2:].replace("-", "_")] = True
             i += 1
         elif a.startswith("--"):
@@ -92,7 +92,7 @@ def parse_args(args, default_context=None):
     if len(pos) == 1 and default_context:
         pos = [default_context] + pos           # the file pinned with /konteks
     if len(pos) != 2:
-        raise UiError('Pakai: /classify [KONTEKS.md]  FOLDER_GAMBAR [--audit] [--output hasil.csv] [--classes A1,A2] [--limit N] [--resume]')
+        raise UiError('Pakai: /classify [KONTEKS.md]  FOLDER_GAMBAR [--audit] [--output hasil.csv] [--classes A1,A2] [--limit N] [--resume] [--rapikan]')
     if opts["label_from"] not in ("auto", "prefix", "folder"):
         raise UiError("--label-from must be auto, prefix or folder")
     if opts["label_from"] != "auto" and not opts["audit"]:
@@ -147,9 +147,20 @@ def _folder_is_test(folder):
     return [w for w in re.split(r"[^a-z0-9]+", folder.lower()) if w in TEST_WORDS]
 
 
+def _tidy(image, side):
+    """Straight, less noisy and larger copy of the image (src/vision/image_tidy.py)."""
+    from src.vision.image_tidy import tidy_image
+    return tidy_image(image, side)[0]
+
+
 def plan(files, args, cfg, client=None, default_context=None):
     """Check everything that can be checked now and find the classes. Nothing is written."""
     ctx_arg, folder_arg, opts = parse_args(args, default_context)
+    if opts["rapikan"]:
+        try:
+            import src.vision.image_tidy  # noqa: F401
+        except ImportError as error:
+            raise UiError(f"--rapikan needs numpy, scipy and Pillow ({error.name} is missing)")
     ctx_path = files.resolve(ctx_arg)
     if not os.path.isfile(ctx_path) or chat_vision.kind_of(ctx_path) != "doc":
         raise UiError("the context must be a text file (.md .txt ...)")
@@ -208,7 +219,7 @@ def plan(files, args, cfg, client=None, default_context=None):
     return {"audit": opts["audit"], "label_mode": label_mode, "originals": originals, "columns": columns,
             "context": context, "context_name": os.path.basename(ctx_path), "context_path": ctx_path, "context_cut": cut, "folder": folder, "images": todo,
             "total_in_folder": len(names), "already_done": len(done), "output": output, "classes": classes, "classes_source": source,
-            "resume": bool(done), "seconds_per_image": SECONDS_PER_IMAGE}
+            "resume": bool(done), "tidy": opts["rapikan"], "seconds_per_image": SECONDS_PER_IMAGE}
 
 
 def _span(s):
@@ -238,6 +249,7 @@ def card_text(p):
                if p["audit"] else []),
              f"  Gambar    : {len(p['images'])} akan diproses" + (f" ({p['already_done']} sudah ada di CSV, dilewati)" if p["already_done"] else "")
              + f" dari {p['total_in_folder']} di folder",
+             *(["  Rapikan   : ya (luruskan rotasi, hapus tepi hitam, kurangi bintik, perbesar; file asli tidak diubah)"] if p["tidy"] else []),
              f"  Kelas ({len(p['classes'])}, {p['classes_source']}): " + ", ".join(p["classes"]),
              f"  Output    : {p['output']}" + (" (dilanjutkan)" if p["resume"] else " (file baru)"),
              f"  Perkiraan : sekitar {_span(est)} (anggapan {p['seconds_per_image']} detik per gambar)", "",
@@ -282,7 +294,8 @@ class ClassifyJob:
                         self.state = "cancelled"
                         return
                     try:
-                        uri = chat_vision.encode_image(os.path.join(p["folder"], name), self.cfg["max_image_side"])[0]
+                        uri = chat_vision.encode_image(os.path.join(p["folder"], name), self.cfg["max_image_side"],
+                                                       _tidy if p["tidy"] else None)[0]
                         label, conf, reason, status = parse_answer(self.client.ask(prompt, [uri]), p["classes"])
                         fails = 0
                     except UiError as error:

@@ -94,8 +94,10 @@ def _looks_like_image(raw):
     return raw.startswith(_MAGIC) or (raw[:4] == b"RIFF" and raw[8:12] == b"WEBP")
 
 
-def encode_image(path, max_side):
-    """Return (data_uri, thumb_uri_or_None, (width, height) or None). Uses Pillow when it is installed."""
+def encode_image(path, max_side, prepare=None):
+    """Return (data_uri, thumb_uri_or_None, (width, height) or None). Uses Pillow when it is installed.
+
+    ``prepare(image, max_side)`` may return a changed copy to send instead; the file itself is only read."""
     with open(path, "rb") as fh:
         raw = fh.read(MAX_IMAGE_BYTES + 1)
     if len(raw) > MAX_IMAGE_BYTES:
@@ -120,6 +122,8 @@ def encode_image(path, max_side):
     size = image.size
     if image.mode not in ("RGB", "L"):
         image = image.convert("RGB")
+    if prepare is not None:
+        image = prepare(image, max_side)
 
     def jpeg(img, side, quality):
         copy = img.copy()

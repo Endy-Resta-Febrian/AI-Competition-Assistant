@@ -218,6 +218,16 @@ Untuk memeriksa apakah label di data TRAIN sudah sesuai dengan isi gambarnya. Mo
 
 Batas: hasil audit hanya sebaik model visionnya. Model 8B bisa keliru pada gambar yang halus atau berderau. Jadikan hasilnya daftar kandidat untuk dilihat sendiri, jangan hapus atau ubah label otomatis. Coba dulu dengan `--limit 50` dan lihat apakah baris `berbeda` memang masuk akal.
 
+### Merapikan gambar sebelum dilabeli (`--rapikan`)
+
+Tambahkan `--rapikan` pada `/classify` (dengan atau tanpa `--audit`) untuk gambar yang berotasi, bertepi hitam, berbintik, terlalu gelap atau pucat, atau kecil. Salinan yang sudah diluruskan dan dibersihkan dikirim ke model; file asli tidak diubah. Gambar tanpa masalah itu dibiarkan.
+
+Lihat dulu pengaruhnya pada 20 gambar acak:
+
+`python -m src.vision.image_tidy --images "D:\...\Semua_Gambar" --output "D:\...\banding.jpg"`
+
+Batas: gambar yang terbalik atau tercermin tidak dikenali, memperbesar tidak menambah detail, dan penghalusan bintik bisa menyamarkan kerusakan kecil. Bandingkan hasil audit dengan dan tanpa `--rapikan` pada gambar yang sama sebelum memakainya untuk semua.
+
 ## Phase 18.17 - Relabel dengan keputusan Anda
 
 Mengubah hasil audit (`/classify --audit`) menjadi file label baru tanpa menyentuh gambar maupun label asli. VLM hanya memberi saran; yang mengubah label adalah keputusan Anda, baris demi baris.

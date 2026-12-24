@@ -75,6 +75,8 @@ Inference produces classification logits/probabilities/predicted classes, detect
 python -m src.vision.classification_baseline --manifest split.csv --output runs\first --metric macro_f1
 ```
 
+- `--train-labels labels_final.csv` (from `/relabel apply`) replaces the labels of train
+  images only. Validation keeps its labels, so the score is comparable with earlier runs.
 - The manifest needs an image path, `label` and `split`; `group_id` and `sha256` are checked for leakage. Test rows are counted but never opened.
 - `--metric` should be the competition metric. It selects the epoch, and for `accuracy` the predictions are also corrected back to the natural class mix.
 - `--pretrained-policy allowed` starts from ImageNet weights. Use it only when the rules permit pretrained models.
