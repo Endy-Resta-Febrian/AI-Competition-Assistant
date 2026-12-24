@@ -56,9 +56,17 @@ class BaselineTest(unittest.TestCase):
     def test_beats_the_majority_class(self):
         manifest, _ = write_dataset(self.root)
         out = self.root / "run"
-        report = self.run_quiet(manifest, out, cb.ClassificationBaselineConfig(
-            model_id="resnet18", epochs=5, batch_size=16, image_size=32,
-            num_workers=0, device="cpu"), image_root=self.root)
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            report = cb.run_classification_baseline(manifest, out, cb.ClassificationBaselineConfig(
+                model_id="resnet18", epochs=5, batch_size=16, image_size=32,
+                num_workers=0, device="cpu"), image_root=self.root)
+        # Epoch lines show the score itself, not the minimized 1 - score.
+        lines = [x for x in printed.getvalue().splitlines() if x.startswith("Epoch ")]
+        shown = [float(x.rsplit("validation macro_f1=", 1)[1]) for x in lines]
+        np.testing.assert_allclose(
+            shown, [h["validation_metric"] for h in report["history"]], atol=1e-4)
+        self.assertEqual(max(shown), shown[report["best_epoch"] - 1])
         self.assertEqual(report["majority_class"], "Aman")
         self.assertTrue(report["beats_majority"]["macro_f1"], report["model"])
         self.assertTrue(report["beats_majority"]["accuracy"], report["model"])

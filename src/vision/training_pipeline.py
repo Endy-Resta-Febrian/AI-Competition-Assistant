@@ -537,6 +537,7 @@ class VisionTrainingPipeline:
         checkpoint_path=None,
         validation_fn: Optional[Callable] = None,
         pretrained: bool = False,
+        describe_metric: Optional[Callable[[float], str]] = None,  # text for the epoch line
     ) -> VisionTrainingResult:
         import torch
 
@@ -718,7 +719,11 @@ class VisionTrainingPipeline:
             print(
                 f"Epoch {epoch}/{config.epochs} | "
                 f"train_loss={train_loss:.6f} | "
-                f"validation_metric={validation_metric}"
+                + (
+                    f"validation_metric={validation_metric}"
+                    if describe_metric is None or validation_metric is None
+                    else describe_metric(validation_metric)
+                )
             )
 
             if (
