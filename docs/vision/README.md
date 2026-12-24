@@ -22,6 +22,8 @@ The Vision subsystem supports image dataset inspection, annotation validation, t
 | `model_factory.py` | Model construction and device placement |
 | `model_recommender.py` | Candidate recommendations based on task, runtime, hardware, readiness, and pretrained policy |
 | `classification_baseline.py` | Classification baseline from a split manifest, compared with the majority class |
+| `fold_finetune.py` | K-fold fine-tuning of a DINOv2 backbone, fold averaging, submission |
+| `image_groups.py` | Groups copies of one photo (rotated, mirrored, noisy) for a split without leaks |
 | `training_pipeline.py` | Training, validation, early stopping, checkpoint creation |
 | `inference_pipeline.py` | Batch and loader inference |
 | `evaluation_pipeline.py` | Task metrics and JSON reports |
@@ -81,6 +83,27 @@ python -m src.vision.classification_baseline --manifest split.csv --output runs\
 - `--metric` should be the competition metric. It selects the epoch, and for `accuracy` the predictions are also corrected back to the natural class mix.
 - `--pretrained-policy allowed` starts from ImageNet weights. Use it only when the rules permit pretrained models.
 - `summary.txt` compares the model with always predicting the majority class and warns when the model does not win.
+
+### K-fold fine-tuning (DINOv2)
+
+```powershell
+python -m src.vision.fold_finetune train --images Train --output runs\dinov2 --pretrained-policy allowed
+python -m src.vision.fold_finetune predict --run runs\dinov2 --images Test --sample sample_submission.csv --output submission.csv
+```
+
+Needs `transformers`; the backbone is downloaded once. Labels come from the folder names.
+
+- Copies of one photo stay in one fold. `copies_with_other_labels.csv` lists copies that
+  disagree on the label, so at least one of them is wrong.
+- The number of epochs is fixed, so the out-of-fold score is not helped by picking epochs.
+- `label_suspects.csv` lists images whose label a model that never saw them finds unlikely,
+  the least likely first. Labels are never changed.
+- Class weights for macro F1 are used only when they also help on folds they were not tuned on.
+- Running `train` again on the same folder continues with the first unfinished fold.
+- The probabilities of the folds are averaged. Do not train one classifier on features
+  of several fold models: every fold has its own feature space.
+- `predict --checkpoints FOLDER --classes A B C` averages `fold*.pt` files of a notebook
+  with the same model layout. `--classes` must be in the order used for training.
 
 ## 7. Evaluation
 
