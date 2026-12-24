@@ -112,6 +112,52 @@ def load_manifest(path, image_root=None):
     return train, valid, others
 
 
+def apply_train_labels(train, valid, path):
+    """Replace labels of train rows with reviewed ones; validation is left alone.
+
+    The CSV needs ``image`` (or ``filename``) and ``label``, as written by
+    ``/relabel apply``. Validation keeps the original labels, so scores stay
+    comparable with earlier runs. Returns (rows, summary).
+    """
+    with Path(path).open("r", encoding="utf-8-sig", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    name = next((c for c in ("image", "filename") if rows and c in rows[0]), None)
+    if name is None or "label" not in rows[0]:
+        raise ValueError("The label file needs the columns image (or filename) and label.")
+
+    def base(text):
+        return text.replace("\\", "/").rsplit("/", 1)[-1].lower()
+
+    reviewed = {}
+    for row in rows:
+        label = (row["label"] or "").strip()
+        if reviewed.setdefault(base(row[name]), label) != label:
+            raise ValueError(f"The label file has two labels for {row[name]}.")
+    known = {r["label"] for r in train}
+    unknown = {v for v in reviewed.values() if v not in known}
+    if unknown:
+        raise ValueError(f"Unknown labels in the label file: {sorted(unknown)}")
+    result, changes, matched = [], Counter(), 0
+    for row in train:
+        label = reviewed.get(base(row["file"]))
+        matched += label is not None
+        if label is not None and label != row["label"]:
+            changes[f"{row['label']} -> {label}"] += 1
+            row = {**row, "label": label}
+        result.append(row)
+    if not matched:
+        raise ValueError("No image of the label file is in the train split.")
+    lost = {r["label"] for r in valid} - {r["label"] for r in result}
+    if lost:
+        raise ValueError(f"The new labels leave no train image for: {sorted(lost)}")
+    skipped = sum(reviewed.get(base(r["file"]), r["label"]) != r["label"] for r in valid)
+    return result, {
+        "file": str(path), "train_images_matched": matched,
+        "train_labels_changed": sum(changes.values()), "changes": dict(changes),
+        "validation_changes_ignored": skipped,
+    }
+
+
 def sample_weights(rows, classes, balance):
     """Per-row weights and the class distribution they produce.
 
@@ -198,7 +244,7 @@ def _predict(model, loader, device):
 # ----------------------------------------------------------------------- run
 
 def run_classification_baseline(manifest, output, config=None, image_root=None,
-                                factory=None):
+                                factory=None, train_labels=None):
     import numpy as np
     import torch
     from torch.utils.data import DataLoader, WeightedRandomSampler
@@ -214,6 +260,9 @@ def run_classification_baseline(manifest, output, config=None, image_root=None,
     if output.exists() and any(output.iterdir()):
         raise FileExistsError(f"The output folder is not empty: {output}")
     train, valid, others = load_manifest(manifest, image_root)
+    relabel = None
+    if train_labels is not None:
+        train, relabel = apply_train_labels(train, valid, train_labels)
     classes = sorted({r["label"] for r in train})
     if len(classes) < 2:
         raise ValueError("At least two classes are required.")
@@ -299,7 +348,7 @@ def run_classification_baseline(manifest, output, config=None, image_root=None,
         "history": [{**h, "validation_metric": 1.0 - h["validation_metric"]}
                     for h in result.history],
         "model": model_scores, "majority_class": classes[top], "majority": majority,
-        "beats_majority": better, "warnings": warnings,
+        "train_relabel": relabel, "beats_majority": better, "warnings": warnings,
     }
     (output / "report.json").write_text(
         json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -325,6 +374,12 @@ def summary_text(report):
                      f"  {'better' if report['beats_majority'][m] else 'NOT better'}")
     lines += ["", "Recall per class:"]
     lines += [f"  {c}: {v:.4f}" for c, v in report["model"]["recall"].items()]
+    relabel = report.get("train_relabel")
+    if relabel:
+        lines += ["", f"Train labels changed: {relabel['train_labels_changed']}"]
+        lines += [f"  {pair}: {n}" for pair, n in sorted(relabel["changes"].items())]
+        lines.append("Validation labels kept as they were "
+                     f"({relabel['validation_changes_ignored']} suggested changes ignored).")
     lines += [f"WARNING: {w}" for w in report["warnings"]]
     return "\n".join(lines) + "\n"
 
@@ -335,6 +390,8 @@ def main(argv=None):
     p.add_argument("--manifest", required=True)
     p.add_argument("--output", required=True, help="new or empty folder")
     p.add_argument("--image-root", help="folder of the filename column")
+    p.add_argument("--train-labels", help="CSV with image and label (from /relabel apply); "
+                   "replaces labels of train images only")
     p.add_argument("--model", default=d.model_id, choices=("mobilenet_v3_small", "resnet18"))
     p.add_argument("--metric", default=d.metric, choices=METRICS)
     p.add_argument("--pretrained-policy", default=d.pretrained_policy,
@@ -359,7 +416,8 @@ def main(argv=None):
                 batch_size=a.batch_size, image_size=a.image_size, learning_rate=a.lr,
                 balance=a.balance, augment=not a.no_augment,
                 pretrained_policy=a.pretrained_policy, num_workers=a.workers,
-                device=a.device, seed=a.seed), a.image_root)
+                device=a.device, seed=a.seed), a.image_root,
+            train_labels=a.train_labels)
     except (ValueError, OSError, RuntimeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2

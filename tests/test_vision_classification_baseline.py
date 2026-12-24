@@ -79,6 +79,38 @@ class BaselineTest(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.run_quiet(manifest, out)
 
+    def test_reviewed_labels_change_train_only(self):
+        manifest, _ = write_dataset(self.root)
+        labels = self.root / "final.csv"
+        write_manifest(labels, [
+            {"image": "sub\\train_Aman_0.png", "label": "Rusak"},
+            {"image": "train_Aman_1.png", "label": "Aman"},
+            {"image": "validation_Aman_0.png", "label": "Rusak"},
+        ])
+        train, valid, _ = cb.load_manifest(manifest, self.root)
+        changed, info = cb.apply_train_labels(train, valid, labels)
+        self.assertEqual(info["changes"], {"Aman -> Rusak": 1})
+        self.assertEqual(info["train_images_matched"], 2)
+        self.assertEqual(info["validation_changes_ignored"], 1)
+        self.assertEqual(sum(a != b for a, b in zip(train, changed)), 1)
+        write_manifest(labels, [{"image": "train_Aman_0.png", "label": "rusak"}])
+        with self.assertRaisesRegex(ValueError, "Unknown labels"):
+            cb.apply_train_labels(train, valid, labels)
+        write_manifest(labels, [{"image": "other.png", "label": "Rusak"}])
+        with self.assertRaisesRegex(ValueError, "No image"):
+            cb.apply_train_labels(train, valid, labels)
+
+    def test_training_uses_and_reports_reviewed_labels(self):
+        manifest, _ = write_dataset(self.root)
+        labels = self.root / "final.csv"
+        write_manifest(labels, [{"image": "train_Aman_0.png", "label": "Rusak"}])
+        report = self.run_quiet(manifest, self.root / "run", cb.ClassificationBaselineConfig(
+            model_id="resnet18", epochs=1, batch_size=16, image_size=32,
+            num_workers=0, device="cpu"), image_root=self.root, train_labels=labels)
+        self.assertEqual(report["train_class_counts"]["Aman"], 43)
+        self.assertEqual(report["train_class_counts"]["Rusak"], 13)
+        self.assertIn("Aman -> Rusak: 1", cb.summary_text(report))
+
     def test_a_group_on_both_sides_is_refused(self):
         manifest, rows = write_dataset(self.root, (2, 2, 2), (1, 1, 1))
         rows[-3]["group_id"] = rows[0]["group_id"]
