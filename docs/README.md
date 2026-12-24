@@ -11,6 +11,7 @@ Technical documentation for AI Competition Assistant v3.0. Start with the [proje
 | [Web interface](ui/README.md) | Local pages for datasets, models, runs, experiments and knowledge |
 | [Chat page](ui/CHAT.md) | Slash commands, context files, image classification, notebooks (Indonesian) |
 | [Model switching](model_switching.md) | One model per task on a 6 GB GPU (Indonesian) |
+| [Frozen pretrained models: images and videos](pretrained/README.md) | Hugging Face features with a light classifier |
 | [Ask about images: `/vision`](vision_chat.md) | Local vision model (Indonesian) |
 | [Think and write: `/reason`](reason_command.md) | Local reasoning model (Indonesian) |
 | [File detection: `/auto`](auto_routing.md) | Sends a file path to the right tool (Indonesian) |
