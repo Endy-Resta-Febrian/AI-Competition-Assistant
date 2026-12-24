@@ -22,7 +22,7 @@ The Vision subsystem supports image dataset inspection, annotation validation, t
 | `model_factory.py` | Model construction and device placement |
 | `model_recommender.py` | Candidate recommendations based on task, runtime, hardware, readiness, and pretrained policy |
 | `classification_baseline.py` | Classification baseline from a split manifest, compared with the majority class |
-| `fold_finetune.py` | K-fold fine-tuning of a DINOv2 backbone, fold averaging, submission |
+| `fold_finetune.py` | K-fold fine-tuning of DINOv2, DINOv3 or SigLIP 2, blending, submission |
 | `image_groups.py` | Groups copies of one photo (rotated, mirrored, noisy) for a split without leaks |
 | `training_pipeline.py` | Training, validation, early stopping, checkpoint creation |
 | `inference_pipeline.py` | Batch and loader inference |
@@ -84,7 +84,7 @@ python -m src.vision.classification_baseline --manifest split.csv --output runs\
 - `--pretrained-policy allowed` starts from ImageNet weights. Use it only when the rules permit pretrained models.
 - `summary.txt` compares the model with always predicting the majority class and warns when the model does not win.
 
-### K-fold fine-tuning (DINOv2)
+### K-fold fine-tuning (DINOv2, DINOv3, SigLIP 2)
 
 ```powershell
 python -m src.vision.fold_finetune train --images Train --output runs\dinov2 --pretrained-policy allowed
@@ -104,6 +104,23 @@ Needs `transformers`; the backbone is downloaded once. Labels come from the fold
   of several fold models: every fold has its own feature space.
 - `predict --checkpoints FOLDER --classes A B C` averages `fold*.pt` files of a notebook
   with the same model layout. `--classes` must be in the order used for training.
+
+Different backbones often make different mistakes, so their average can be better than
+the best one:
+
+```powershell
+python -m src.vision.fold_finetune train --images Train --output runs\siglip2 --backbone siglip2 --same-folds-as runs\dinov2 --pretrained-policy allowed
+python -m src.vision.fold_finetune blend --runs runs\dinov2 runs\siglip2 --output runs\blend
+python -m src.vision.fold_finetune predict --run runs\blend --images Test --sample sample_submission.csv --output submission.csv
+```
+
+- `--backbone` is `dinov2`, `dinov3` or `siglip2`. For DINOv3, request access on
+  Hugging Face and sign in with `hf auth login` first.
+- `--same-folds-as` is required for a blend: otherwise one run has trained on images that
+  the other one is scored on.
+- `blend` scores every average of 2 to 5 runs and each run alone, and keeps the best. If
+  averaging does not help, the submission uses one run.
+- The score "chosen on other folds" is the fair one; the table is slightly optimistic.
 
 ## 7. Evaluation
 

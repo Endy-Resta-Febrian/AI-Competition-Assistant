@@ -1,4 +1,6 @@
 import csv
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -177,3 +179,100 @@ def test_command_line_needs_the_rules_checked(folder, capsys):
                     str(folder / "run")]) == 2
     assert "--pretrained-policy allowed" in capsys.readouterr().err
     assert not (folder / "run").exists()
+
+
+def test_blend_of_two_runs(folder):
+    log = []
+    options = {"device": "cpu", "backbone_loader": tiny, "log": log.append}
+    ff.run_train(folder / "train", folder / "a", CONFIG, **options)
+    other = ff.FoldConfig(**{**vars(CONFIG), "seed": 7, "backbone": "other"})
+    ff.run_train(folder / "train", folder / "b", other, **options, same_folds_as=folder / "a")
+    assert ([(r["file"], r["fold"]) for r in rows(folder / "a" / "folds.csv")]
+            == [(r["file"], r["fold"]) for r in rows(folder / "b" / "folds.csv")])
+    report = ff.run_blend([folder / "a", folder / "b"], folder / "blend", log=log.append)
+    assert [len(c["runs"]) for c in report["candidates"]].count(2) == 1
+    assert 0 < report["macro_f1_choice_on_other_folds"] <= report["candidates"][0]["macro_f1"] + 1e-9
+
+    # Whatever won, predicting with both members is the mean of the two runs.
+    path = folder / "blend" / "report.json"
+    path.write_text(json.dumps({**report, "members": [str(folder / "a"), str(folder / "b")]}))
+    predict = {"config": CONFIG, **options}
+    singles = [ff.run_predict(folder / "test", folder / f"{r}.csv", run=folder / r, **predict) for r in "ab"]
+    both = ff.run_predict(folder / "test", folder / "both.csv", run=folder / "blend", **predict)
+    np.testing.assert_allclose(both, np.mean(singles, 0), atol=1e-6)
+    assert not np.allclose(singles[0], singles[1])
+    with pytest.raises(ValueError, match="itself a blend"):
+        ff.run_blend([folder / "a", folder / "blend"], folder / "c")
+
+
+def fake_run(path, probabilities, y, folds):
+    path.mkdir()
+    names = ["x", "y"]
+    (path / "report.json").write_text(json.dumps({"classes": names}))
+    with open(path / "folds.csv", "w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["file", "label", "group", "fold"])
+        writer.writerows([i, names[c], i, f] for i, (c, f) in enumerate(zip(y, folds)))
+    for k in set(folds):
+        np.save(path / f"oof{k}.npy", probabilities[folds == k])
+
+
+def test_blend_keeps_only_what_helps_and_needs_equal_folds(tmp_path):
+    rng = np.random.default_rng(0)
+    y, folds = rng.integers(0, 2, 400), np.arange(400) % 4
+
+    def run(name, signal, folds=folds):
+        p = 1 / (1 + np.exp(-(signal * (y * 2 - 1) + rng.normal(size=400))))
+        fake_run(tmp_path / name, np.c_[1 - p, p], y, folds)
+        return tmp_path / name
+    good, equal, noise = run("good", 1.0), run("equal", 1.0), run("noise", 0.0)
+    log = []
+    report = ff.run_blend([good, equal, noise], tmp_path / "blend", log=log.append)
+    assert [Path(m).name for m in report["members"]] == ["good", "equal"]
+    assert ff.run_blend([good, noise], tmp_path / "one", log=log.append)["members"] == [str(good)]
+    assert "Averaging does not help" in log[-1]
+    with pytest.raises(ValueError, match="--same-folds-as"):
+        ff.run_blend([good, run("moved", 1.0, folds[::-1])], tmp_path / "bad")
+
+
+@pytest.mark.parametrize("kind", ["dinov2", "dinov3", "siglip2"])
+def test_real_architectures_train_only_the_last_blocks(kind, tmp_path):
+    """Tiny models with random weights, saved and loaded like the real ones."""
+    tf = pytest.importorskip("transformers")
+    size = {"hidden_size": 24, "num_hidden_layers": 3, "num_attention_heads": 2, "intermediate_size": 48}
+    if kind == "dinov2":
+        net = tf.Dinov2Model(tf.Dinov2Config(**size, image_size=32, patch_size=16))
+        frozen, trained, mean = "encoder.layer.1.", "encoder.layer.2.", ff.IMAGENET
+    elif kind == "dinov3":
+        net = tf.DINOv3ViTModel(tf.DINOv3ViTConfig(**size, image_size=32, num_register_tokens=4))
+        frozen, trained, mean = "model.layer.1.", "model.layer.2.", ff.IMAGENET
+    else:
+        net = tf.SiglipModel(tf.SiglipConfig(text_config={**size, "vocab_size": 50000},
+                                             vision_config={**size, "image_size": 32, "patch_size": 16}))
+        frozen, trained, mean = "encoder.layers.1.", "encoder.layers.2.", ff.HALF
+    net.half().save_pretrained(tmp_path / "net")
+    model = ff.build_model(ff.load_backbone(str(tmp_path / "net")), 3, 1)
+    assert model.normalization == mean
+    before = {n: p.clone() for n, p in model.named_parameters()}
+    images = [tmp_path / f"{i}.png" for i in range(8)]
+    for i, path in enumerate(images):
+        photo(i).save(path)
+    config = ff.FoldConfig(epochs=1, batch_size=4, image_size=32, num_workers=0)
+    ff.train_fold(model, ff.Images(images, [0, 1, 2, 0, 1, 2, 0, 1], 32), config, "cpu", 0, lambda _: None)
+    changed = {n for n, p in model.named_parameters() if not torch.equal(p, before[n])}
+    assert any(trained in n for n in changed) and not any(frozen in n for n in changed)
+    assert all(n.startswith("head.") or model.get_parameter(n).requires_grad for n in changed)
+    torch.save({"state": {n: v for n, v in model.state_dict().items()
+                          if model.get_parameter(n).requires_grad}}, tmp_path / "fold0.pt")
+    again = ff.build_model(ff.load_backbone(str(tmp_path / "net")), 3, 1)
+    ff.load_state(again, tmp_path / "fold0.pt")
+    probabilities = [ff.predict_probabilities(m, ff.Images(images, size=32), config, "cpu")
+                     for m in (model, again)]
+    np.testing.assert_allclose(*probabilities, atol=1e-6)
+
+
+def test_an_unknown_backbone_is_refused():
+    model = nn.Linear(2, 2)
+    model.config = SimpleNamespace(model_type="resnet", hidden_size=2)
+    with pytest.raises(ValueError, match="not supported"):
+        ff.build_model(model, 3, 1)

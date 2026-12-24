@@ -1,7 +1,14 @@
-"""Fine-tune a DINOv2 backbone on K folds and average the folds for the test set.
+"""Fine-tune a pretrained backbone on K folds and average the folds for the test set.
 
     python -m src.vision.fold_finetune train --images Train --output runs/dinov2 --pretrained-policy allowed
     python -m src.vision.fold_finetune predict --run runs/dinov2 --images Test --sample sample_submission.csv --output submission.csv
+
+``--backbone`` is ``dinov2`` (default), ``dinov3`` or ``siglip2``, a Hub name of one
+of these families, or a local folder. ``blend`` finds out whether averaging runs
+of different backbones helps; its output folder works as ``--run`` too:
+
+    python -m src.vision.fold_finetune train --images Train --output runs/siglip2 --backbone siglip2 --same-folds-as runs/dinov2 --pretrained-policy allowed
+    python -m src.vision.fold_finetune blend --runs runs/dinov2 runs/siglip2 --output runs/blend
 
 ``train`` takes the label from the folder name. Copies of one photo (rotated,
 mirrored, noisy) stay in one fold, see ``image_groups``. Only the last blocks of
@@ -25,11 +32,18 @@ import json
 import sys
 from collections import Counter
 from dataclasses import asdict, dataclass
+from itertools import combinations
 from pathlib import Path
 
-from src.vision.classification_baseline import IMAGENET, scores
+from src.vision.classification_baseline import HALF, IMAGENET, scores
 
 IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
+BACKBONES = {
+    "dinov2": "facebook/dinov2-base",
+    "dinov3": "facebook/dinov3-vitb16-pretrain-lvd1689m",     # access must be requested
+    "siglip2": "google/siglip2-base-patch16-224",
+}
+MAX_RUNS = 5
 
 
 @dataclass(frozen=True)
@@ -120,10 +134,11 @@ def copies_with_other_labels(files, labels, groups):
 class Images:
     """Images stretched to a square (picklable for workers)."""
 
-    def __init__(self, files, targets=None, size=224, augment=False):
+    def __init__(self, files, targets=None, size=224, augment=False, normalization=IMAGENET):
         self.files = [str(f) for f in files]
         self.targets = list(targets) if targets is not None else [0] * len(self.files)
         self.size, self.augment, self._transform = size, augment, None
+        self.normalization = normalization
 
     def __len__(self):
         return len(self.files)
@@ -137,7 +152,7 @@ class Images:
                 t.RandomHorizontalFlip(), t.RandomVerticalFlip(), t.RandomRotation(15),
                 t.ColorJitter(0.3, 0.3, 0.2, 0.05), t.RandomGrayscale(0.05),
             ]
-        return t.Compose(steps + [t.ToTensor(), t.Normalize(*IMAGENET)])
+        return t.Compose(steps + [t.ToTensor(), t.Normalize(*self.normalization)])
 
     def __getitem__(self, i):
         from PIL import Image, ImageOps
@@ -149,39 +164,64 @@ class Images:
 
 # --------------------------------------------------------------------- model
 
+def _anatomy(backbone):
+    """(blocks, layers after them, pools by itself, normalization) of a backbone."""
+    kind = getattr(backbone.config, "model_type", "")
+    if kind.startswith("siglip"):
+        return backbone.encoder.layers, [backbone.post_layernorm, backbone.head], True, HALF
+    if kind == "dinov3_vit":
+        return backbone.model.layer, [backbone.norm], False, IMAGENET
+    if hasattr(backbone, "encoder") and hasattr(backbone.encoder, "layer") and hasattr(backbone, "layernorm"):
+        return backbone.encoder.layer, [backbone.layernorm], False, IMAGENET
+    raise ValueError(f"Backbones of the type {kind or type(backbone).__name__} are not supported; "
+                     f"use {', '.join(BACKBONES)}.")
+
+
 def build_model(backbone, classes, unfreeze_blocks):
-    """Linear head on the class token and the mean patch token of ``backbone``."""
+    """Linear head on ``backbone``.
+
+    The DINO models give the class token and the mean patch token; SigLIP has its
+    own trained pooling layer.
+    """
     import torch
     from torch import nn
+
+    blocks, after, pooled, normalization = _anatomy(backbone)
 
     class Classifier(nn.Module):
         def __init__(self):
             super().__init__()
-            self.backbone = backbone
-            self.skip = 1 + getattr(backbone.config, "num_register_tokens", 0)
-            width = backbone.config.hidden_size * 2
+            self.backbone, self.normalization = backbone, normalization
+            self.skip = 1 + (getattr(backbone.config, "num_register_tokens", 0) or 0)
+            width = backbone.config.hidden_size * (1 if pooled else 2)
             self.head = nn.Sequential(nn.LayerNorm(width), nn.Linear(width, classes))
             nn.init.xavier_uniform_(self.head[1].weight)
             nn.init.zeros_(self.head[1].bias)
             for p in backbone.parameters():
                 p.requires_grad = False
-            for part in [*backbone.encoder.layer[-unfreeze_blocks:], backbone.layernorm]:
+            for part in [*blocks[-unfreeze_blocks:], *after]:
                 for p in part.parameters():
                     p.requires_grad = True
 
         def forward(self, x):
-            h = self.backbone(pixel_values=x).last_hidden_state
+            out = self.backbone(pixel_values=x)
+            if pooled:
+                return self.head(out.pooler_output)
+            h = out.last_hidden_state
             return self.head(torch.cat([h[:, 0], h[:, self.skip:].mean(1)], 1))
 
     return Classifier()
 
 
 def load_backbone(name):
+    import torch
     try:
         from transformers import AutoModel
     except ImportError as exc:
         raise RuntimeError("Install transformers first: pip install transformers") from exc
-    return AutoModel.from_pretrained(name)
+    # Training with mixed precision needs the stored weights in full precision.
+    model = AutoModel.from_pretrained(name, dtype=torch.float32)
+    return getattr(model, "vision_model", model)       # only the image half of SigLIP
 
 
 def load_state(model, path):
@@ -315,7 +355,15 @@ def _write_csv(path, header, rows):
         writer.writerows(rows)
 
 
-def _plan(output, images, classes, config, log):
+def _read_folds(run):
+    path = Path(run) / "folds.csv"
+    if not path.exists():
+        raise FileNotFoundError(f"No folds.csv in {run}")
+    with path.open(encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def _plan(output, images, classes, config, log, same_folds_as=None):
     """Files, labels, groups and folds; read back when the run is continued."""
     import numpy as np
     from sklearn.model_selection import StratifiedGroupKFold
@@ -333,8 +381,7 @@ def _plan(output, images, classes, config, log):
             item["config"] = {k: v for k, v in item["config"].items() if k != "num_workers"}
         if any(saved[k] != wanted[k] for k in wanted):
             raise ValueError(f"{output} holds a run with other settings; use a new folder.")
-        with path.open(encoding="utf-8", newline="") as handle:
-            rows = list(csv.DictReader(handle))
+        rows = _read_folds(output)
         log(f"Continuing the run in {output}")
         return ([r["file"] for r in rows], [r["label"] for r in rows],
                 np.array([int(r["group"]) for r in rows]),
@@ -345,14 +392,24 @@ def _plan(output, images, classes, config, log):
     files, labels, bad = drop_unreadable(files, labels)
     if outside or bad:
         log(f"Left out: {outside} outside a class folder, {len(bad)} unreadable")
-    log(f"{len(files)} images {dict(Counter(labels))}; looking for copies of one photo ...")
-    groups = np.asarray(group_images(files, config.copy_threshold))
-    sizes = np.bincount(groups)
-    log(f"{int(sizes[sizes > 1].sum())} images are copies in {int((sizes > 1).sum())} groups")
-    folds = np.zeros(len(files), int)
-    splitter = StratifiedGroupKFold(config.folds, shuffle=True, random_state=config.seed)
-    for k, (_, held) in enumerate(splitter.split(files, labels, groups)):
-        folds[held] = k
+    if same_folds_as is not None:
+        rows = _read_folds(same_folds_as)
+        if [(r["file"], r["label"]) for r in rows] != [(str(f), y) for f, y in zip(files, labels)]:
+            raise ValueError(f"{same_folds_as} was trained on other images or labels.")
+        groups = np.array([int(r["group"]) for r in rows])
+        folds = np.array([int(r["fold"]) for r in rows])
+        if folds.max() + 1 != config.folds:
+            raise ValueError(f"{same_folds_as} has {folds.max() + 1} folds, not {config.folds}.")
+        log(f"{len(files)} images {dict(Counter(labels))}; folds of {same_folds_as}")
+    else:
+        log(f"{len(files)} images {dict(Counter(labels))}; looking for copies of one photo ...")
+        groups = np.asarray(group_images(files, config.copy_threshold))
+        sizes = np.bincount(groups)
+        log(f"{int(sizes[sizes > 1].sum())} images are copies in {int((sizes > 1).sum())} groups")
+        folds = np.zeros(len(files), int)
+        splitter = StratifiedGroupKFold(config.folds, shuffle=True, random_state=config.seed)
+        for k, (_, held) in enumerate(splitter.split(files, labels, groups)):
+            folds[held] = k
     for k in range(config.folds):
         absent = set(classes) - {y for y, f in zip(labels, folds) if f != k}
         if absent or not (folds == k).any():
@@ -371,14 +428,15 @@ def _plan(output, images, classes, config, log):
 
 
 def run_train(images, output, config=None, classes=None, device="auto",
-              backbone_loader=load_backbone, log=print):
+              backbone_loader=load_backbone, log=print, same_folds_as=None):
     import copy
 
     import numpy as np
     import torch
 
     config, output, device = config or FoldConfig(), Path(output), _device(device)
-    files, labels, groups, folds, classes = _plan(output, images, classes, config, log)
+    files, labels, groups, folds, classes = _plan(
+        output, images, classes, config, log, same_folds_as)
     y = np.array([classes.index(label) for label in labels])
     source = None
     probabilities = np.zeros((len(y), len(classes)))
@@ -395,10 +453,12 @@ def run_train(images, output, config=None, classes=None, device="auto",
         torch.manual_seed(config.seed + k)
         model = build_model(copy.deepcopy(source), len(classes), config.unfreeze_blocks)
         train_fold(model, Images([files[i] for i in rest], y[rest].tolist(),
-                                 config.image_size, augment=True),
+                                 config.image_size, augment=True,
+                                 normalization=model.normalization),
                    config, device, config.seed + k, log)
         probabilities[held] = predict_probabilities(
-            model, Images([files[i] for i in held], size=config.image_size), config, device)
+            model, Images([files[i] for i in held], size=config.image_size,
+                          normalization=model.normalization), config, device)
         f1 = scores(y[held], probabilities[held].argmax(1), classes)["macro_f1"]
         log(f"  fold macro F1 {f1:.4f}")
         trained = {n for n, p in model.named_parameters() if p.requires_grad}
@@ -449,6 +509,91 @@ def summary(report):
     return "\n".join(lines)
 
 
+# --------------------------------------------------------------------- blend
+
+def run_blend(runs, output, log=print):
+    """Compare every average of the given runs and save the best combination.
+
+    The runs must share their folds. The score of the choice itself is measured
+    too: for each fold the combination is picked on the other folds.
+    """
+    import numpy as np
+
+    output, runs = Path(output), [Path(r).resolve() for r in runs]
+    if output.exists() and any(output.iterdir()):
+        raise FileExistsError(f"The output folder is not empty: {output}")
+    if not 2 <= len(runs) <= MAX_RUNS or len(set(runs)) != len(runs):
+        raise ValueError(f"Give 2 to {MAX_RUNS} different runs.")
+    plan, tables, names, classes = None, [], [], None
+    for run in runs:
+        if not (run / "report.json").exists():
+            raise FileNotFoundError(f"The training in {run} is not finished.")
+        report = json.loads((run / "report.json").read_text(encoding="utf-8"))
+        if "members" in report:
+            raise ValueError(f"{run} is itself a blend; give its runs instead.")
+        rows = _read_folds(run)
+        found = [(r["file"], r["label"], r["fold"]) for r in rows]
+        if plan is not None and (found != plan or report["classes"] != classes):
+            raise ValueError(f"{run} has other images, labels or folds than {runs[0]}. "
+                             "Train it with --same-folds-as.")
+        plan, classes = found, report["classes"]
+        folds = np.array([int(r["fold"]) for r in rows])
+        table = np.zeros((len(rows), len(classes)))
+        for k in np.unique(folds):
+            table[folds == k] = np.load(run / f"oof{k}.npy")
+        tables.append(table)
+        names.append(run.name)
+    if len(set(names)) != len(names):
+        names = [str(r) for r in runs]
+    y = np.array([classes.index(label) for _, label, _ in plan])
+
+    def f1(rows, predicted):
+        return scores(y[rows], predicted[rows], classes)["macro_f1"]
+    everything = np.ones(len(y), bool)
+    candidates = []
+    for size in range(1, len(runs) + 1):
+        for chosen in combinations(range(len(runs)), size):
+            mean = np.mean([tables[i] for i in chosen], axis=0)
+            plain, tuned = mean.argmax(1), cross_tuned_predictions(mean, y, folds, classes)
+            use = f1(everything, tuned) > f1(everything, plain)
+            candidates.append({"chosen": chosen, "mean": mean, "tuned": use,
+                               "predicted": tuned if use else plain})
+    # A single run comes first, so it wins a tie against a larger combination.
+    best = max(candidates, key=lambda c: f1(everything, c["predicted"]))
+    honest = np.zeros(len(y), int)
+    for k in np.unique(folds):
+        held = folds == k
+        honest[held] = max(candidates, key=lambda c: f1(~held, c["predicted"]))["predicted"][held]
+    weights = tune_class_weights(best["mean"], y, classes) if best["tuned"] else np.ones(len(classes))
+    report = {
+        "classes": classes, "images": len(y),
+        "members": [str(runs[i]) for i in best["chosen"]],
+        "class_weights": weights.tolist(),
+        "candidates": sorted(({"runs": [names[i] for i in c["chosen"]],
+                               "macro_f1": f1(everything, c["predicted"]),
+                               "accuracy": float((c["predicted"] == y).mean()),
+                               "class_weights_used": bool(c["tuned"])} for c in candidates),
+                             key=lambda c: -c["macro_f1"]),
+        "macro_f1_choice_on_other_folds": f1(everything, honest),
+        "out_of_fold": scores(y, best["predicted"], classes),
+    }
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "report.json").write_text(
+        json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    lines = ["", f"{'macro F1':>9}{'accuracy':>10}  runs"]
+    lines += [f"{c['macro_f1']:>9.4f}{c['accuracy']:>10.4f}  {' + '.join(c['runs'])}"
+              for c in report["candidates"]]
+    lines += ["", "Saved: " + " + ".join(names[i] for i in best["chosen"]),
+              "Macro F1 when the combination is chosen on other folds: {:.4f}".format(
+                  report["macro_f1_choice_on_other_folds"]),
+              "Recall per class: " + ", ".join(
+                  f"{c} {v:.3f}" for c, v in report["out_of_fold"]["recall"].items())]
+    if len(best["chosen"]) == 1:
+        lines.append("Averaging does not help here; the submission uses one run.")
+    log("\n".join(lines))
+    return report
+
+
 # ------------------------------------------------------------------- predict
 
 def submission_table(files, labels, sample=None):
@@ -487,6 +632,33 @@ def write_submission(frame, output):
         frame.to_csv(handle, index=False)
 
 
+def _run_config(run, config):
+    """Settings of a finished run; only workers and batch size come from ``config``."""
+    saved = json.loads((run / "settings.json").read_text(encoding="utf-8"))["config"]
+    return FoldConfig(**{**saved, "num_workers": config.num_workers,
+                         "batch_size": config.batch_size})
+
+
+def _fold_files(folder, expected=None):
+    paths = sorted(folder.glob("fold*.pt"))
+    if not paths or (expected and len(paths) != expected):
+        raise FileNotFoundError(f"{len(paths)} fold*.pt file(s) in {folder}")
+    return paths
+
+
+def _average_folds(paths, files, classes, config, device, backbone_loader, log):
+    import numpy as np
+    log(f"{config.backbone}: {len(paths)} folds")
+    model = build_model(backbone_loader(config.backbone), len(classes), config.unfreeze_blocks)
+    dataset = Images(files, size=config.image_size, normalization=model.normalization)
+    total = np.zeros((len(files), len(classes)))
+    for path in paths:
+        load_state(model, path)
+        total += predict_probabilities(model, dataset, config, device)
+        log(f"  {path.name} done")
+    return total / len(paths)
+
+
 def run_predict(images, output, sample=None, run=None, checkpoints=None, classes=None,
                 config=None, class_weights=None, label_values=None, device="auto",
                 backbone_loader=load_backbone, log=print):
@@ -500,34 +672,26 @@ def run_predict(images, output, sample=None, run=None, checkpoints=None, classes
     if run is not None:
         run = Path(run)
         report = json.loads((run / "report.json").read_text(encoding="utf-8"))
-        saved = json.loads((run / "settings.json").read_text(encoding="utf-8"))["config"]
-        config = FoldConfig(**{**saved, "num_workers": config.num_workers,
-                               "batch_size": config.batch_size})
         classes = report["classes"]
         class_weights = class_weights or report["class_weights"]
-        folder, expected = run, config.folds
+        parts = []
+        for member in map(Path, report.get("members", [run])):
+            settings = _run_config(member, config)
+            parts.append((_fold_files(member, settings.folds), settings))
     else:
         if not classes:
             raise ValueError("--checkpoints needs --classes in the order used for training.")
-        folder, expected = Path(checkpoints), None
+        parts = [(_fold_files(Path(checkpoints)), config)]
     for name, values in (("--class-weights", class_weights), ("--label-values", label_values)):
         if values and len(values) != len(classes):
             raise ValueError(f"{name} needs one value per class: {classes}")
-    paths = sorted(folder.glob("fold*.pt"))
-    if not paths or (expected and len(paths) != expected):
-        raise FileNotFoundError(f"{len(paths)} fold*.pt file(s) in {folder}")
     files = list_images(images)
     values = label_values or classes
     submission_table(files, [values[0]] * len(files), sample)      # fail before the long part
-    log(f"{len(files)} images, {len(paths)} folds")
-    dataset = Images(files, size=config.image_size)
-    model = build_model(backbone_loader(config.backbone), len(classes), config.unfreeze_blocks)
-    total = np.zeros((len(files), len(classes)))
-    for path in paths:
-        load_state(model, path)
-        total += predict_probabilities(model, dataset, config, device)
-        log(f"  {path.name} done")
-    probabilities = total / len(paths)
+    log(f"{len(files)} images")
+    probabilities = np.mean([_average_folds(paths, files, classes, settings, device,
+                                            backbone_loader, log)
+                             for paths, settings in parts], axis=0)
     chosen = (probabilities * np.array(class_weights or [1.0] * len(classes))).argmax(1)
     write_submission(submission_table(files, [values[i] for i in chosen], sample), output)
     details = Path(output).with_name(Path(output).stem + "_probabilities.csv")
@@ -544,7 +708,7 @@ def run_predict(images, output, sample=None, run=None, checkpoints=None, classes
 
 def main(argv=None):
     d = FoldConfig()
-    p = argparse.ArgumentParser(description="K-fold DINOv2 fine-tuning for image classes.")
+    p = argparse.ArgumentParser(description="K-fold fine-tuning of a pretrained image model.")
     commands = p.add_subparsers(dest="command", required=True)
     t = commands.add_parser("train", help="train the folds and write the out-of-fold score")
     t.add_argument("--images", required=True, help="folder with one folder per class")
@@ -558,34 +722,44 @@ def main(argv=None):
     t.add_argument("--copy-threshold", type=float, default=d.copy_threshold,
                    help="similarity from which two images count as copies of one photo")
     t.add_argument("--seed", type=int, default=d.seed)
+    t.add_argument("--same-folds-as", metavar="RUN",
+                   help="use the folds of this run; needed to blend the two later")
+    b = commands.add_parser("blend", help="find the best average of finished runs")
+    b.add_argument("--runs", nargs="+", required=True, help="output folders of train")
+    b.add_argument("--output", required=True, help="new folder, usable as --run of predict")
     q = commands.add_parser("predict", help="average the folds and write a submission")
     q.add_argument("--images", required=True, help="folder with the test images")
     q.add_argument("--output", required=True, help="new CSV file")
     q.add_argument("--sample", help="sample submission of the organizers")
-    q.add_argument("--run", help="output folder of train")
+    q.add_argument("--run", help="output folder of train or blend")
     q.add_argument("--checkpoints", help="folder with fold*.pt of a notebook")
     q.add_argument("--classes", nargs="+", help="class order of the notebook")
     q.add_argument("--class-weights", nargs="+", type=float)
     q.add_argument("--label-values", nargs="+", help="values to write instead of the names")
     for c in (t, q):
-        c.add_argument("--backbone", default=d.backbone)
+        c.add_argument("--backbone", default="dinov2",
+                       help=f"{', '.join(BACKBONES)}, a Hub name or a local folder")
         c.add_argument("--unfreeze-blocks", type=int, default=d.unfreeze_blocks)
         c.add_argument("--image-size", type=int, default=d.image_size)
         c.add_argument("--batch-size", type=int, default=d.batch_size)
         c.add_argument("--workers", type=int, default=d.num_workers)
         c.add_argument("--device", default="auto")
     a = p.parse_args(argv)
-    common = {"backbone": a.backbone, "unfreeze_blocks": a.unfreeze_blocks,
-              "image_size": a.image_size, "batch_size": a.batch_size,
-              "num_workers": a.workers}
     try:
+        if a.command == "blend":
+            run_blend(a.runs, a.output)
+            return 0
+        common = {"backbone": BACKBONES.get(a.backbone, a.backbone),
+                  "unfreeze_blocks": a.unfreeze_blocks, "image_size": a.image_size,
+                  "batch_size": a.batch_size, "num_workers": a.workers}
         if a.command == "train":
             if a.pretrained_policy != "allowed":
                 raise ValueError("This needs a pretrained backbone. Check the competition rules, "
                                  "then add --pretrained-policy allowed.")
             run_train(a.images, a.output, FoldConfig(
                 folds=a.folds, epochs=a.epochs, copy_threshold=a.copy_threshold,
-                seed=a.seed, **common), a.classes, a.device)
+                seed=a.seed, **common), a.classes, a.device,
+                      same_folds_as=a.same_folds_as)
         else:
             run_predict(a.images, a.output, a.sample, a.run, a.checkpoints, a.classes,
                         FoldConfig(**common), a.class_weights, a.label_values, a.device)
