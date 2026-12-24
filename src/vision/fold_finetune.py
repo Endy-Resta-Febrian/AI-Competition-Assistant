@@ -213,15 +213,34 @@ def build_model(backbone, classes, unfreeze_blocks):
     return Classifier()
 
 
-def load_backbone(name):
+def load_backbone(name, models_dir=None):
+    """The backbone, from the fetched models when it is there (see ``src.pretrained.store``)."""
     import torch
+
+    from src.pretrained.store import locate
     try:
         from transformers import AutoModel
     except ImportError as exc:
         raise RuntimeError("Install transformers first: pip install transformers") from exc
     # Training with mixed precision needs the stored weights in full precision.
-    model = AutoModel.from_pretrained(name, dtype=torch.float32)
-    return getattr(model, "vision_model", model)       # only the image half of SigLIP
+    path, revision = locate(name, models_dir)
+    model = AutoModel.from_pretrained(path, dtype=torch.float32, local_files_only=path != name)
+    revision = revision or getattr(model.config, "_commit_hash", None) or ""
+    model = getattr(model, "vision_model", model)      # only the image half of SigLIP
+    model.source_revision = revision
+    return model
+
+
+def _same_version(run, backbone, write=False):
+    """The folds hold only the trained layers, so the rest must be the same version."""
+    path, revision = Path(run) / "backbone.json", getattr(backbone, "source_revision", "")
+    if path.exists():
+        saved = json.loads(path.read_text(encoding="utf-8"))["revision"]
+        if saved and revision and saved != revision:
+            raise ValueError(f"{run} was trained with version {saved[:12]} of the backbone, this is "
+                             f"{revision[:12]}. Fetch that version, or use a new folder.")
+    elif write:
+        path.write_text(json.dumps({"revision": revision}, indent=2), encoding="utf-8")
 
 
 def load_state(model, path):
@@ -449,7 +468,9 @@ def run_train(images, output, config=None, classes=None, device="auto",
             continue
         log(f"Fold {k + 1}/{config.folds}")
         rest = np.nonzero(folds != k)[0]
-        source = source or backbone_loader(config.backbone)
+        if source is None:
+            source = backbone_loader(config.backbone)
+            _same_version(output, source, write=True)
         torch.manual_seed(config.seed + k)
         model = build_model(copy.deepcopy(source), len(classes), config.unfreeze_blocks)
         train_fold(model, Images([files[i] for i in rest], y[rest].tolist(),
@@ -649,7 +670,9 @@ def _fold_files(folder, expected=None):
 def _average_folds(paths, files, classes, config, device, backbone_loader, log):
     import numpy as np
     log(f"{config.backbone}: {len(paths)} folds")
-    model = build_model(backbone_loader(config.backbone), len(classes), config.unfreeze_blocks)
+    backbone = backbone_loader(config.backbone)
+    _same_version(paths[0].parent, backbone)
+    model = build_model(backbone, len(classes), config.unfreeze_blocks)
     dataset = Images(files, size=config.image_size, normalization=model.normalization)
     total = np.zeros((len(files), len(classes)))
     for path in paths:
@@ -707,6 +730,12 @@ def run_predict(images, output, sample=None, run=None, checkpoints=None, classes
 # ----------------------------------------------------------------------- CLI
 
 def main(argv=None):
+    from src.pretrained.store import (
+        MODELS_DIR,
+        add_permission_arguments,
+        require_permission,
+        save_permission,
+    )
     d = FoldConfig()
     p = argparse.ArgumentParser(description="K-fold fine-tuning of a pretrained image model.")
     commands = p.add_subparsers(dest="command", required=True)
@@ -714,9 +743,7 @@ def main(argv=None):
     t.add_argument("--images", required=True, help="folder with one folder per class")
     t.add_argument("--output", required=True, help="new folder, or an interrupted run")
     t.add_argument("--classes", nargs="+", help="class folder names (default: all folders)")
-    t.add_argument("--pretrained-policy", default="unknown",
-                   choices=("allowed", "forbidden", "unknown"),
-                   help="'allowed' only if the competition rules permit pretrained models")
+    add_permission_arguments(t)
     t.add_argument("--folds", type=int, default=d.folds)
     t.add_argument("--epochs", type=int, default=d.epochs)
     t.add_argument("--copy-threshold", type=float, default=d.copy_threshold,
@@ -744,6 +771,7 @@ def main(argv=None):
         c.add_argument("--batch-size", type=int, default=d.batch_size)
         c.add_argument("--workers", type=int, default=d.num_workers)
         c.add_argument("--device", default="auto")
+        c.add_argument("--models-dir", default=MODELS_DIR, help="folder of the fetched models")
     a = p.parse_args(argv)
     try:
         if a.command == "blend":
@@ -752,17 +780,21 @@ def main(argv=None):
         common = {"backbone": BACKBONES.get(a.backbone, a.backbone),
                   "unfreeze_blocks": a.unfreeze_blocks, "image_size": a.image_size,
                   "batch_size": a.batch_size, "num_workers": a.workers}
+
+        def loader(name):
+            return load_backbone(name, a.models_dir)
         if a.command == "train":
-            if a.pretrained_policy != "allowed":
-                raise ValueError("This needs a pretrained backbone. Check the competition rules, "
-                                 "then add --pretrained-policy allowed.")
+            permission = require_permission(common["backbone"], a.pretrained_policy, a.policy,
+                                            a.accept_conditions, a.models_dir)
             run_train(a.images, a.output, FoldConfig(
                 folds=a.folds, epochs=a.epochs, copy_threshold=a.copy_threshold,
                 seed=a.seed, **common), a.classes, a.device,
-                      same_folds_as=a.same_folds_as)
+                      backbone_loader=loader, same_folds_as=a.same_folds_as)
+            save_permission(a.output, permission)
         else:
             run_predict(a.images, a.output, a.sample, a.run, a.checkpoints, a.classes,
-                        FoldConfig(**common), a.class_weights, a.label_values, a.device)
+                        FoldConfig(**common), a.class_weights, a.label_values, a.device,
+                        backbone_loader=loader)
     except (ValueError, OSError, RuntimeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2

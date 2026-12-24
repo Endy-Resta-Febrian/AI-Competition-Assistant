@@ -99,6 +99,7 @@ Needs `transformers`; the backbone is downloaded once. Labels come from the fold
 - `label_suspects.csv` lists images whose label a model that never saw them finds unlikely,
   the least likely first. Labels are never changed.
 - Class weights for macro F1 are used only when they also help on folds they were not tuned on.
+- `python -m src.pretrained fetch --model dinov2-base --execute` fixes the backbone version and makes training work without internet; `--policy policy.json` checks the competition rules. See [docs/pretrained](../pretrained/README.md).
 - Running `train` again on the same folder continues with the first unfinished fold.
 - The probabilities of the folds are averaged. Do not train one classifier on features
   of several fold models: every fold has its own feature space.

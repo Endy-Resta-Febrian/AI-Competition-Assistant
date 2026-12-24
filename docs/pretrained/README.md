@@ -52,3 +52,35 @@ size than the train features. Unreadable test items get the most common class,
 with a warning. A stopped `extract` continues when it is started again.
 
 `--weights FOLDER` uses a model folder on this computer, without internet.
+
+## Fixed versions, no internet
+
+```powershell
+python -m src.pretrained fetch --model siglip2-base
+python -m src.pretrained fetch --model siglip2-base --execute
+```
+
+The first command only shows the version, license and size. `--execute` downloads that version into `models\`,
+checks every file and adds it to `models\registry.json`. `extract` and `src.vision.fold_finetune` then use it by
+themselves: same options, no internet, and the files are hashed before each use. `--model` also takes a Hub name
+such as `facebook/dinov2-base`; `--revision COMMIT` picks an older version. Only safetensors weights are accepted.
+
+- DINOv3 needs access: accept its terms on the Hub, then set `HF_TOKEN` in the terminal.
+- `python -m src.model_installation list`, `verify` and `remove` work on these models.
+- For another computer, fetch there with the same `--revision`.
+- A fine-tuning run remembers its version (`backbone.json`) and refuses to continue or predict with another one.
+
+## Competition rules
+
+Instead of `--pretrained-policy allowed`, give the rules once in a policy file:
+
+```powershell
+python -m src.model_discovery policy template --output policy.json
+python -m src.pretrained allowed --model siglip2-base --policy policy.json
+python -m src.pretrained extract --images Train --labeled --model siglip2-base --output emb\train_siglip2 --policy policy.json
+```
+
+Fill in the template from the official rules and set `verified_by_user` to `true`. The license, model lists, size
+and data rules are checked against the fetched version. Anything prohibited or not answered by the file stops the
+run and is named. A model that is allowed under conditions needs `--accept-conditions`. What allowed the model is
+saved as `permission.json` next to the results. This checks what you wrote in the file, not the rules themselves.
