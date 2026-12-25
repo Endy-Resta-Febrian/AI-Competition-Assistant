@@ -172,7 +172,7 @@ Core image inspection uses Pillow. The optional CUDA 13.0 Vision profile pins Py
 
 ## 11. Related Tools
 
-- [Pairs of pictures without labels](zero_shot_pairs.md): before/after pictures, no training data, SigLIP 2 and the local vision model.
+- [Pairs of pictures without labels](zero_shot_pairs.md): before/after pictures, no training data, SigLIP 2, no LLM.
 - [Label review with a local vision model](vlm_label_review.md): suggests label fixes and never changes the labels.
 - [`/vision`](../vision_chat.md): asks a local vision model about images in the assistant.
 - [Chat page](../ui/CHAT.md): `/image`, `/classify`, `/relabel` and `/sortir`.

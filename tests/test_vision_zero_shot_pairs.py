@@ -1,6 +1,5 @@
 """Pairs of pictures without labels: guesses, combination, submission."""
 import csv
-import json
 
 import numpy as np
 import pytest
@@ -53,20 +52,6 @@ class Encoder:
         return self._unit([COLORS[owner[t]] for t in texts])
 
 
-class Client:
-    model = "fake"
-
-    def __init__(self, truth, fail=()):
-        self.answers, self.asked, self.fail = list(truth), 0, fail
-
-    def complete(self, messages, schema):
-        assert sum(p["type"] == "image_url" for p in messages[1]["content"]) == 2
-        self.asked += 1
-        if self.asked in self.fail:
-            return "no idea"
-        return json.dumps({"change": "x", "label": self.answers.pop(0), "confidence": 0.8, "second": "Fire"})
-
-
 def test_from_pictures_to_submission(data, capsys):
     root, truth = data
     encoder = Encoder()
@@ -94,51 +79,6 @@ def test_an_unreadable_picture_is_reported_and_still_gets_an_answer(data, capsys
     out = capsys.readouterr().out
     assert "unreadable" in out and "no guess for 1 ids" in out
     assert len(rows(root / "sub.csv")) == len(truth)
-
-
-def test_questions_are_not_repeated_and_the_unsure_come_first(data):
-    root, truth = data
-    ids = list(truth)
-    (root / "text").mkdir()
-    table = np.full((len(ids), 6), 0.05)
-    table[:, 0] = 0.75
-    table[5] = 1 / 6
-    z.save_run(root / "text", ids, table, CLASSES, {})
-    ask = {"unsure_first": root / "text"}
-    order = [ids[5], *[i for i in ids if i != ids[5]]]
-    client = Client([truth[i] for i in order[:3]], fail=(2,))
-    found = z.run_ask(root / "img", root / "ask", TASK, limit=4, client=client, **ask)
-    assert set(found) == {order[0], order[2], order[3]}                      # the second one had no usable answer
-    with (root / "ask" / "answers.jsonl").open("a") as handle:
-        handle.write('{"id": "half')                                         # stopped while writing
-    rest = [i for i in order if i not in found]
-    client = Client([truth[i] for i in rest])
-    found = z.run_ask(root / "img", root / "ask", TASK, client=client, **ask)
-    assert client.asked == len(rest) and len(found) == len(ids)
-    guesses = z.read_run(root / "ask", CLASSES)
-    assert all(CLASSES[guesses[i].argmax()] == truth[i] for i in rest)
-    client = Client([])
-    z.run_ask(root / "img", root / "ask", TASK, client=client, **ask)
-    assert client.asked == 0
-
-
-def test_unusable_model_stops_early(data):
-    root, _ = data
-    with pytest.raises(RuntimeError, match="all unusable"):
-        z.run_ask(root / "img", root / "ask", TASK, client=Client([], fail=range(1, 99)))
-
-
-def test_answers_are_usable_after_a_lost_connection(data):
-    root, truth = data
-
-    class Lost(Client):
-        def complete(self, messages, schema):
-            if not self.answers:
-                raise ConnectionError("gone")
-            return super().complete(messages, schema)
-    with pytest.raises(ConnectionError):
-        z.run_ask(root / "img", root / "ask", TASK, client=Lost(list(truth.values())[:4]))
-    assert len(z.read_run(root / "ask", CLASSES)) == 4
 
 
 def test_pairs_that_look_alike_correct_wrong_guesses():
