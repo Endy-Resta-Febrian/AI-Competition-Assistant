@@ -152,8 +152,17 @@ def plan(files, args, default_dir=None, advice_only=False):
     advice = recommend(_profile(os.path.join(folder, "train", main + ".csv"), target) if main in train else None)
     if advice_only:
         return {"folder": folder, "main": main, "target": target, "advice": advice}
-    if opts["to"]:
-        out = files.resolve(opts["to"], must_exist=False)
+    out = output_path(files, folder, opts["to"], default_dir)
+    return {"folder": folder, "output": out, "main": main, "target": target, "id": id_col,
+            "train": train, "test": test, "shared": shared, "model": opts["model"], "advice": advice,
+            "needs": _missing(opts["model"]),
+            "text": build(folder, main, target, id_col, opts["model"])}
+
+
+def output_path(files, folder, to, default_dir):
+    """The new .ipynb file: --ke, else in notebook_dir, else next to the data folder."""
+    if to:
+        out = files.resolve(to, must_exist=False)
     else:
         name = f"notebook_{os.path.basename(folder) or 'data'}.ipynb"
         where = files.resolve(default_dir) if default_dir else os.path.dirname(folder)
@@ -166,10 +175,7 @@ def plan(files, args, default_dir=None, advice_only=False):
         raise UiError("the folder of --ke does not exist")
     if os.path.exists(out):
         raise UiError("the notebook already exists and is not overwritten; choose another --ke")
-    return {"folder": folder, "output": out, "main": main, "target": target, "id": id_col,
-            "train": train, "test": test, "shared": shared, "model": opts["model"], "advice": advice,
-            "needs": _missing(opts["model"]),
-            "text": build(folder, main, target, id_col, opts["model"])}
+    return out
 
 
 def card_text(p):

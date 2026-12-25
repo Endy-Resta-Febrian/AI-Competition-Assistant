@@ -398,3 +398,21 @@ Baru: `/notebook FOLDER_DATA --model lightgbm` menulis model dasar LightGBM (baw
 ## Phase 18.40 - Graph Aktivitas interaktif
 
 Halaman `/aktivitas` kini menampilkan graph yang bisa digerakkan: geser titik atau latar, roda mouse untuk zoom, klik titik untuk detail dan menyorot sambungannya, klik ganda latar untuk kembali. Skripnya buatan sendiri, dikirim oleh server lokal ini (`/aktivitas.js`), tanpa pustaka dari internet dan tidak memakai Graphify. Hanya halaman ini yang diberi `script-src 'self'`; bila JavaScript mati, gambar statis tetap tampil. Data yang dicatat tidak berubah.
+
+## Notebook untuk gambar tanpa label
+
+`/notebook` juga menerima folder gambar yang semuanya data uji: satu gambar per Id, atau satu folder per Id berisi gambar sebelum dan sesudah (misalnya `pre.jpg` dan `post.jpg`), dengan contoh submission di folder yang sama atau di atasnya.
+
+```
+/konteks D:\ARKAVIDIA\task2.md
+/notebook D:\ARKAVIDIA\Fenomena --ke D:\ARKAVIDIA\task2.ipynb
+```
+
+AI lokal (model `vision` di `config\chat.json`) membaca daftar kelas dari konteks yang disematkan dan menulis beberapa kalimat bahasa Inggris tentang ciri yang terlihat pada tiap kelas. AI tidak diberi gambar dan tidak memberi label. Kartu konfirmasi menampilkan semua kalimat itu; periksa dulu, karena kalimat menentukan hasil. Setelah notebook dibuat, kalimat bisa diubah di sel `PROMPTS`.
+
+* `--kelas A,B,C`: daftar kelas ditulis sendiri.
+* `--deskripsi FILE.json`: pakai kalimat dari file seperti `config/zero_shot_disaster.json`, tanpa AI.
+
+Isi notebook adalah kerangka tetap yang sudah diuji: SigLIP 2 (ditambah RemoteCLIP bila konteks menyebut citra udara atau satelit), tebakan awal, koreksi dengan pseudo-label, gambar contoh per kelas, dan file submission. Perlu GPU, `torch`, `transformers`, dan aturan lomba yang mengizinkan model pretrained. Tanpa label, notebook tidak bisa menghitung skornya sendiri. Untuk data latih berlabel pakai `src.vision.fold_finetune`.
+
+Dari terminal: `python -m src.notebook images --images FOLDER --context task2.md --output task2.ipynb`.

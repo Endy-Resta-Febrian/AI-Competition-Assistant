@@ -1,12 +1,11 @@
 """Classify pairs of pictures (before, after) when the competition gives no labels at all.
 
     python -m src.vision.zero_shot_pairs text --images Fenomena --output runs/text --pretrained-policy allowed
-    python -m src.vision.zero_shot_pairs ask --images Fenomena --output runs/ask --unsure-first runs/text --pretrained-policy allowed
-    python -m src.vision.zero_shot_pairs combine --runs runs/text runs/ask --sample sample_submission.csv --output submission.csv
+    python -m src.vision.zero_shot_pairs combine --runs runs/text --sample sample_submission.csv --output submission.csv
 
-``text`` compares both pictures with descriptions of the classes (SigLIP 2).
-``ask`` shows both pictures to the vision model in LM Studio. ``combine``
-averages the guesses, then lets the pairs with a clear answer teach a classifier
+``text`` compares both pictures with descriptions of the classes (SigLIP 2). No
+language model (LLM) is asked for labels, which many competitions forbid.
+``combine`` averages the guesses of one or more runs, then lets the pairs with a clear answer teach a classifier
 on the picture features, which corrects pairs that look the same. The classes
 and their descriptions are in ``--task``, a file like
 ``config/zero_shot_disaster.json``.
@@ -23,7 +22,6 @@ import html
 import json
 import random
 import sys
-import time
 from collections import Counter
 from pathlib import Path
 
@@ -37,17 +35,16 @@ CHUNK = 64
 PRE_WEIGHT = 0.5        # how much of the score of the first picture is taken off
 SPREAD = 1.5            # standard deviation of the class scores before the softmax
 ROUNDS = 3
-UNCERTAIN = "uncertain"
 
 
 def load_task(path=TASK):
     task = json.loads(Path(path).read_text(encoding="utf-8-sig"))
-    missing = {"id_column", "target_column", "before", "after", "question", "classes"} - set(task)
+    missing = {"id_column", "target_column", "before", "after", "classes"} - set(task)
     if missing or len(task.get("classes", {})) < 2:
         raise ValueError(f"{path} lacks {sorted(missing) or 'a second class'}.")
     for name, c in task["classes"].items():
-        if not c.get("prompts") or not c.get("look"):
-            raise ValueError(f"Class {name} in {path} needs 'prompts' and 'look'.")
+        if not c.get("prompts"):
+            raise ValueError(f"Class {name} in {path} needs 'prompts'.")
     return task
 
 
@@ -223,127 +220,6 @@ def run_text(images, output, task, model=MODEL, tiles=True, device="auto", model
     np.save(output / "features.npy", np.concatenate([vectors[:, 1], vectors[:, 1] - vectors[:, 0]], 1))
     save_run(output, kept, probabilities, classes, {"kind": "text", "model": str(model), "pairs": len(kept)})
     return probabilities
-
-
-# -------------------------------------------------------------- vision model
-
-def question(task, before, after):
-    names = list(task["classes"])
-    looks = "\n".join(f"- {n}: {c['look']}" for n, c in task["classes"].items())
-    text = (f"{task['question']} Choose one of: {', '.join(names)}.\n{looks}\n"
-            "Light, season, clouds and camera angle also differ; ignore them. First describe what really changed, "
-            "then decide. Give the second most likely class too. Reply with JSON only: "
-            '{"change": "<max 40 words>", "label": "<class>", "confidence": <0..1>, "second": "<class>"}')
-    return [{"role": "system", "content": "You are an expert in aerial damage assessment. Answer with JSON only."},
-            {"role": "user", "content": [
-                {"type": "text", "text": text},
-                {"type": "text", "text": "BEFORE:"}, {"type": "image_url", "image_url": {"url": before}},
-                {"type": "text", "text": "AFTER:"}, {"type": "image_url", "image_url": {"url": after}}]}]
-
-
-def answer_schema(names):
-    label = {"type": "string", "enum": names}
-    return {"type": "object", "additionalProperties": False,
-            "required": ["change", "label", "confidence", "second"],
-            "properties": {"change": {"type": "string", "maxLength": 300}, "label": label,
-                           "confidence": {"type": "number", "minimum": 0, "maximum": 1}, "second": label}}
-
-
-def answer_probabilities(label, confidence, second, names):
-    """The stated confidence of such a model is rough, so it is kept between 0.4 and 0.9."""
-    p = np.zeros(len(names))
-    sure = min(max(confidence, 0.4), 0.9)
-    p[names.index(label)] = sure
-    rest = 1 - sure
-    if second in names and second != label:
-        p[names.index(second)] = rest / 2
-        rest /= 2
-    others = p == 0
-    p[others] = rest / others.sum()
-    return p
-
-
-def run_ask(images, output, task, limit=None, unsure_first=None, side=768, client=None, log=print):
-    """Ask about every pair; answers are kept in answers.jsonl and never asked twice."""
-    from src.vision.vlm_label_review import (
-        VisionLabelClient,
-        encode_image,
-        load_vision_labeling_config,
-        parse_vlm_answer,
-    )
-    output, names, root = Path(output), list(task["classes"]), Path(images)
-    ids = list_pairs(root, task)
-    if unsure_first:
-        found = read_run(unsure_first, names)
-        margin = {i: np.diff(np.sort(p)[-2:])[0] for i, p in found.items()}
-        ids.sort(key=lambda i: margin.get(i, 0))
-    if client is None:
-        from src.router.model_manager import profile_model_id, switch_for_task
-        config = load_vision_labeling_config(overrides={"model": profile_model_id("vision"), "max_tokens": 300})
-        log(switch_for_task("vision", model_id=config["model"]))
-        client = VisionLabelClient.from_config(config)
-    settings = {"kind": "ask", "model": client.model, "side": side, "classes": names, "question": question(task, "", "")}
-    path, plan = output / "answers.jsonl", output / "plan.json"
-    if plan.exists():
-        if json.loads(plan.read_text(encoding="utf-8")) != settings:
-            raise ValueError(f"{output} holds answers to another question or from another model; use a new folder.")
-    elif output.exists() and any(output.iterdir()):
-        raise FileExistsError(f"The output folder is not empty: {output}")
-    output.mkdir(parents=True, exist_ok=True)
-    plan.write_text(json.dumps(settings, ensure_ascii=False), encoding="utf-8")
-    answers = {}
-    if path.exists():
-        for line in path.read_text(encoding="utf-8").splitlines():
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue                 # the last line of a stopped run
-            answers[row["id"]] = row
-    todo = [i for i in ids if i not in answers][:limit]
-    log(f"{len(answers)} of {len(ids)} pairs already answered, asking about {len(todo)}")
-    started, failed = time.time(), 0
-    try:
-        with path.open("a", encoding="utf-8") as handle:
-            if path.stat().st_size and not path.read_bytes().endswith(b"\n"):
-                handle.write("\n")
-            for n, i in enumerate(todo, 1):
-                try:
-                    pictures = [encode_image(root / i / f, side)[0] for f in (task["before"], task["after"])]
-                except (OSError, ValueError, SyntaxError) as error:
-                    log(f"WARNING: unreadable {i}: {error}")
-                    continue
-                try:
-                    raw = client.complete(question(task, *pictures), answer_schema(names))
-                except RuntimeError as error:           # a lost connection is a ConnectionError and stops the run
-                    raw = ""
-                    log(f"WARNING: {i}: {error}")
-                answer = parse_vlm_answer(raw, names)
-                if answer["label"] == UNCERTAIN:
-                    failed += 1
-                    if failed >= 10 and failed == n:
-                        raise RuntimeError("The first 10 answers were all unusable. Run "
-                                           "'python -m src.vision.vlm_label_review check --probe'.")
-                    continue                            # asked again in the next run
-                extra = json.loads(raw[raw.index("{", raw.rfind("</think>") + 1):raw.rindex("}") + 1])
-                row = {"id": i, "label": answer["label"], "confidence": answer["confidence"],
-                       "second": str(extra.get("second", "")), "change": str(extra.get("change", ""))[:300]}
-                answers[i] = row
-                handle.write(json.dumps(row, ensure_ascii=False) + "\n")
-                handle.flush()
-                if n % 10 == 0 or n == len(todo):
-                    left = (time.time() - started) / n * (len(todo) - n) / 60
-                    log(f"  {n}/{len(todo)}  {i} {row['label']}  about {left:.0f} min left")
-    finally:                                        # also after Ctrl+C or a lost connection
-        if answers:
-            kept = [i for i in sorted(ids) if i in answers]
-            save_run(output, kept, np.stack([
-                answer_probabilities(answers[i]["label"], answers[i]["confidence"], answers[i]["second"], names)
-                for i in kept]), names, {"kind": "ask", "model": client.model, "pairs": len(kept)})
-    if not answers:
-        raise RuntimeError("No usable answer.")
-    if failed:
-        log(f"{failed} unusable answers; run the same command again to repeat them")
-    return answers
 
 
 # ------------------------------------------------------------------- combine
@@ -545,17 +421,12 @@ def main(argv=None):
     t.add_argument("--batch-size", type=int, default=8, help="pairs at a time; smaller if the memory is full")
     t.add_argument("--device", default="auto")
     t.add_argument("--models-dir", default=MODELS_DIR)
-    a = steps.add_parser("ask", help="ask the vision model in LM Studio")
-    a.add_argument("--limit", type=int, help="number of pairs to ask about in this run")
-    a.add_argument("--unsure-first", metavar="RUN", help="begin with the pairs that this run is least sure of")
-    a.add_argument("--side", type=int, default=768, help="longest side of the pictures sent to the model")
     g = steps.add_parser("page", help="write a web page to label random pairs by hand")
     g.add_argument("--count", type=int, default=150)
-    for s in (t, a, g):
+    for s in (t, g):
         s.add_argument("--images", required=True, help="folder with one folder per pair")
         s.add_argument("--output", required=True)
-    for s in (t, a):
-        add_permission_arguments(s)
+    add_permission_arguments(t)
     c = steps.add_parser("combine", help="average the runs and write a submission")
     c.add_argument("--runs", nargs="+", required=True)
     c.add_argument("--weights", nargs="+", type=float, help="one number per run, default 1")
@@ -567,7 +438,7 @@ def main(argv=None):
     s = steps.add_parser("score", help="compare runs and submissions with labels made by hand")
     s.add_argument("--labels", required=True)
     s.add_argument("items", nargs="+", help="output folders or submission files")
-    for x in (t, a, g, c, s):
+    for x in (t, g, c, s):
         x.add_argument("--task", default=str(TASK), help="file with the classes and their descriptions")
     o = p.parse_args(argv)
     try:
@@ -575,12 +446,6 @@ def main(argv=None):
         if o.step == "text":
             permission = require_permission(o.model, o.pretrained_policy, o.policy, o.accept_conditions, o.models_dir)
             run_text(o.images, o.output, task, o.model, not o.no_tiles, o.device, o.models_dir, o.batch_size)
-            save_permission(o.output, permission)
-        elif o.step == "ask":
-            if o.policy:
-                raise ValueError("--policy cannot check a model in LM Studio; use --pretrained-policy allowed.")
-            permission = require_permission("the vision model in LM Studio", o.pretrained_policy)
-            run_ask(o.images, o.output, task, o.limit, o.unsure_first, o.side)
             save_permission(o.output, permission)
         elif o.step == "page":
             run_page(o.images, o.output, task, o.count)

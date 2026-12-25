@@ -8,14 +8,15 @@ names and descriptions, and give the file with `--task`.
 ```powershell
 python -m src.pretrained fetch --model google/siglip2-so400m-patch14-384 --execute
 python -m src.vision.zero_shot_pairs text --images Fenomena --output runs\text --pretrained-policy allowed
-python -m src.vision.zero_shot_pairs ask --images Fenomena --output runs\ask --unsure-first runs\text --limit 500 --pretrained-policy allowed
-python -m src.vision.zero_shot_pairs combine --runs runs\text runs\ask --sample sample_submission.csv --output submission.csv
+python -m src.vision.zero_shot_pairs combine --runs runs\text --sample sample_submission.csv --output submission.csv
 ```
 
 - `text` (SigLIP 2) needs a GPU for a reasonable time. `--no-tiles` is five times faster; `--batch-size 4` needs less memory.
-- `ask` uses the vision profile of `config/models.json` in LM Studio. It can be stopped at any time; the same command
-  continues, and the answers so far can already be combined. Do not run it together with `text`: both need the GPU.
-- `combine` works with one run as well. It averages the runs and then lets the pairs with a clear answer correct pairs
+- No language model is asked for labels; many competitions forbid that.
+- [`notebooks/arkavidia_task2.ipynb`](../../notebooks/arkavidia_task2.ipynb) does the same with two models, in one
+  notebook that needs nothing from this repository. `/notebook FOLDER` in the chat page, or `python -m src.notebook images`,
+  writes such a notebook for other pictures without labels.
+- `combine` takes one run or several with different `--model`. It averages them and then lets the pairs with a clear answer correct pairs
   that look the same (`--no-refine` turns that off). `--share Earthquake=0.22` uses a share that is known from the
   task description.
 
@@ -25,7 +26,7 @@ Nothing above measures quality. Agreement between two runs is a hint, not a scor
 
 ```powershell
 python -m src.vision.zero_shot_pairs page --images Fenomena --output label.html
-python -m src.vision.zero_shot_pairs score --labels labels.csv runs\text runs\ask submission.csv
+python -m src.vision.zero_shot_pairs score --labels labels.csv runs\text submission.csv
 ```
 
 `page` shows random pairs without the guesses and saves your choices as `labels.csv`. `score` gives the macro F1 on
