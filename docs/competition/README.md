@@ -54,3 +54,30 @@ sample submission harus sama dengan nama kelas. Kalau berbeda, petakan:
 ```
 
 Kolom yang tidak cocok ditolak sebelum pelatihan dimulai.
+
+## Temuan data yang sudah ditinjau
+
+Pemeriksaan data memblokir pelatihan kalau ada baris duplikat, outlier, atau
+kolom konstan. Setelah kamu meninjaunya, catat alasannya di spesifikasi:
+
+```json
+"dataset": {"excluded_columns": ["kolom_konstan"]},
+"metadata": {
+  "positive_label": 1,
+  "reviewed_findings": {
+    "duplicate_rows": "Klaim berbeda bisa punya profil yang sama.",
+    "outliers": "Lama rawat yang ekstrem masih mungkin."
+  }
+}
+```
+
+Tanpa alasan, pelatihan tetap diblokir. Kolom di `excluded_columns` boleh tetap
+ada di file test, tetapi jangan ditulis juga di daftar fitur atau `feature_roles`.
+
+## DAC 2026
+
+`notebooks/dac_2026.ipynb` berdiri sendiri dan hanya memakai data panitia. Isinya
+pemeriksaan data, LightGBM dengan validasi 5 fold (klaim dengan profil sama
+selalu satu fold), kalibrasi, kapasitas audit 3/5/7%, porsi klaim sah yang ikut
+diaudit per kelompok, dan `submission.csv`. Tabel dan gambar untuk laporan
+ditulis ke `runs/dac_2026`. Skor luar-fold: NormalizedRecall@5% 0,970.

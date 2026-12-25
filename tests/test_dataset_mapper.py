@@ -134,6 +134,24 @@ class TestDatasetMapper(unittest.TestCase):
         result = DatasetMapper(self.spec).map()
         self.assertFalse(result["valid"])
 
+    def test_excluded_columns_may_stay_in_test(self):
+        self.spec.dataset.excluded_columns = ["constant_feature"]
+
+        result = DatasetMapper(self.spec).map()
+
+        self.assertTrue(result["valid"], result["errors"])
+        self.assertNotIn("constant_feature", result["feature_columns"])
+
+    def test_still_rejects_unexpected_test_columns(self):
+        test = pd.read_csv(self.test_path)
+        test["surprise"] = 1
+        test.to_csv(self.test_path, index=False)
+
+        result = DatasetMapper(self.spec).map()
+
+        self.assertFalse(result["valid"])
+        self.assertIn("surprise", " ".join(result["errors"]))
+
     def test_detects_duplicate_train_ids(self):
         train = pd.read_csv(self.train_path)
         train.loc[1, "claim_id"] = "A"

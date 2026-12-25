@@ -421,9 +421,15 @@ class ClassificationFinalEvaluator:
                 "Certificate memiliki daftar feature role yang tidak valid."
             )
 
+        # Numeric ordinal columns share the numeric preprocessing branch, so
+        # the preprocessor lists them under both numeric and ordinal.
+        expected_numeric = set(certified_numeric) | (
+            set(certified_ordinal) & set(numeric_features)
+        )
+
         if (
             set(categorical_features) != set(certified_categorical)
-            or set(numeric_features) != set(certified_numeric)
+            or set(numeric_features) != expected_numeric
             or set(ordinal_features) != set(certified_ordinal)
         ):
             raise ValueError(

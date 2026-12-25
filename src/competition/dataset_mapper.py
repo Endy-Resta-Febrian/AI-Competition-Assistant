@@ -295,6 +295,7 @@ class DatasetMapper:
         test_candidates = [
             column for column in test.columns
             if column != id_column
+            and column not in excluded
         ]
 
         missing_test = sorted(

@@ -128,11 +128,17 @@ class DACCompetitionWorkflow:
             if issue.resolution_required
         ]
 
+        metadata = getattr(spec, "metadata", None) or {}
+
         # 4. Preprocessing.
         preprocessing_result = ClassificationPreprocessor().prepare(
             model_dataframe,
             target,
             feature_roles=mapping["feature_roles"],
+            reviewed_findings=metadata.get("reviewed_findings"),
+            class_imbalance_strategy=metadata.get(
+                "class_imbalance_strategy"
+            ),
         )
 
         # 5. Model training.

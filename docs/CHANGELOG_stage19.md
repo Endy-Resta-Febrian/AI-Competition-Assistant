@@ -50,3 +50,7 @@
 ## Mesin sandi ARKAVIDIA Task 3 (2026-12-25)
 - `src/nlp/few_shot_cipher.py`: Transformer tingkat huruf yang dilatih dari nol untuk meniru mesin sandi dari beberapa contoh, dengan dua tebakan per query.
 - Notebook: `notebooks/arkavidia_task3.ipynb`. Dokumen: docs/nlp/README.md.
+
+## DAC 2026 (2026-12-25)
+- Alur kompetisi menerima `metadata.reviewed_findings`, kolom `excluded_columns` yang masih ada di test, dan kolom ordinal numerik pada evaluasi akhir.
+- Notebook: `notebooks/dac_2026.ipynb`. Dokumen: docs/competition/README.md.

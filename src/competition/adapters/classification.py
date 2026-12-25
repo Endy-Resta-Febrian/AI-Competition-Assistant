@@ -311,6 +311,7 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
             model_dataframe,
             target=target_column,
             feature_roles=dict(feature_roles),
+            reviewed_findings=metadata.get("reviewed_findings"),
             class_imbalance_strategy=metadata.get(
                 "class_imbalance_strategy"
             ),
