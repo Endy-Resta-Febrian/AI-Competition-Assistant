@@ -2,25 +2,51 @@
 
 Only the standard library is imported here, because the pose step runs in its
 own environment (``.venv_pose``).
+
+A clip is a video file, or a folder of numbered pictures (a sequence).
 """
 import csv
 import os
+import re
 from pathlib import Path, PureWindowsPath
 
 EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv", ".webm"}
+PICTURES = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 VIEWS = ("front", "side")
-INDEX_COLUMNS = ["video", "kelas", "subjek", "sudut", "aksi", "status", "file_npy"]
+INDEX_COLUMNS = ["video", "kelas", "subjek", "sudut", "aksi", "status", "file_npy", "jenis"]
+VIDEO, SEQUENCE = "video", "sequence"
 
 
 def list_videos(root, limit=0):
-    """All videos below ``root``; ``limit`` picks that many, spread evenly."""
+    """All videos below ``root``; ``limit`` picks that many, spread evenly.
+
+    Without any video, the folders that hold pictures are the clips.
+    """
     root = Path(root)
-    files = sorted(p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in EXTENSIONS)
+    files, folders = [], []
+    for folder, _, names in os.walk(root):
+        kinds = [os.path.splitext(n)[1].lower() for n in names]
+        files += [Path(folder) / n for n, kind in zip(names, kinds) if kind in EXTENSIONS]
+        if Path(folder) != root and any(kind in PICTURES for kind in kinds):
+            folders.append(Path(folder))
+    files = sorted(files or folders)
     if not files:
-        raise FileNotFoundError(f"No video found in {root}")
+        raise FileNotFoundError(f"No video or folder with pictures found in {root}")
     if limit and limit < len(files):
         files = [files[int(i * len(files) / limit)] for i in range(limit)]
     return files
+
+
+def pictures(folder):
+    """Pictures of a sequence in number order: 2.jpg comes before 10.jpg."""
+    files = [p for p in Path(folder).iterdir() if p.suffix.lower() in PICTURES]
+    return sorted(files, key=lambda p: [(int(t), "") if t.isdigit() else (-1, t.lower())
+                                        for t in re.split(r"([0-9]+)", p.stem)])
+
+
+def spread(count, wanted):
+    """``wanted`` positions out of ``count``, each in the middle of its equal share."""
+    return [int((i + 0.5) * count / wanted) for i in range(wanted)]
 
 
 def video_key(name):
@@ -35,7 +61,8 @@ def describe(path, root, split):
     about the test layout: only the view is read, when the name starts with it.
     """
     rel = Path(path).relative_to(root)
-    view, _, action = rel.stem.partition("_")
+    is_video = rel.suffix.lower() in EXTENSIONS
+    view, _, action = (rel.stem if is_video else rel.name).partition("_")
     view = view.lower()
     if split == "train":
         if len(rel.parts) < 3:
@@ -44,11 +71,15 @@ def describe(path, root, split):
     else:
         label, subject, action = "", "", ""
     return {"video": rel.as_posix(), "kelas": label, "subjek": subject,
-            "sudut": view if view in VIEWS else "", "aksi": action.lower()}
+            "sudut": view if view in VIEWS else "", "aksi": action.lower(),
+            "jenis": VIDEO if is_video else SEQUENCE}
 
 
 def array_name(path, root):
-    return "__".join(Path(path).relative_to(root).with_suffix("").parts) + ".npy"
+    rel = Path(path).relative_to(root)
+    if rel.suffix.lower() in EXTENSIONS:        # a folder name may contain a dot
+        rel = rel.with_suffix("")
+    return "__".join(rel.parts) + ".npy"
 
 
 def write_index(path, rows, extra=()):

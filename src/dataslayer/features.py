@@ -15,15 +15,16 @@ import pandas as pd
 from src.dataslayer import clip as clip_step
 from src.dataslayer import frames as frames_step
 from src.dataslayer import pose as pose_step
-from src.dataslayer.videos import video_key
+from src.dataslayer.videos import VIDEO, spread, video_key
 
 NOSE, L_EAR, R_EAR, L_SH, R_SH, L_EL, R_EL, L_WR, R_WR, L_HIP, R_HIP = 0, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24
 DT = 1.0 / pose_step.SAMPLE_FPS     # seconds per pose step
+CLIP_STEPS = 16                     # pose steps per clip when its frame rate is unknown
 MAX_GAP = 2                         # missed steps inside one event (0.5 s)
 MIN_STEPS = 8
 GRID = (3, 4)
 BLOCKS = ("motion", "pose", "clip")
-META = ["video", "kelas", "subjek", "sudut", "aksi"]
+META = ["video", "kelas", "subjek", "sudut", "aksi", "jenis"]
 
 
 # -------------------------------------------------------------------- motion
@@ -60,7 +61,7 @@ def _angle(a, b, c):
     return np.degrees(np.arccos(np.clip(cos, -1, 1)))
 
 
-def signals(pose):
+def signals(pose, dt=DT):
     """Time series in body lengths, one value per step, NaN where nobody was detected."""
     xy, vis = pose[:, :, :2], pose[:, :, 3]
     shoulders = (xy[:, L_SH] + xy[:, R_SH]) / 2
@@ -84,7 +85,7 @@ def signals(pose):
     s["tangan_vis_min"] = np.fmin(s["tangan_kiri_vis"], s["tangan_kanan_vis"])
     for name, point in (("hidung", NOSE), ("tangan_kiri", L_WR), ("tangan_kanan", R_WR)):
         speed = np.full(len(xy), np.nan)
-        speed[1:] = np.linalg.norm(np.diff(xy[:, point], axis=0), axis=1) / scale / DT
+        speed[1:] = np.linalg.norm(np.diff(xy[:, point], axis=0), axis=1) / scale / dt
         s[f"kecepatan_{name}"] = speed
     s["kecepatan_tangan_maks"] = np.fmax(s["kecepatan_tangan_kiri"], s["kecepatan_tangan_kanan"])
     return s
@@ -112,7 +113,7 @@ def events(active, known):
     return count, longest
 
 
-def _event_features(f, name, series, thresholds, above=True, centered=False):
+def _event_features(f, name, series, thresholds, above=True, centered=False, dt=DT):
     known = np.isfinite(series)
     if known.sum() < MIN_STEPS:
         return
@@ -124,12 +125,24 @@ def _event_features(f, name, series, thresholds, above=True, centered=False):
         label = f"{name}{'>' if above else '<'}{t}"
         f[f"{label}_frak"] = float(active[known].mean())
         f[f"{label}_kali"] = count
-        f[f"{label}_terlama_dtk"] = longest * DT
+        f[f"{label}_terlama_dtk"] = longest * dt
 
 
-def pose_features(array):
+def pose_features(array, by_clip=False):
+    """Features on the real time axis, or ``by_clip`` on the length of the clip.
+
+    ``by_clip`` keeps CLIP_STEPS steps spread over the clip and measures time
+    as a share of it (0 to 1), so that a video and a sequence of pictures
+    without a frame rate give comparable values.
+    """
+    if by_clip:
+        existing = np.flatnonzero(array[:, 0, 4] > 0)
+        if len(existing) > CLIP_STEPS:
+            existing = existing[spread(len(existing), CLIP_STEPS)]
+        array = array[existing]
     real = array[:, 0, 4] > 0
-    sig = signals(array[real, :, :4])
+    dt = 1.0 / max(1, len(array)) if by_clip else DT
+    sig = signals(array[real, :, :4], dt)
     f = {}
     for name, series in sig.items():
         v = series[np.isfinite(series)]
@@ -142,12 +155,12 @@ def pose_features(array):
         steps = steps[np.isfinite(steps)]           # neighbours in time only
         if len(steps):
             f[f"{name}_ubah"] = steps.mean()
-    _event_features(f, "kepala_menoleh", sig["hidung_x"], (0.1, 0.2, 0.35), centered=True)
-    _event_features(f, "kepala_naikturun", sig["hidung_y"], (0.08, 0.15, 0.25), centered=True)
-    _event_features(f, "telinga_asimetri", sig["telinga_vis_selisih"], (0.3, 0.6), centered=True)
-    _event_features(f, "tangan_rendah", sig["tangan_terendah_y_pinggul"], (-0.4, -0.2, 0.0))
-    _event_features(f, "tangan_dekat_wajah", sig["tangan_ke_hidung_min"], (0.3, 0.5, 0.8), above=False)
-    _event_features(f, "tangan_hilang", sig["tangan_vis_min"], (0.3, 0.6), above=False)
+    _event_features(f, "kepala_menoleh", sig["hidung_x"], (0.1, 0.2, 0.35), centered=True, dt=dt)
+    _event_features(f, "kepala_naikturun", sig["hidung_y"], (0.08, 0.15, 0.25), centered=True, dt=dt)
+    _event_features(f, "telinga_asimetri", sig["telinga_vis_selisih"], (0.3, 0.6), centered=True, dt=dt)
+    _event_features(f, "tangan_rendah", sig["tangan_terendah_y_pinggul"], (-0.4, -0.2, 0.0), dt=dt)
+    _event_features(f, "tangan_dekat_wajah", sig["tangan_ke_hidung_min"], (0.3, 0.5, 0.8), above=False, dt=dt)
+    _event_features(f, "tangan_hilang", sig["tangan_vis_min"], (0.3, 0.6), above=False, dt=dt)
     for name in ("kecepatan_hidung", "kecepatan_tangan_maks"):
         series = sig[name]
         known = np.isfinite(series)
@@ -158,9 +171,10 @@ def pose_features(array):
             with np.errstate(invalid="ignore"):
                 count, longest = events(series > limit, known)
             f[f"{name}_lonjakan_kali"] = count
-            f[f"{name}_lonjakan_terlama_dtk"] = longest * DT
+            f[f"{name}_lonjakan_terlama_dtk"] = longest * dt
     f["frame_terdeteksi"] = float(np.isfinite(array[real, 0, 0]).mean()) if real.any() else 0.0
-    f["durasi_dtk"] = float(real.sum() * DT)
+    if not by_clip:
+        f["durasi_dtk"] = float(real.sum() * DT)
     return {k: float(v) for k, v in f.items()}
 
 
@@ -181,12 +195,14 @@ def clip_features(vectors):
 def _read_index(path):
     index = pd.read_csv(path, dtype=str, keep_default_na=False)
     index["video"] = index["video"].map(video_key)
+    if "jenis" not in index:            # written before sequences were supported
+        index["jenis"] = VIDEO
     if index["video"].duplicated().any():
         raise ValueError(f"{path} lists a video twice")
     return index
 
 
-def load_table(frames_dir=None, pose_dir=None, clip_dir=None, say=print):
+def load_table(frames_dir=None, pose_dir=None, clip_dir=None, by_clip=False, say=print):
     """Return (videos, features) with one row per video of any index.
 
     Feature columns are named ``<block>:<feature>``; a video that failed in a
@@ -202,7 +218,8 @@ def load_table(frames_dir=None, pose_dir=None, clip_dir=None, say=print):
         indexes.append(index)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)
-            tables.append(_block("pose", index, lambda r: pose_features(np.load(Path(pose_dir) / r.file_npy)), say))
+            tables.append(_block("pose", index, lambda r: pose_features(np.load(Path(pose_dir) / r.file_npy), by_clip),
+                                 say))
     if clip_dir is not None:
         index = _read_index(Path(clip_dir) / clip_step.INDEX)
         with np.load(Path(clip_dir) / clip_step.EMBEDDINGS, allow_pickle=True) as data:

@@ -3,10 +3,13 @@
 Runs in ``.venv_pose``: MediaPipe 0.10.21 needs an older numpy than the rest of
 the project. Each video becomes an array (80, 33, 5): x, y, z, visibility and a
 flag that is 1 for frames that exist. Coordinates are NaN when nobody is seen.
+A folder of pictures has no known frame rate: every picture is used, up to 80.
 """
+from pathlib import Path
+
 import numpy as np
 
-from src.dataslayer.videos import extract_arrays
+from src.dataslayer.videos import extract_arrays, pictures, spread
 
 NUM_FRAMES = 80
 SAMPLE_FPS = 4.0
@@ -14,8 +17,24 @@ WIDTH = 640
 INDEX = "index_pose_rapat.csv"
 
 
+def read_pictures(folder):
+    import cv2
+    files = pictures(folder)
+    if len(files) > NUM_FRAMES:
+        files = [files[i] for i in spread(len(files), NUM_FRAMES)]
+    frames = []
+    for file in files:              # imdecode, because imread fails on some Windows paths
+        frame = cv2.imdecode(np.fromfile(file, np.uint8), cv2.IMREAD_COLOR)
+        if frame is None:
+            raise RuntimeError(f"{file.name} cannot be read")
+        frames.append(frame)
+    return frames
+
+
 def read_frames(path):
     """Read in order (safe for HEVC) and keep one frame every 1/SAMPLE_FPS seconds."""
+    if Path(path).is_dir():
+        return read_pictures(path)
     import cv2
     capture = cv2.VideoCapture(str(path))
     if not capture.isOpened():

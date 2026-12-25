@@ -28,6 +28,19 @@ Step 3 needs `transformers` in `.venv` and downloads a pretrained CLIP model. Ch
 
 - Train: `<cheat|normal>/<subject>/<front|side>_<action>.mov`.
 - Test: any layout. Only the camera view is read from the name, when the name starts with `front_` or `side_`.
+- Test clips may also be folders of numbered pictures (`test_seq_00001/01.jpg`, `02.jpg`, ...). They are used when the test folder has no video at all.
+
+## Test clips that are folders of pictures
+
+A folder of pictures has no frame rate and does not tell the camera view. A model that measures seconds, such as "looks away for 1.5 s", cannot be used on it, so `predict` stops with a message. Train with `--for-sequences` instead:
+
+```powershell
+python -m src.dataslayer train --output artifacts/dataslayer/<name> --for-sequences
+```
+
+Every clip then keeps 16 pose steps spread over its length, time is measured as a share of the clip, and the camera view is left out. The arrays of steps 1 to 3 are used as they are; only step 4 runs again. The report shows what this costs on unseen subjects.
+
+This assumes that the pictures span an action the way a training video does. Pictures that cover only a moment look different: `predict` prints how many test values fall outside the usual range of training (about 2% when both are alike) and warns above 10%.
 
 The action in a training file name gives the class away, so no feature uses it.
 
@@ -38,7 +51,7 @@ The action in a training file name gives the class away, so no feature uses it.
 ## Submission
 
 - `--sample sample_submission.csv` copies the ids, their order and the column names. Ids may be a path, a file name, or a name without extension. An id that matches no video, or more than one, stops the run.
-- `--labels cheat=1,normal=0` sets the written values. If the sample uses other labels than `cheat` and `normal`, this is required.
+- `--labels cheat=1,normal=0` sets the written values. If the sample uses other labels than `cheat` and `normal`, this is required. Look up in the competition rules which value means cheating.
 - A video that failed in a step still gets a row, with typical values for the missing features and a warning.
 - Existing files are never overwritten.
 
