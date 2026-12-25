@@ -204,6 +204,65 @@ class TestUniversalWorkflowIntegration(unittest.TestCase):
         self.assertEqual(len(result.predictions), self.n_test)
         self.assertTrue(np.isfinite(result.predictions).all())
 
+    def _run_reviewed_claims(self, reviewed_findings):
+        """Duplicate rows, a constant column and a numeric ordinal column."""
+        train = self.classification_train.copy()
+        train["severity"] = np.arange(self.n_train) % 4
+        train["constant"] = 0
+        copies = train.iloc[:20].copy()
+        copies["record_id"] = np.arange(9001, 9021)
+        train = pd.concat([train, copies], ignore_index=True)
+        train.to_csv(self.train_path, index=False)
+
+        test = self.test_dataframe.copy()
+        test["severity"] = np.arange(self.n_test) % 4
+        test["constant"] = 0
+        test.to_csv(self.test_path, index=False)
+
+        pd.DataFrame({
+            "record_id": self.test_ids,
+            "prediction": np.zeros(self.n_test),
+        }).to_csv(self.submission_path, index=False)
+
+        spec = self._make_spec("classification")
+        spec.dataset.feature_columns = []
+        spec.dataset.categorical_columns = []
+        spec.dataset.numerical_columns = []
+        spec.dataset.excluded_columns = ["constant"]
+        spec.metadata["feature_roles"] = {
+            "categorical": ["region"],
+            "ordinal": ["severity"],
+            "numerical": ["signal"],
+        }
+        spec.metadata["reviewed_findings"] = reviewed_findings
+
+        return UniversalCompetitionWorkflow(
+            spec_path="synthetic-spec.json",
+            spec_loader=lambda _path: spec,
+            run_id_factory=lambda: "synthetic-reviewed",
+            submission_engine=SubmissionEngine(
+                output_dir=self.root / "outputs_reviewed"
+            ),
+        ).run()
+
+    def test_reviewed_findings_and_numeric_ordinal_complete(self):
+        result = self._run_reviewed_claims({
+            "duplicate_rows": "Separate claims can share one profile.",
+        })
+
+        self.assertEqual(
+            result.status,
+            WorkflowStatus.COMPLETED,
+            msg=str(result.errors),
+        )
+        self._assert_submission_created(result)
+
+    def test_duplicates_without_review_stay_blocked(self):
+        result = self._run_reviewed_claims({})
+
+        self.assertNotEqual(result.status, WorkflowStatus.COMPLETED)
+        self.assertIn("duplicate_rows", " ".join(result.errors))
+
     def test_binary_classification_runs_end_to_end(self):
         result = self._run_workflow("classification")
 
