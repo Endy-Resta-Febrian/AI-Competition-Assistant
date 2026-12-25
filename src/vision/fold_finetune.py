@@ -489,16 +489,22 @@ def run_train(images, output, config=None, classes=None, device="auto",
         del model
         if device != "cpu":
             torch.cuda.empty_cache()
+    return save_results(output, files, labels, groups, folds, probabilities, classes, log)
 
+
+def save_results(output, files, labels, groups, folds, probabilities, classes, log=print, texts=None):
+    """Score the out-of-fold probabilities and write the report files."""
+    import numpy as np
+    y, noun = np.array([classes.index(label) for label in labels]), "texts" if texts else "images"
     plain = scores(y, probabilities.argmax(1), classes)
     tuned = scores(y, cross_tuned_predictions(probabilities, y, folds, classes), classes)
     use = tuned["macro_f1"] > plain["macro_f1"]
     weights = tune_class_weights(probabilities, y, classes) if use else np.ones(len(classes))
     report = {
-        "classes": classes, "images": len(y), "class_counts": dict(Counter(labels)),
-        "images_that_are_copies": int(sum(n for n in Counter(groups.tolist()).values() if n > 1)),
+        "classes": classes, noun: len(y), "class_counts": dict(Counter(labels)),
+        f"{noun}_that_are_copies": int(sum(n for n in Counter(groups.tolist()).values() if n > 1)),
         "fold_macro_f1": [scores(y[folds == k], probabilities[folds == k].argmax(1),
-                                 classes)["macro_f1"] for k in range(config.folds)],
+                                 classes)["macro_f1"] for k in range(int(folds.max()) + 1)],
         "out_of_fold": plain, "out_of_fold_tuned": tuned,
         "class_weights": weights.tolist(),
     }
@@ -512,9 +518,9 @@ def run_train(images, output, config=None, classes=None, device="auto",
     # Images whose own label looks least likely to a model that never saw them.
     order = [i for i in np.argsort(own, kind="stable") if predicted[i] != y[i]]
     _write_csv(output / "label_suspects.csv",
-               ["file", "label", "predicted", "prob_label", "prob_predicted"],
+               ["file", "label", "predicted", "prob_label", "prob_predicted", *(["text"] if texts else [])],
                ([files[i], labels[i], classes[predicted[i]], f"{own[i]:.4f}",
-                 f"{probabilities[i].max():.4f}"] for i in order))
+                 f"{probabilities[i].max():.4f}", *([texts[i]] if texts else [])] for i in order))
     log(summary(report))
     return report
 

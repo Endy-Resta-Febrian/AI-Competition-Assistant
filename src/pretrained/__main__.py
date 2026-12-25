@@ -2,7 +2,7 @@
 import argparse
 import sys
 
-from src.pretrained.models import MODELS, load
+from src.pretrained.models import MODELS, TEXT_MODELS, load
 from src.pretrained.store import (
     MODELS_DIR,
     add_permission_arguments,
@@ -23,7 +23,8 @@ def _extract(a):
 
 
 def _repo(name):
-    return MODELS[name].repo if name in MODELS else name
+    known = {**MODELS, **TEXT_MODELS}
+    return known[name].repo if name in known else name
 
 
 def _fetch(a):
@@ -47,8 +48,8 @@ def _predict(a):
 
 
 def _models(_):
-    for name, m in MODELS.items():
-        print(f"{name:<14}{m.kind:<7}{m.repo:<44}{m.license}")
+    for name, m in {**MODELS, **TEXT_MODELS}.items():
+        print(f"{name:<16}{m.kind:<7}{m.repo:<44}{m.license}")
 
 
 def main(argv=None):

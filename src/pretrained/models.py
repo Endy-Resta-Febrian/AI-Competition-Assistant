@@ -30,6 +30,23 @@ MODELS = {
 }
 
 
+@dataclass(frozen=True)
+class TextModel:
+    repo: str
+    license: str
+    kind: str = "text"
+
+
+# For src.nlp.fold_finetune. All of them ignore upper case.
+TEXT_MODELS = {
+    "indobert": TextModel("indobenchmark/indobert-base-p1", "MIT"),
+    "indobert-large": TextModel("indobenchmark/indobert-large-p1", "MIT"),
+    "indolem": TextModel("indolem/indobert-base-uncased", "MIT"),
+    "nusabert": TextModel("LazarusNLP/NusaBERT-base", "Apache 2.0"),
+    "nusabert-large": TextModel("LazarusNLP/NusaBERT-large", "Apache 2.0"),
+}
+
+
 def load(name, weights=None, models_dir=None):
     """(network, revision), from ``weights``, else the fetched models, else the Hub."""
     from src.pretrained.store import locate
