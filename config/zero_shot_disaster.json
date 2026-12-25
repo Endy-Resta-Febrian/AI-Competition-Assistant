@@ -1,0 +1,58 @@
+{
+    "_note": "Task file for src.vision.zero_shot_pairs. 'prompts' are for the image-text model, 'look' is for the vision LLM.",
+    "id_column": "Id",
+    "target_column": "Phenomenon",
+    "before": "pre.jpg",
+    "after": "post.jpg",
+    "question": "Both pictures show the same place from the air, before and after one disaster. Which kind of disaster happened?",
+    "classes": {
+        "Earthquake": {
+            "prompts": [
+                "an aerial photo of collapsed buildings and rubble after an earthquake",
+                "a satellite image of a dense city with pancaked buildings after an earthquake",
+                "an aerial view of tents and debris between damaged houses after an earthquake"
+            ],
+            "look": "single buildings collapsed or turned to rubble while neighbours still stand; tents or shelters in open spaces; landslides; vegetation, water and coastline unchanged, no burn marks"
+        },
+        "Fire": {
+            "prompts": [
+                "an aerial photo of houses burned to the ground by a wildfire",
+                "a satellite image of blackened burned forest and land after a wildfire",
+                "an aerial view of ash and burn scars after a fire"
+            ],
+            "look": "vegetation turned black, brown or grey; houses reduced to ash footprints; burn scars with irregular edges; smoke"
+        },
+        "Hurricane": {
+            "prompts": [
+                "an aerial photo of roofs damaged by a hurricane",
+                "a satellite image of a neighbourhood with flooding and scattered debris after a hurricane",
+                "an aerial view of blue tarps on roofs and fallen trees after a hurricane"
+            ],
+            "look": "roofs partly torn off or covered with blue tarps; scattered debris; trees stripped or fallen; standing flood water in streets and fields; most walls still stand"
+        },
+        "Tsunami": {
+            "prompts": [
+                "an aerial photo of a coastal town washed away by a tsunami",
+                "a satellite image of a coastline flooded and stripped by a tsunami",
+                "an aerial view of mud and debris carried inland from the sea after a tsunami"
+            ],
+            "look": "place near the sea; buildings swept away so that only foundations or bare mud remain; coastline moved; mud, sand and debris in one direction inland; a clear line between destroyed and untouched areas"
+        },
+        "Volcano": {
+            "prompts": [
+                "an aerial photo of houses buried in grey volcanic ash",
+                "a satellite image of lava flows covering land after a volcanic eruption",
+                "an aerial view of a volcanic mudflow covering a village"
+            ],
+            "look": "grey ash over roofs, fields and roads; dark lava with lobed edges; mudflow along valleys; land buried, often near a mountain or crater"
+        },
+        "Explosion": {
+            "prompts": [
+                "an aerial photo of buildings destroyed by a huge explosion",
+                "a satellite image of a crater and blast damage in an industrial area or port",
+                "an aerial view of a warehouse district flattened by an explosion"
+            ],
+            "look": "damage strongest around one point and weaker with distance; crater or scorched centre; often a port, factory, depot or military site; surroundings otherwise intact"
+        }
+    }
+}
