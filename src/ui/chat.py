@@ -31,6 +31,7 @@ from src.ui import chat_activity
 from src.ui import chat_classify
 from src.ui import chat_jupyter
 from src.ui import chat_notebook
+from src.ui import chat_notebook_images
 from src.ui import chat_notes
 from src.ui import chat_pdf
 from src.ui import chat_pip
@@ -59,7 +60,7 @@ LOCAL_COMMANDS = {
     "/image": ("/image FILE [pertanyaan]", "Jelaskan gambar dengan model vision (lokal)"),
     "/classify": ("/classify [KONTEKS] FOLDER [--audit]", "Klasifikasi folder gambar ke CSV baru; --audit membandingkan dengan label train"),
     "/catatan": ("/catatan \"TEKS\" [--ke NOMOR_ATAU_NAMA]", "Tambahkan catatan ke konteks tersemat (disimpan di file .catatan.md di sampingnya; file konteks tidak diubah)"),
-    "/notebook": ("/notebook FOLDER_DATA [--ke FILE.ipynb] [--target KOLOM] [--id KOLOM] [--model hgb|lightgbm|xgboost|catboost]  |  /notebook saran FOLDER_DATA", "Buat notebook dasar (file .ipynb baru, tidak dijalankan) dari folder data train/test"),
+    "/notebook": ("/notebook FOLDER_DATA [--ke FILE.ipynb] [--target KOLOM] [--id KOLOM] [--model hgb|lightgbm|xgboost|catboost]  |  /notebook saran FOLDER_DATA  |  /notebook FOLDER_GAMBAR [--kelas A,B] [--deskripsi FILE.json] [--ke FILE.ipynb]", "Buat notebook dasar (file .ipynb baru, tidak dijalankan) dari folder data train/test, atau notebook untuk gambar tanpa label (deskripsi kelas ditulis AI lokal dari /konteks)"),
     "/pip": ("/pip cek NOTEBOOK.ipynb  |  /pip pasang NAMA ...", "Cek paket yang kurang untuk notebook, atau pasang paket dari daftar putih ke venv ini (selalu minta konfirmasi)"),
     "/sortir": ("/sortir HASIL.csv --gambar FOLDER --ke FOLDER_BARU [--min-confidence 0.9]", "Salin gambar train ke subfolder per label (tidak_pasti untuk yang ragu); gambar asli tidak diubah"),
     "/relabel": ("/relabel make|apply FILE.csv", "Buat file label bersih dari hasil audit (CSV baru, Anda yang memutuskan)"),
@@ -414,6 +415,9 @@ class ChatSession:
         off = self._jobs_off()
         if off:
             return off
+        plan = chat_notebook_images.plan(self.files, args, self.notebook_dir, self._pins, self.vision, self.vision_client)
+        if plan is not None:
+            return self._confirm_card("notebook", plan, chat_notebook_images.card_text(plan))
         plan = chat_notebook.plan(self.files, args, self.notebook_dir)
         return self._confirm_card("notebook", plan, chat_notebook.card_text(plan))
 
@@ -477,7 +481,7 @@ class ChatSession:
         if kind == "notebook":
             status = chat_notebook.execute(payload)
             self._log("notebook", "Notebook: " + os.path.basename(payload["output"]), [(payload["folder"], "data")] + [(p["path"], "context") for p in self._pins[:3]],
-                      [payload["output"]], {"tabel": len(payload["train"]) + len(payload["shared"])})
+                      [payload["output"]], {"gambar": payload["count"]} if "count" in payload else {"tabel": len(payload["train"]) + len(payload["shared"])})
             return status
         if kind == "sortir":
             status = chat_sortir.execute(payload)
