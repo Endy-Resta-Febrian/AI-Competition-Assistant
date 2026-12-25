@@ -15,6 +15,30 @@ module lives in `src/nlp/` and is covered by `tests/test_nlp_*.py`.
 | 6.7 | `text_evaluation.py` | Competition metrics with aliases, majority-class reference, model recommendation, submission build/validate/save. |
 | 6.7 | `text_pipeline.py` | End-to-end orchestration, JSON report, text summary, command line. |
 | | `fold_finetune.py` | K-fold training of TF-IDF, IndoBERT or NusaBERT, blending, submission. |
+| | `few_shot_cipher.py` | Learns the rules of a cipher machine from a few example sentences (ARKAVIDIA task 3). |
+
+## Cipher machines from a few examples (ARKAVIDIA task 3)
+
+Notebook: [`notebooks/arkavidia_task3.ipynb`](../../notebooks/arkavidia_task3.ipynb). The same from the terminal:
+
+```powershell
+python -m src.nlp.few_shot_cipher train --train train.csv --output runs\cipher
+python -m src.nlp.few_shot_cipher predict --run runs\cipher --train train.csv --test test.csv --sample sample_submission.csv --output submission.csv
+```
+
+- Every `task_id` has its own rules and all words are invented, so classification and pretrained language models do
+  not fit. A small Transformer over letters is trained from scratch to continue the examples of a machine.
+- The ciphers of all words of a query are generated in turn, because the machine remembers earlier words. The two most
+  probable ciphers of the last word become `pred_1` and `pred_2`.
+- `report.json` has Accuracy@2 on machines that were kept out of the training, once with 6 examples (`T` machines) and
+  once with 12 (`TR` machines), next to a baseline without a model.
+- An interrupted training continues when the same command is started again. If the GPU memory is full, lower
+  `--batch-size`.
+- Validation copies the shape of `test.csv`: the queries are the last five, shorter sentences of a machine, and only
+  those whose last word is absent from the examples. In the real test file that holds for all 4,700 queries, so a
+  random split would give a score that is too high.
+- `--relabel 0.5` swaps letters to invent more machines. Whether that helps depends on how the organizers made the
+  machines, so compare the validation scores of two runs.
 
 ## K-fold training with IndoBERT and NusaBERT
 
