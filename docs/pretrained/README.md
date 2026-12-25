@@ -63,7 +63,8 @@ python -m src.pretrained fetch --model siglip2-base --execute
 The first command only shows the version, license and size. `--execute` downloads that version into `models\`,
 checks every file and adds it to `models\registry.json`. `extract` and `src.vision.fold_finetune` then use it by
 themselves: same options, no internet, and the files are hashed before each use. `--model` also takes a Hub name
-such as `facebook/dinov2-base`; `--revision COMMIT` picks an older version. Only safetensors weights are accepted.
+such as `facebook/dinov2-base`; `--revision COMMIT` picks an older version. Safetensors weights are preferred; a model that
+has only `pytorch_model.bin`, such as IndoBERT, is read in a mode that accepts numbers and refuses code.
 
 - DINOv3 needs access: accept its terms on the Hub, then set `HF_TOKEN` in the terminal.
 - `python -m src.model_installation list`, `verify` and `remove` work on these models.

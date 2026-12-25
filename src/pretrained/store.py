@@ -89,12 +89,15 @@ def fetch(repo_id, models_dir=MODELS_DIR, revision=None, execute=False, max_gb=N
         raise InstallationError(f"cannot list the files of {repo_id}: {_scrub(error, token)}") from error
     if info.sha != record.revision:
         raise InstallationError(f"the Hub answered with version {info.sha}, not {record.revision}")
-    selected, warnings = select_files(list(info.siblings or []), WEIGHT_PATTERNS, [])
+    selected, warnings = select_files(list(info.siblings or []), WEIGHT_PATTERNS,
+                                      ["pytorch_model.bin"], allow_pickle=True)
     size = sum(s.size or 0 for s in selected)
     license_ = review_record(record).license
     log(f"{repo_id}, version {record.revision}\n  license: {license_.license_text or 'not stated'} "
         f"({license_.category}); access: {record.gated}\n  {len(selected)} files, {size / GB:.2f} GB\n"
         f"  to {destination}")
+    # IndoBERT exists only as .bin. transformers reads such a file with weights_only,
+    # which refuses anything but numbers, so it cannot run code.
     for warning in warnings:
         log(f"  note: {warning}")
     if max_gb is not None and size > max_gb * GB:
@@ -109,7 +112,8 @@ def fetch(repo_id, models_dir=MODELS_DIR, revision=None, execute=False, max_gb=N
         manifest = {"repo_id": repo_id, "revision": record.revision,
                     "license": {"text": license_.license_text, "category": license_.category}}
         # The card is kept, so the rules can be checked later without internet.
-        return {**build_entry({}, manifest, path, files, source="hub", note="src.pretrained fetch"),
+        return {**build_entry({}, manifest, path, files, allow_pickle=True, source="hub",
+                              note="src.pretrained fetch"),
                 "card": record.to_dict()}
     done = place_files(repo_id, record.revision, selected, destination, models_dir, entry, downloader, token)
     log(f"Fetched and checked: {done['key']}")

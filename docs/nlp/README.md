@@ -14,6 +14,37 @@ module lives in `src/nlp/` and is covered by `tests/test_nlp_*.py`.
 | 6.6 | `text_transformer.py` | Optional local transformer (`scratch_tiny`, or `local_pretrained` from a local folder). No downloads. |
 | 6.7 | `text_evaluation.py` | Competition metrics with aliases, majority-class reference, model recommendation, submission build/validate/save. |
 | 6.7 | `text_pipeline.py` | End-to-end orchestration, JSON report, text summary, command line. |
+| | `fold_finetune.py` | K-fold training of TF-IDF, IndoBERT or NusaBERT, blending, submission. |
+
+## K-fold training with IndoBERT and NusaBERT
+
+```powershell
+python -m src.pretrained fetch --model nusabert --execute
+python -m src.nlp.fold_finetune train --train train.csv --text-columns text --target label --model tfidf --output runs\tfidf
+python -m src.nlp.fold_finetune train --train train.csv --text-columns text --target label --model nusabert --output runs\nusabert --same-folds-as runs\tfidf --pretrained-policy allowed
+python -m src.nlp.fold_finetune blend --runs runs\tfidf runs\nusabert --output runs\blend
+python -m src.nlp.fold_finetune predict --run runs\blend --test test.csv --id-column id --sample sample_submission.csv --output submission.csv
+```
+
+| `--model` | Model | License | Download |
+|---|---|---|---|
+| `tfidf` | words and pieces of words with logistic regression | none needed | none |
+| `indobert` | indobenchmark/indobert-base-p1 | MIT | 0.5 GB |
+| `indolem` | indolem/indobert-base-uncased | MIT | 0.4 GB |
+| `nusabert` | LazarusNLP/NusaBERT-base, IndoBERT continued on regional languages | Apache 2.0 | 0.4 GB |
+| `indobert-large`, `nusabert-large` | the large versions | MIT, Apache 2.0 | 1.3 GB |
+
+- Start with `tfidf`: it takes minutes at most and shows what a large model has to beat.
+- Check the competition rules before using a pretrained model; `--policy policy.json` can do it, see
+  [docs/pretrained](../pretrained/README.md).
+- Rows with the same text stay in one fold. Same text with different labels is listed in
+  `copies_with_other_labels.csv`; `label_suspects.csv` lists the rows whose label looks wrong to a model that never saw them.
+- Training tells how many texts are cut at `--max-length` (default 128) and how many tokens the model does not know.
+  These models do not know emoji; TF-IDF does.
+- If the graphics memory is full, use `--batch-size 8`.
+- `--no-class-weights` at `predict` is for competitions scored by accuracy. The weights are tuned for macro F1.
+- A run of a base model takes about 1.3 GB: five folds in half precision.
+- One label per row only. The pretrained models have not been scored on a real competition in this repository.
 
 ## End-to-end pipeline (Phase 6.7)
 
