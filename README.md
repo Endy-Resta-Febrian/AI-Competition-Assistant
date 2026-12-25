@@ -63,7 +63,7 @@ Other platforms, CUDA versions or CPU-only machines may need a different PyTorch
 | `vision` | `/vision` and image label review | `qwen_qwen3-vl-8b-instruct` |
 | `embedding` | Prepared, not used by the code yet | `text-embedding-nomic-embed-text-v1.5` |
 
-The assistant loads the model a task needs and unloads the other large one, so it fits a 6 GB GPU. See [Model switching](docs/model_switching.md).
+The assistant loads the model a task needs and unloads the other large one, so it fits a 6 GB GPU. See [Model switching](docs/model_switching.md). All models of the project, including the pretrained ones for competitions, are listed with their licenses in [AI models](docs/MODELS.md).
 
 ### 3. Run
 
@@ -223,6 +223,7 @@ Datasets, models, `artifacts/`, `runs/` and generated reports stay on your machi
 ## Documentation
 
 * [Documentation index](docs/README.md)
+* [AI models used, with their licenses](docs/MODELS.md)
 * [Roadmap and evidence](docs/ROADMAP.md)
 * [Changes since Stage 19](docs/CHANGELOG_stage19.md)
 * [Agent architecture](docs/agent/ARCHITECTURE.md) and [agent security](docs/agent/SECURITY.md)
