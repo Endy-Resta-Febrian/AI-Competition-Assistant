@@ -46,3 +46,7 @@
 ## Pembagian video per subjek (2026-12-23, PR 2)
 - `--group-from-folder` dan `--group-column` menjaga semua klip satu orang di sisi yang sama, train atau valid.
 - Dokumen: docs/video/README.md.
+
+## Mesin sandi ARKAVIDIA Task 3 (2026-12-25)
+- `src/nlp/few_shot_cipher.py`: Transformer tingkat huruf yang dilatih dari nol untuk meniru mesin sandi dari beberapa contoh, dengan dua tebakan per query.
+- Notebook: `notebooks/arkavidia_task3.ipynb`. Dokumen: docs/nlp/README.md.
