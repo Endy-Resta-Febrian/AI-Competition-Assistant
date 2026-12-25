@@ -226,6 +226,15 @@ def _summary(checks):
     return status, status != FAIL
 
 
+def _segment_check(header, rows, id_column):
+    """Masks of a panoptic submission: JSON, RLE, overlap. Image sizes need ``src.vision.panoptic check``."""
+    from src.vision.panoptic import segment_problems
+    at, name = header.index("segments"), header.index(id_column)
+    bad = [(r[name], p) for r in rows for p in segment_problems(r[at])]
+    return _check("segments", FAIL if bad else PASS, f"{len(bad)} problem(s): " + "; ".join(
+        f"{i}: {p}" for i, p in bad[:3]) if bad else "every mask is valid and masks do not overlap")
+
+
 def validate_file(submission, sample, id_column):
     """File-only checks of a submission against its sample (shape, cells, numbers, duplicates). Writes nothing."""
     header, rows = pm.read_sample(submission)
@@ -244,6 +253,9 @@ def validate_file(submission, sample, id_column):
     checks.append(_check("shape", FAIL if problems else PASS, "; ".join(problems)
                          or f"same columns, {len(rows)} rows and ids as the sample"))
     checks.extend(_column_checks(header, rows, id_column, None, None, None, None))
+    if header == sample_header and "segments" in header and sample_rows and all(
+            r[header.index("segments")].lstrip().startswith("[") for r in sample_rows):
+        checks.append(_segment_check(header, rows, id_column))
     status, ready = _summary(checks)
     return {"status": status, "ready": ready, "checks": checks, "rows": len(rows)}
 
