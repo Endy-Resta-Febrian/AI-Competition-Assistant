@@ -97,8 +97,35 @@ def feature_sets(columns):
     return {" + ".join(s): [c for c in columns if c.split(":")[0] in (*s, "view")] for s in sets}
 
 
-def train(videos, features, out_dir, metric="f1", repeats=None, say=print):
-    """Compare the candidates, fit the best on all videos and save it with its report."""
+def value_range(features):
+    """{column: (1st, 99th percentile)} of the training videos."""
+    q = features.quantile([0.01, 0.99])
+    return {c: [float(q.loc[0.01, c]), float(q.loc[0.99, c])] for c in features}
+
+
+def outside_range(meta, features):
+    """{block: share of test values outside the usual training range}; about 0.02 when alike."""
+    if "range" not in meta:             # saved by an older version
+        return {}
+    out = {}
+    for block in meta["blocks"]:
+        shares = []
+        for column in (c for c in meta["columns"] if c.startswith(f"{block}:") and c in features):
+            values = features[column].dropna()
+            low, high = meta["range"][column]
+            if len(values):
+                shares.append(float(((values < low) | (values > high)).mean()))
+        if shares:
+            out[block] = float(np.mean(shares))
+    return out
+
+
+def train(videos, features, out_dir, metric="f1", repeats=None, by_clip=False, say=print):
+    """Compare the candidates, fit the best on all videos and save it with its report.
+
+    ``by_clip`` records that the features do not depend on the frame rate. The
+    camera view is left out then, because sequences do not tell it.
+    """
     import joblib
     import sklearn
 
@@ -115,6 +142,8 @@ def train(videos, features, out_dir, metric="f1", repeats=None, say=print):
         raise ValueError("Both classes are needed for training")
     subjects = videos["subjek"].to_numpy(str)
     X = features.loc[:, features.notna().mean() >= MIN_FILLED]
+    if by_clip:
+        X = X.drop(columns="view:side", errors="ignore")
     results, best = [], None
     for name, columns in feature_sets(X.columns).items():
         for kind in ("logistic", "boosting"):
@@ -134,6 +163,7 @@ def train(videos, features, out_dir, metric="f1", repeats=None, say=print):
         "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "metric": metric, "features": chosen["features"], "model": chosen["model"],
         "blocks": chosen["features"].split(" + "), "columns": columns, "threshold": threshold,
+        "by_clip": by_clip, "range": value_range(X[columns]),
         "always_cheat_score": score(y, np.ones(len(y), int), metric),
         "videos": len(y), "subjects": len(set(subjects)), "candidates": results,
         "accuracy_per_action": {f"{k[0]}/{k[1]}": float(v) for k, v in actions.items()},

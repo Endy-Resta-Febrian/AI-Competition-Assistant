@@ -13,6 +13,11 @@ import pandas as pd
 from src.dataslayer import clip, features, frames, model, pose, submission, videos
 from src.dataslayer.__main__ import main
 
+try:
+    import cv2
+except ImportError:
+    cv2 = None
+
 RNG = np.random.default_rng(0)
 
 
@@ -88,6 +93,69 @@ class VideoIndexTest(unittest.TestCase):
             self.assertEqual(calls, ["a.mp4", "b.mp4", "c.mp4", "b.mp4"])
             self.assertEqual([r["status"] for r in rows], ["ok", "gagal:RuntimeError", "ok"])
             self.assertEqual(len(pd.read_csv(out / "index.csv")), 3)
+
+
+def write_sequence(folder, count=30):
+    """Pictures 01.jpg, 02.jpg, ...; the brightness of a picture is 8 times its number."""
+    from PIL import Image
+    folder.mkdir(parents=True)
+    for i in range(1, count + 1):
+        Image.new("RGB", (64, 48), (8 * i,) * 3).save(folder / f"{i:02d}.jpg", quality=95)
+
+
+class SequenceTest(unittest.TestCase):
+    """Test clips that are folders of numbered pictures."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "test"
+        for name in ("test_seq_00002", "test_seq_00001", "seq.v3"):
+            write_sequence(self.root / name)
+
+    def test_folders_are_clips(self):
+        (self.root / "cover.jpg").touch()       # a picture in the root is not a clip
+        clips = videos.list_videos(self.root)
+        self.assertEqual([c.name for c in clips], ["seq.v3", "test_seq_00001", "test_seq_00002"])
+        self.assertEqual([videos.array_name(c, self.root) for c in clips],
+                         ["seq.v3.npy", "test_seq_00001.npy", "test_seq_00002.npy"])
+        row = videos.describe(clips[1], self.root, "test")
+        self.assertEqual((row["video"], row["sudut"], row["jenis"]), ("test_seq_00001", "", "sequence"))
+        (self.root / "seq.v3" / "clip.mp4").touch()     # videos win over pictures
+        self.assertEqual([c.name for c in videos.list_videos(self.root)], ["clip.mp4"])
+
+    def test_pictures_in_number_order(self):
+        folder = self.root / "mixed"
+        folder.mkdir()
+        for name in ("10.jpg", "2.jpg", "1.jpg", "Thumbs.db", "frame_3.PNG"):
+            (folder / name).touch()
+        self.assertEqual([p.name for p in videos.pictures(folder)], ["1.jpg", "2.jpg", "10.jpg", "frame_3.PNG"])
+
+    def test_frames_are_spread_over_the_sequence(self):
+        array = frames.read_frames(self.root / "test_seq_00001")
+        self.assertEqual((array.shape, array.dtype), ((16, *frames.SIZE, 3), np.uint8))
+        shown = np.round(array.mean(axis=(1, 2, 3)) / 8).astype(int) - 1
+        self.assertEqual(shown.tolist(), videos.spread(30, 16))
+
+    @unittest.skipIf(cv2 is None, "needs OpenCV")
+    def test_pose_reads_every_picture(self):
+        read = pose.read_frames(self.root / "test_seq_00001")
+        self.assertEqual([round(f.mean() / 8) for f in read], list(range(1, 31)))
+        write_sequence(self.root / "long", 100)
+        self.assertEqual(len(pose.read_frames(self.root / "long")), pose.NUM_FRAMES)
+        (self.root / "seq.v3" / "05.jpg").write_bytes(b"broken")
+        with self.assertRaisesRegex(RuntimeError, "05.jpg"):
+            pose.read_frames(self.root / "seq.v3")
+
+    def test_features_by_clip_ignore_the_frame_rate(self):
+        # the same movement (looking away in the second quarter), as 64 and as 32 steps
+        long = features.pose_features(make_pose(64, range(16, 32)), by_clip=True)
+        short = features.pose_features(make_pose(32, range(8, 16)), by_clip=True)
+        self.assertEqual(set(long), set(short))
+        self.assertNotIn("durasi_dtk", long)
+        for f in (long, short):
+            self.assertEqual((f["kepala_menoleh>0.35_kali"], f["kepala_menoleh>0.35_terlama_dtk"]), (1, 0.25))
+        self.assertAlmostEqual(long["kecepatan_hidung_maks"], short["kecepatan_hidung_maks"], delta=0.5)
 
 
 class SubmissionTest(unittest.TestCase):
@@ -191,6 +259,51 @@ class PipelineTest(unittest.TestCase):
             self.assertEqual(table["video"].tolist(), ["a4", "a3", "a2", "a1"])
             self.assertEqual(table["label"].tolist()[1:], [1, 0, 1])
             self.assertEqual(self.run_main(*command)[0], 2)         # never overwrites
+
+    def test_sequences(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            work = tmp / "work"
+            self.write(work, "train", [(f"{label}/subject_{s}/{view}_act.mov", label == "cheat")
+                                       for label in ("cheat", "normal") for s in range(8) for view in ("front", "side")])
+            for name in ("test_seq_00001", "test_seq_00002", "test_seq_00003"):
+                write_sequence(tmp / "test" / name)
+            code, text = self.run_main("--work", work, "frames", "--split", "test", "--root", tmp / "test")
+            self.assertEqual(code, 0, text)
+            rows = [videos.describe(tmp / "test" / n, tmp / "test", "test") for n in
+                    ("test_seq_00001", "test_seq_00002", "test_seq_00003")]
+            folder = work / "dataslayer_pose_rapat_test"
+            folder.mkdir()
+            for row, look in zip(rows, (range(5, 12), (), range(20, 26))):
+                row.update(status="ok", file_npy=row["video"] + ".npy")
+                np.save(folder / row["file_npy"], make_pose(30, look))
+            videos.write_index(folder / pose.INDEX, rows)
+            sample = tmp / "sample.csv"
+            sample.write_text("id,label\n" + "".join(f"test_seq_0000{i},0\n" for i in (1, 2, 3)), encoding="utf-8")
+            predict = ("--output", tmp / "out.csv", "--sample", sample, "--labels", "cheat=1,normal=0")
+
+            # only the pose block, so the test does not depend on which block wins
+            (work / "dataslayer_frames").rename(tmp / "aside")
+            (work / "dataslayer_clip").rename(tmp / "aside2")
+            with mock.patch.object(model, "REPEATS", 1):
+                self.assertEqual(self.run_main("--work", work, "train", "--output", tmp / "seconds")[0], 0)
+                code, text = self.run_main("--work", work, "train", "--output", tmp / "clip", "--for-sequences")
+            self.assertEqual(code, 0, text)
+            code, text = self.run_main("--work", work, "predict", "--model", tmp / "seconds", *predict)
+            self.assertEqual(code, 2)
+            self.assertIn("--for-sequences", text)
+            self.assertFalse((tmp / "out.csv").exists())
+
+            meta = json.loads((tmp / "clip" / "model.json").read_text(encoding="utf-8"))
+            self.assertTrue(meta["by_clip"])
+            self.assertNotIn("view:side", meta["columns"])
+            code, text = self.run_main("--work", work, "predict", "--model", tmp / "clip", *predict)
+            self.assertEqual(code, 0, text)
+            self.assertIn("outside the usual training range", text)
+            self.assertNotIn("camera view", text)
+            table = pd.read_csv(tmp / "out.csv")
+            self.assertEqual(list(table.columns), ["id", "label"])
+            self.assertEqual(table["label"].tolist(), [1, 0, 1])
 
     def test_a_subject_is_never_on_both_sides(self):
         subjects = np.repeat([f"s{i}" for i in range(11)], 4)
