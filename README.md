@@ -20,7 +20,7 @@ A modular, local-first assistant for machine learning and data science competiti
 |---|---|---|
 | Tabular data | Inspection, EDA, data quality and readiness checks, classification and regression baselines, model comparison | [Phase 04 checkpoint](reports/checkpoints/PHASE_04_TABULAR_INTELLIGENCE.md) |
 | Multi-table competitions | Finds tables, keys and relations, reads the task description, trains LightGBM and optional CatBoost or XGBoost, blends folds, and writes a self-contained inference notebook | [Task Intelligence](docs/task_intelligence/README.md) |
-| Images | Dataset and annotation checks, classification, detection, segmentation, label review with a local vision model | [Vision](docs/vision/README.md) |
+| Images | Dataset and annotation checks, classification, detection, semantic and panoptic segmentation, label review with a local vision model | [Vision](docs/vision/README.md) |
 | Text, audio, video | Profiling, preprocessing, classical baselines, optional neural models, validated submissions (classification) | [NLP](docs/nlp/README.md), [Audio](docs/audio/README.md), [Video](docs/video/README.md) |
 | Multimodal data | Feature extraction per modality, early and late fusion, optional neural fusion | [Multimodal](docs/multimodal/README.md) |
 | Models | Hugging Face discovery, license and rule checks, recommendation, controlled installation | [Discovery](docs/model_discovery/README.md), [Recommendation](docs/model_recommendation/README.md), [Installation](docs/model_installation/README.md) |
@@ -179,6 +179,7 @@ The last recorded full regression on the project machine passed 2,738 tests with
 
 * Text, audio, video and multimodal pipelines support classification only. The text, audio and video pipelines run from their own commands, not from the assistant.
 * Video splits keep each person on one side only when you ask for it, with `--group-from-folder` or `--group-column` ([guide](docs/video/README.md)). Without these options, scores can be too high when one person appears in several clips.
+* The panoptic segmentation pipeline was tested with synthetic images only, and it joins touching objects of one class.
 * The vision model factory trains from scratch and rejects pretrained weights.
 * Most tests use small synthetic data. There is no continuous integration yet.
 * Small local models can misread text and images. Check their output before you rely on it.

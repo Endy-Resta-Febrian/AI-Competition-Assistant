@@ -83,6 +83,7 @@ def canonical_sha(value):
 
 def read_sample(path):
     """``(columns, rows)`` of a sample submission. Raises ``MappingError`` when unreadable."""
+    csv.field_size_limit(2 ** 31 - 1)       # a mask column is longer than the default 131072
     try:
         with open(path, encoding="utf-8-sig", newline="") as handle:
             reader = csv.reader(handle)

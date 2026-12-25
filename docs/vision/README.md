@@ -23,6 +23,8 @@ The Vision subsystem supports image dataset inspection, annotation validation, t
 | `model_recommender.py` | Candidate recommendations based on task, runtime, hardware, readiness, and pretrained policy |
 | `classification_baseline.py` | Classification baseline from a split manifest, compared with the majority class |
 | `fold_finetune.py` | K-fold fine-tuning of DINOv2, DINOv3 or SigLIP 2, blending, submission |
+| `panoptic.py` | COCO RLE, panoptic annotations, Panoptic Quality, submission check |
+| `panoptic_finetune.py` | K-fold fine-tuning of SegFormer or UPerNet for panoptic segmentation |
 | `image_groups.py` | Groups copies of one photo (rotated, mirrored, noisy) for a split without leaks |
 | `training_pipeline.py` | Training, validation, early stopping, checkpoint creation |
 | `inference_pipeline.py` | Batch and loader inference |
@@ -123,6 +125,24 @@ python -m src.vision.fold_finetune predict --run runs\blend --images Test --samp
   averaging does not help, the submission uses one run.
 - The score "chosen on other folds" is the fair one; the table is slightly optimistic.
 
+### Panoptic segmentation (Panoptic Quality)
+
+```powershell
+python -m src.vision.panoptic inspect --annotations train\annotation.csv --images train\images --stuff 1
+python -m src.vision.panoptic_finetune train --images train\images --annotations train\annotation.csv --stuff 1 --output runs\task4 --pretrained-policy allowed
+python -m src.vision.panoptic_finetune predict --run runs\task4 --images test\images --sample sample_submission.csv --output submission.csv
+python -m src.vision.panoptic check --submission submission.csv --sample sample_submission.csv --images test\images --categories 1 2 3 4 --stuff 1
+```
+
+Needs `transformers`. `notebooks/arkavidia_task4.ipynb` runs the same steps for ARKAVIDIA task 4.
+
+- The annotation has one row per image with a JSON list in `segments`, or one row per segment with `category_id` and `segmentation`. Only uncompressed COCO RLE is read.
+- The model gives a class per pixel. A stuff class is one segment per image; every separate part of a thing class is its own segment. Touching objects of one class become one segment. `inspect` prints the best PQ this allows on the training annotation; when it is far below 1, an instance model such as Mask2Former fits better, and that is not implemented.
+- `--model segformer` (default, NVIDIA license for non-commercial use) or `upernet` (MIT license). On a 6 GB GPU use `--batch-size 2`.
+- Small or unsure segments are left out by limits per class. The reported "limits chosen on the other folds" score is the fair one.
+- PQ is computed over all images together. The mean per image is reported too, because a competition may use either.
+- `predict` needs only the run folder, no internet, and saves the file only when the check passes.
+
 ## 7. Evaluation
 
 | Task | Current evaluation |
@@ -131,6 +151,7 @@ python -m src.vision.fold_finetune predict --run runs\blend --images Test --samp
 | Multiclass classification | Multiclass metrics and per-class results |
 | Object detection | IoU matching, AP at one configurable IoU, precision/recall/F1 thresholds |
 | Semantic segmentation | Micro IoU |
+| Panoptic segmentation | PQ, SQ and RQ per class (`panoptic.py`) |
 
 Detection AP at one IoU is not COCO mAP@[.50:.95]. Segmentation micro IoU is not per-class mean IoU. Reports can be exported as JSON.
 
