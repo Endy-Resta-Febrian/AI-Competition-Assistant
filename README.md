@@ -42,16 +42,11 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Optional packages, only for the features that need them:
+`requirements.txt` covers every feature except PyTorch, which depends on your GPU. For CUDA 13.0:
 
-| Feature | Command (after `.\.venv\Scripts\python.exe -m pip install`) |
-|---|---|
-| PyTorch models, CUDA 13.0 | `-r requirements-vision-cu130.txt --index-url https://download.pytorch.org/whl/cu130` |
-| Reading PDF context, with OCR for screenshots | `pypdf pypdfium2 rapidocr_onnxruntime` |
-| Running the generated inference notebook | `nbclient ipykernel` |
-| Jupyter from the chat page | `jupyterlab nbconvert ipykernel` |
-| XGBoost in the fold blend | `xgboost` |
-| Integration tests | `pytest` |
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-vision-cu130.txt --index-url https://download.pytorch.org/whl/cu130
+```
 
 Other platforms, CUDA versions or CPU-only machines may need a different PyTorch command.
 
@@ -194,7 +189,7 @@ The last recorded full regression on the project machine passed 2,738 tests with
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_task_intelligence*.py"
 ```
 
-The full suite needs `pytest` and PyTorch to be installed, because some test modules import them.
+The full suite also needs PyTorch, because some test modules import it.
 
 ## Project structure
 
