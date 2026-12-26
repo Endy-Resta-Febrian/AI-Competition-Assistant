@@ -12,9 +12,10 @@
             "description": "AI Agent (/agent)"
         },
         "code": {
-            "model": "qwen2.5-coder-7b-instruct",
-            "context_length": null,
-            "description": "Chat utama dan kode (/ask, chat biasa)"
+            "model": "omnicoder-9b",
+            "context_length": 16384,
+            "gpu": 0.6,
+            "description": "Chat utama dan kode (/ask, chat biasa). OmniCoder 9B Q4_K_S, 60% di GPU (6 GB VRAM). Kembali ke Qwen: model qwen2.5-coder-7b-instruct, context_length null, hapus gpu"
         },
         "vision": {
             "model": "qwen_qwen3-vl-8b-instruct",

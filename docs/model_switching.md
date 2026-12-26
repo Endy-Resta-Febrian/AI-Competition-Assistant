@@ -8,7 +8,7 @@ memuat model yang cocok untuk tiap tugas dan membongkar model besar lainnya.
 | Profil      | Dipakai oleh                                   | Model awal                              |
 |-------------|------------------------------------------------|-----------------------------------------|
 | `agent`     | `/agent`                                       | `google/gemma-4-e2b`                    |
-| `code`      | `/ask` dan chat biasa                          | `qwen2.5-coder-7b-instruct`             |
+| `code`      | `/ask` dan chat biasa                          | `omnicoder-9b` (context 16384, gpu 0.6) |
 | `vision`    | `/vision`, `src.vision.vlm_label_review`       | `qwen3-vl-8b-instruct` (context 4096)   |
 | `embedding` | belum dipakai kode (disiapkan)                 | `text-embedding-nomic-embed-text-v1.5`  |
 
@@ -18,6 +18,13 @@ memuat model yang cocok untuk tiap tugas dan membongkar model besar lainnya.
   perilaku lama.
 * Cek id yang benar dengan `lms ls`, lalu sesuaikan `model` di tiap profil.
 * `context_length: null` berarti memakai bawaan LM Studio.
+* `gpu` (opsional): bagian model yang ditaruh di GPU, `0`-`1`, `"max"` atau
+  `"off"`. REST API LM Studio tidak punya pengaturan ini, jadi profil dengan
+  `gpu` dimuat lewat `lms load MODEL --gpu X` (perlu perintah `lms`).
+  Contoh: OmniCoder 9B Q4_K_S (5,35 GB) dengan `gpu: 0.6` dan context 16384
+  muat di VRAM 6 GB; sisanya di RAM.
+* Blok `<think>...</think>` dari model reasoning dibuang dari jawaban chat
+  dan riwayat, supaya context tidak cepat penuh.
 * `keep_loaded: true` berarti model itu tidak pernah dibongkar. Model
   embedding juga tidak pernah dibongkar.
 * `auto_switch: false` mematikan pergantian otomatis (perintah `/model use`

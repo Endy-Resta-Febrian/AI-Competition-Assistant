@@ -135,6 +135,22 @@ class TestConversationManager(unittest.TestCase):
         self.assertEqual(client.calls, [])
         self.assertEqual(manager.history, [])
 
+    def test_thinking_is_removed_from_answer_and_history(self):
+        client = FakeClient(["<think>plan the code</think>\nfinal answer"])
+        manager = ConversationManager(client)
+
+        self.assertEqual(manager.send("Hi"), "final answer")
+        self.assertEqual(manager.history[1]["content"], "final answer")
+
+    def test_only_thinking_is_an_error_and_not_committed(self):
+        client = FakeClient(["<think>still thinking when cut off"])
+        manager = ConversationManager(client)
+
+        with self.assertRaises(RuntimeError):
+            manager.send("Hi")
+
+        self.assertEqual(manager.history, [])
+
     def test_failed_client_call_does_not_commit_turn(self):
         client = FakeClient()
         client.error = ConnectionError("server unavailable")

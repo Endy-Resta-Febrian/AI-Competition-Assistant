@@ -46,12 +46,12 @@ Perintah:
   /ui status|selftest|overview|datasets|dataset|competitions|families|installed|check-model|hardware|runs|run-status|experiments|knowledge|crosstest|serve [opsi]
                               Antarmuka Stage 18 (lokal 127.0.0.1; serve hanya membaca, kecuali --allow-run untuk menjalankan job di folder baru)
   /task map|context|understand|build|show|train|predict|notebook|check-llm [opsi]
-                              Multi-tabel: peta tabel dan relasi (kode), pemahaman task dari teks lomba (model utama/Qwen, JSON tervalidasi)
+                              Multi-tabel: peta tabel dan relasi (kode), pemahaman task dari teks lomba (model utama/OmniCoder, JSON tervalidasi)
   /technical-evaluation PATH_TO_SPEC.json
 
                               Menjalankan evaluasi teknis kompetisi
 
-  /ask                        Chat dengan model utama (Qwen)
+  /ask                        Chat dengan model utama (OmniCoder)
 
   /agent                      Chat dengan AI Agent (Gemma)
 
