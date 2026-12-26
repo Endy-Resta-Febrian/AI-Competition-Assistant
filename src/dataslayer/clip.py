@@ -1,4 +1,4 @@
-"""Step 3 (optional): CLIP image embeddings of the frames of step 1.
+"""Step 3 (optional): CLIP image embeddings of the frames of step 2.
 
 Needs ``transformers`` and downloads the model once (about 600 MB). It is a
 pretrained model: check that the competition rules allow it.

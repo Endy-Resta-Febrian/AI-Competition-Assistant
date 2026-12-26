@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -93,6 +94,91 @@ class VideoIndexTest(unittest.TestCase):
             self.assertEqual(calls, ["a.mp4", "b.mp4", "c.mp4", "b.mp4"])
             self.assertEqual([r["status"] for r in rows], ["ok", "gagal:RuntimeError", "ok"])
             self.assertEqual(len(pd.read_csv(out / "index.csv")), 3)
+
+
+def make_or_fail(path):         # at module level, so that worker processes can import it
+    if path.name == "b.mp4":
+        raise RuntimeError("broken")
+    return np.full(3, ord(path.name[0]))
+
+
+class WorkersTest(unittest.TestCase):
+    def test_several_processes_give_the_same_files_and_index(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "in"
+            root.mkdir()
+            for name in ("a.mp4", "b.mp4", "c.mp4", "d.mp4"):
+                (root / name).touch()
+            one, two = (videos.extract_arrays(root, Path(tmp) / str(n), "test", make_or_fail, "index.csv",
+                                              say=lambda *_: None, workers=n) for n in (1, 2))
+            self.assertEqual(one, two)
+            self.assertEqual([r["status"] for r in two], ["ok", "gagal:RuntimeError", "ok", "ok"])
+            self.assertEqual(np.load(Path(tmp) / "2" / "d.npy").tolist(), [ord("d")] * 3)
+            self.assertEqual((Path(tmp) / "1/index.csv").read_text(), (Path(tmp) / "2/index.csv").read_text())
+
+
+def write_video(path, frames, rate=30, keep=lambda i: True):
+    import av
+    with av.open(str(path), "w") as container:
+        stream = container.add_stream("mpeg4", rate=rate)
+        stream.width, stream.height, stream.pix_fmt = 320, 180, "yuv420p"
+        for i in filter(keep, range(frames)):
+            picture = np.full((180, 320, 3), 40, np.uint8)
+            picture[:, i % 300:i % 300 + 20] = 200, 80, i % 256
+            frame = av.VideoFrame.from_ndarray(picture, "rgb24")
+            frame.pts = i
+            container.mux(stream.encode(frame))
+        container.mux(stream.encode())
+
+
+def videos_rotation(path):
+    from src.video.video_inspector import inspect_video_file
+    return inspect_video_file(path, compute_hash=False)["rotation"]
+
+
+@unittest.skipIf(cv2 is None, "needs OpenCV")
+class DecodeOnceTest(unittest.TestCase):
+    """The pose step saves the frames that the frames step would decode."""
+
+    def read(self, **options):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "clip.mov"
+            write_video(path, **options)
+            poses, even = pose.read_video(path, (frames.NUM_FRAMES, frames.SIZE))
+            return poses, even, frames.read_frames(path)
+
+    def test_same_pixels_as_the_frames_step(self):
+        # 16 s puts targets exactly on a frame; 25 s goes on after the last pose frame
+        for count, poses in ((480, 60), (750, pose.NUM_FRAMES), (37, 5)):
+            read, even, expected = self.read(frames=count)
+            self.assertEqual(len(read), poses)
+            np.testing.assert_array_equal(even, expected)
+
+    def test_a_turned_video(self):
+        for automatic in (0, 1):        # OpenCV versions differ in what they do by default
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "clip.mov"
+                write_video(path, 60)
+                content = path.read_bytes()
+                start = content.index(b"tkhd") + 4 + 40         # the matrix of the picture track
+                turned = struct.pack(">9i", 0, 1 << 16, 0, -(1 << 16), 0, 0, 0, 0, 1 << 30)
+                path.write_bytes(content[:start] + turned + content[start + 36:])
+                expected = frames.read_frames(path)
+
+                def opened(name, make=cv2.VideoCapture):
+                    capture = make(name)
+                    capture.set(cv2.CAP_PROP_ORIENTATION_AUTO, automatic)
+                    return capture
+
+                with mock.patch.object(cv2, "VideoCapture", opened):
+                    even = pose.read_video(path, (frames.NUM_FRAMES, frames.SIZE))[1]
+                self.assertEqual(videos_rotation(path), 90)
+                np.testing.assert_array_equal(even, expected)
+
+    def test_a_gap_in_time_is_left_to_the_frames_step(self):
+        _, even, expected = self.read(frames=480, keep=lambda i: not 100 < i < 200)
+        self.assertIsNone(even)
+        self.assertEqual(len(expected), frames.NUM_FRAMES)
 
 
 def write_sequence(folder, count=30):

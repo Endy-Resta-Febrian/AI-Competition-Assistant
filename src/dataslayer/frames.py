@@ -1,4 +1,8 @@
-"""Step 1: 16 frames (180 x 320) per clip, spread evenly over its duration."""
+"""Step 2: 16 frames (180 x 320) per clip, spread evenly over its duration.
+
+Run it after ``pose``: that step already saves these frames while it decodes a
+video, and only what is missing is decoded here.
+"""
 from pathlib import Path
 
 from src.dataslayer.videos import extract_arrays, pictures, spread
@@ -28,5 +32,5 @@ def read_frames(path):
                        resize_mode="stretch").frames
 
 
-def extract(root, out_dir, split, limit=0, say=print):
-    return extract_arrays(root, out_dir, split, read_frames, INDEX, limit, say=say)
+def extract(root, out_dir, split, limit=0, say=print, workers=1):
+    return extract_arrays(root, out_dir, split, read_frames, INDEX, limit, say=say, workers=workers)
