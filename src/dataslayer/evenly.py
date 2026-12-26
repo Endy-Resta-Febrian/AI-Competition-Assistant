@@ -36,8 +36,8 @@ class EvenFrames:
                 or capture.getBackendName() != "FFMPEG"
                 or int(capture.get(cv2.CAP_PROP_ORIENTATION_META)) % 360 != int(record["rotation"] or 0) % 360):
             return
-        # OpenCV 4.11 leaves a turned video as it is stored, later versions turn it.
-        self.turns = 0 if capture.get(cv2.CAP_PROP_ORIENTATION_AUTO) else int(record["rotation"] or 0) // 90
+        if record["rotation"] and not capture.get(cv2.CAP_PROP_ORIENTATION_AUTO):
+            return
         track = next(t for t in inspector.parse_iso_media(path)["tracks"] if t.get("handler") == "vide")
         self.timescale = track.get("timescale")
         if not self.timescale:
@@ -73,8 +73,7 @@ class EvenFrames:
         from PIL import Image
         if frame is None:
             return None
-        frame = np.ascontiguousarray(np.rot90(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB), -self.turns))
-        image = Image.fromarray(frame)
+        image = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
         return np.asarray(image.resize((self.size[1], self.size[0]), Image.Resampling.BILINEAR))
 
     def frames(self):

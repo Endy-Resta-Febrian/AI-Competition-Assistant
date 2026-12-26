@@ -18,6 +18,10 @@ Steps 1 to 3 keep finished files, so they can be stopped and continued. The fold
 - **Run `pose` before `frames`.** Decoding is the slow part of a video. `pose` saves the 16 frames of step 2 while it decodes, so `frames` only checks them and writes its index. They are the same pixels. Where `pose` cannot be sure of that (other containers than MP4 and MOV, irregular timing), `frames` decodes the video itself. The other order also works, but decodes every video twice.
 - Both steps process several clips at the same time: half of the CPU threads, at most 4. `--workers N` changes that. Use `--workers 1` when memory runs out. The number does not change the result.
 
+## Turned videos
+
+Phones store a turned video as it was filmed, with a flag that says how to show it. Older versions of the `pose` step ignored that flag, so people were seen sideways or upside down. Poses extracted before this was fixed stay as they are, because finished files are kept. If some videos carry the flag, rename `dataslayer_pose_rapat` (and `dataslayer_pose_rapat_test`), run `pose` again and train again. Folders of pictures are not affected.
+
 ## Environments
 
 Step 1 needs MediaPipe, which requires an older numpy. Keep it apart:

@@ -53,6 +53,8 @@ def read_video(path, even=None):
     capture = cv2.VideoCapture(str(path))
     if not capture.isOpened():
         raise RuntimeError("OpenCV cannot open the video")
+    # A phone stores a turned video as it was filmed, with a flag. OpenCV 4.11 ignores the flag by default.
+    capture.set(cv2.CAP_PROP_ORIENTATION_AUTO, 1)
     fps = capture.get(cv2.CAP_PROP_FPS) or 30.0
     step = max(1, int(round(fps / SAMPLE_FPS)))
     taker = EvenFrames(path, capture, *even) if even else None

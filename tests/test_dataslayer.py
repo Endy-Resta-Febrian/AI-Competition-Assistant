@@ -171,8 +171,9 @@ class DecodeOnceTest(unittest.TestCase):
                     return capture
 
                 with mock.patch.object(cv2, "VideoCapture", opened):
-                    even = pose.read_video(path, (frames.NUM_FRAMES, frames.SIZE))[1]
+                    poses, even = pose.read_video(path, (frames.NUM_FRAMES, frames.SIZE))
                 self.assertEqual(videos_rotation(path), 90)
+                self.assertEqual(poses[0].shape, (1137, 640, 3))        # upright, 180 x 320
                 np.testing.assert_array_equal(even, expected)
 
     def test_a_gap_in_time_is_left_to_the_frames_step(self):
