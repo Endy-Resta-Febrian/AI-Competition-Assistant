@@ -47,6 +47,8 @@ Perintah:
                               Antarmuka Stage 18 (lokal 127.0.0.1; serve hanya membaca, kecuali --allow-run untuk menjalankan job di folder baru)
   /task map|context|understand|build|show|train|predict|notebook|check-llm [opsi]
                               Multi-tabel: peta tabel dan relasi (kode), pemahaman task dari teks lomba (model utama/OmniCoder, JSON tervalidasi)
+  /log check|list|show|score|note|report [opsi]
+                              Catatan percobaan otomatis, cek GPU/paket/data, dan file laporan error (logs/run_log)
   /technical-evaluation PATH_TO_SPEC.json
 
                               Menjalankan evaluasi teknis kompetisi

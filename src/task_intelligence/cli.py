@@ -345,4 +345,5 @@ def main(argv=None, client=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from src.run_log import tracker
+    sys.exit(tracker.run("src.task_intelligence", main))

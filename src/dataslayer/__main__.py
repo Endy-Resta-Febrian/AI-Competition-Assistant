@@ -121,4 +121,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from src.run_log import tracker
+    sys.exit(tracker.run("src.dataslayer", main))

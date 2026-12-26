@@ -10,4 +10,5 @@ def run(argv=None):
 
 
 if __name__ == "__main__":
-    raise SystemExit(run())
+    from src.run_log import tracker
+    raise SystemExit(tracker.run("src.shared_training", run))
