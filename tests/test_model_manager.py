@@ -76,8 +76,13 @@ class FakeAPI:
         self.calls.append(("unload", instance_id))
         self.loaded.remove(instance_id)
 
-    def cli_switch(self, model, context_length=None):
-        self.calls.append(("cli_switch", model, context_length))
+    def cli_switch(self, model, context_length=None, gpu=None):
+        call = ("cli_switch", model, context_length)
+        self.calls.append(call if gpu is None else call + (gpu,))
+
+    def cli_load(self, model, context_length=None, gpu=None):
+        self.calls.append(("cli_load", model, context_length, gpu))
+        self.loaded.append(model)
 
     def cli_unload_all(self):
         self.calls.append(("cli_unload_all",))
@@ -165,6 +170,28 @@ class SwitcherTests(unittest.TestCase):
         self.assertEqual(second.action, "already_loaded")
         self.assertEqual(api.calls, [("cli_switch", "qwen3-vl-8b-instruct", 4096)])
 
+    def test_gpu_setting_loads_through_lms(self):
+        profiles = json.loads(json.dumps(RAW_CONFIG["profiles"]))
+        profiles["code"] = {"model": "omnicoder-9b", "context_length": 16384, "gpu": 0.6}
+        api = FakeAPI(loaded=["google/gemma-4-e2b"],
+                      downloaded={"omnicoder-9b": "llm", "google/gemma-4-e2b": "llm"})
+        result = ModelSwitcher(config(profiles=profiles), api=api).ensure("code")
+        self.assertEqual(result.action, "loaded")
+        self.assertEqual(api.calls, [("unload", "google/gemma-4-e2b"),
+                                     ("cli_load", "omnicoder-9b", 16384, 0.6)])
+        self.assertIn("gpu 0.6", format_status(ModelSwitcher(config(profiles=profiles), api=api).status()))
+
+    def test_gpu_setting_in_cli_fallback(self):
+        profiles = {"code": {"model": "omnicoder-9b", "context_length": 16384, "gpu": "max"}}
+        api = FakeAPI(rest=False)
+        ModelSwitcher(config(profiles=profiles), api=api).ensure("code")
+        self.assertEqual(api.calls, [("cli_switch", "omnicoder-9b", 16384, "max")])
+
+    def test_bad_gpu_setting_is_rejected(self):
+        for bad in (1.5, -0.1, "half", True):
+            with self.assertRaises(ValueError):
+                config(profiles={"code": {"model": "x", "gpu": bad}})
+
     def test_unload_all_keeps_protected(self):
         api = FakeAPI(loaded=["qwen2.5-coder-7b-instruct", "text-embedding-nomic-embed-text-v1.5"])
         unloaded = ModelSwitcher(config(), api=api).unload_all()
@@ -234,6 +261,10 @@ class RestApiTests(unittest.TestCase):
         api.cli_switch("qwen3-vl-8b-instruct", 4096)
         self.assertEqual(commands, [["unload", "--all"],
                                     ["load", "qwen3-vl-8b-instruct", "--yes", "--context-length", "4096"]])
+        commands.clear()
+        api.cli_load("omnicoder-9b", 16384, 0.6)
+        self.assertEqual(commands, [["load", "omnicoder-9b", "--yes", "--context-length", "16384",
+                                     "--gpu", "0.6"]])
 
 
 class OrchestratorTests(unittest.TestCase):

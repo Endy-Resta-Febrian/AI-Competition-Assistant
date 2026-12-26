@@ -58,7 +58,7 @@ Other platforms, CUDA versions or CPU-only machines may need a different PyTorch
 
 | Profile | Used for | Default model |
 |---|---|---|
-| `code` | Main chat, `/ask`, reading task descriptions | `qwen2.5-coder-7b-instruct` |
+| `code` | Main chat, `/ask`, reading task descriptions | `omnicoder-9b` (context 16384, gpu 0.6) |
 | `agent` | `/agent` | `google/gemma-4-e2b` |
 | `vision` | `/vision` and image label review | `qwen_qwen3-vl-8b-instruct` |
 | `embedding` | Prepared, not used by the code yet | `text-embedding-nomic-embed-text-v1.5` |

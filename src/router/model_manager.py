@@ -61,6 +61,17 @@ def _positive_int(value, name):
     return value
 
 
+def _gpu_setting(value, name):
+    """null (LM Studio decides), "max", "off", or a fraction 0-1 (lms --gpu)."""
+    if value is None:
+        return None
+    if isinstance(value, str) and value.strip().lower() in ("max", "off"):
+        return value.strip().lower()
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
+        raise ValueError(f"{name} must be null, \"max\", \"off\" or a number from 0 to 1.")
+    return float(value)
+
+
 def validate_models_config(raw):
     """Return a normalized copy of a models.json object, or raise ValueError."""
     if not isinstance(raw, dict):
@@ -104,6 +115,7 @@ def validate_models_config(raw):
             "model": model.strip(),
             "context_length": _positive_int(
                 profile.get("context_length"), f"models.json: profile '{task}' context_length"),
+            "gpu": _gpu_setting(profile.get("gpu"), f"models.json: profile '{task}' gpu"),
             "keep_loaded": keep_loaded,
             "description": str(profile.get("description", "")),
         }
@@ -247,12 +259,22 @@ class LMStudioModelAPI:
             raise ModelSwitchError(f"'{' '.join(command[1:])}' failed: {detail[:300]}")
         return completed.stdout
 
-    def cli_switch(self, model, context_length=None):
-        self._run_lms("unload", "--all")
+    @staticmethod
+    def _load_args(model, context_length=None, gpu=None):
         args = ["load", model, "--yes"]
         if context_length:
             args += ["--context-length", str(int(context_length))]
-        self._run_lms(*args)
+        if gpu is not None:
+            args += ["--gpu", gpu if isinstance(gpu, str) else f"{gpu:g}"]
+        return args
+
+    def cli_load(self, model, context_length=None, gpu=None):
+        """Load one model with lms (used for a GPU offload setting, which REST has no field for)."""
+        self._run_lms(*self._load_args(model, context_length, gpu))
+
+    def cli_switch(self, model, context_length=None, gpu=None):
+        self._run_lms("unload", "--all")
+        self._run_lms(*self._load_args(model, context_length, gpu))
 
     def cli_unload_all(self):
         self._run_lms("unload", "--all")
@@ -347,13 +369,22 @@ class ModelSwitcher:
 
         if target_loaded:
             return SwitchResult(task, model, "already_loaded", unloaded)
-        self.api.load(model, profile["context_length"] if model == profile["model"] else None)
+        own = model == profile["model"]
+        context_length = profile["context_length"] if own else None
+        gpu = profile.get("gpu") if own else None
+        if gpu is not None:
+            # REST load has no GPU offload field, so this load goes through lms.
+            self.api.cli_load(model, context_length, gpu)
+            return SwitchResult(task, model, "loaded", unloaded, message="(lms)")
+        self.api.load(model, context_length)
         return SwitchResult(task, model, "loaded", unloaded)
 
     def _ensure_cli(self, task, model, profile):
         if self._cli_current == model:
             return SwitchResult(task, model, "already_loaded", message="(lms)")
-        self.api.cli_switch(model, profile["context_length"] if model == profile["model"] else None)
+        own = model == profile["model"]
+        self.api.cli_switch(model, profile["context_length"] if own else None,
+                            profile.get("gpu") if own else None)
         self._cli_current = model
         return SwitchResult(task, model, "loaded", ["(all, lms)"], message="(lms)")
 
@@ -428,6 +459,8 @@ def format_status(report):
             flags.append("keep_loaded")
         if profile["context_length"]:
             flags.append(f"ctx {profile['context_length']}")
+        if profile.get("gpu") is not None:
+            flags.append(f"gpu {profile['gpu']}")
         suffix = f"  [{', '.join(flags)}]" if flags else ""
         lines.append(f"  {task:<10} {profile['model']}{suffix}")
         if profile["description"]:

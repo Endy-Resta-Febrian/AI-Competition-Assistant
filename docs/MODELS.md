@@ -10,7 +10,7 @@ These models answer questions and call tools. They run on your own machine. The 
 
 | Profile | Used for | Model id | Published as | License |
 |---|---|---|---|---|
-| `code` | Main chat, `/ask`, reading task descriptions | `qwen2.5-coder-7b-instruct` | [Qwen/Qwen2.5-Coder-7B-Instruct](https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct) | Apache 2.0 |
+| `code` | Main chat, `/ask`, reading task descriptions | `omnicoder-9b` (Q4_K_S, context 16384, gpu 0.6) | [Tesslate/OmniCoder-9B-GGUF](https://huggingface.co/Tesslate/OmniCoder-9B-GGUF) (base Qwen3.5-9B) | Apache 2.0 |
 | `agent` | `/agent` | `google/gemma-4-e2b` | [google/gemma-4-E2B-it](https://huggingface.co/google/gemma-4-E2B-it) | Apache 2.0 |
 | `vision` | `/vision`, questions about images, label review | `qwen_qwen3-vl-8b-instruct` | [Qwen/Qwen3-VL-8B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct) | Apache 2.0 |
 | `embedding` | Prepared, not used by the code yet | `text-embedding-nomic-embed-text-v1.5` | [nomic-ai/nomic-embed-text-v1.5](https://huggingface.co/nomic-ai/nomic-embed-text-v1.5) | Apache 2.0 |

@@ -1,3 +1,4 @@
+import re
 from copy import deepcopy
 
 
@@ -9,6 +10,19 @@ DEFAULT_SYSTEM_PROMPT = (
     "unless the application actually performed those actions. "
     "Treat user data as private."
 )
+
+
+# Reasoning models (e.g. OmniCoder / Qwen3.5) may wrap their thinking in
+# <think>...</think>. It is removed before the answer is shown and stored, so
+# the thinking does not fill the context window of later turns.
+_THINK_BLOCK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+_UNCLOSED_THINK = re.compile(r"<think>.*\Z", re.DOTALL | re.IGNORECASE)
+
+
+def strip_thinking(text):
+    """Remove <think> blocks; an unclosed block (cut-off answer) is removed too."""
+    without = _THINK_BLOCK.sub("", text)
+    return _UNCLOSED_THINK.sub("", without).strip()
 
 
 class ConversationManager:
@@ -76,6 +90,17 @@ class ConversationManager:
             raise RuntimeError(
                 "The local model returned an empty or invalid response."
             )
+
+        answer = strip_thinking(response)
+
+        if not answer:
+            raise RuntimeError(
+                "The local model only returned its thinking (<think>) and no "
+                "answer. The context or max tokens is probably too small; "
+                "try /reset or a larger context_length in config/models.json."
+            )
+
+        response = answer
 
         self._history.extend([
             {"role": "user", "content": user_content},

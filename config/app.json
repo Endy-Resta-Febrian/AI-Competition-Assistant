@@ -4,7 +4,7 @@
     "llm": {
         "provider": "lm_studio",
         "base_url": "http://localhost:1235/v1",
-        "model": "qwen2.5-coder-7b-instruct",
+        "model": "omnicoder-9b",
         "timeout_seconds": 120
     },
     "security": {
