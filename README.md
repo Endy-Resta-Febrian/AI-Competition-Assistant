@@ -26,6 +26,7 @@ A modular, local-first assistant for machine learning and data science competiti
 | Models | Hugging Face discovery, license and rule checks, recommendation, controlled installation | [Discovery](docs/model_discovery/README.md), [Recommendation](docs/model_recommendation/README.md), [Installation](docs/model_installation/README.md) |
 | Training to submission | Shared run format, leakage guard, run comparison, prediction, submission validation, blending, ledger | [Training](docs/shared_training/README.md), [Submission](docs/prediction_submission/README.md) |
 | Records and knowledge | Experiment registry, notebooks, lineage, knowledge graph, Obsidian vaults, Graphify code map | [Experiments](docs/experiment_management/README.md), [Knowledge](docs/knowledge_management/README.md), [Integrations](docs/integrations/README.md) |
+| Run log | Every training and prediction command saves its score, settings and submission in one Excel table, and errors in one file to send | [Run log](docs/run_log/README.md) |
 | Interface | Terminal assistant, local web pages, and a chat page with slash commands | [Web interface](docs/ui/README.md), [Chat page](docs/ui/CHAT.md) |
 
 ## Quick start
@@ -90,6 +91,7 @@ Type `/help` in the terminal, or `/` in the chat page, for the full list.
 | `/model-discovery`, `/model-recommend`, `/model-install` | Find, choose and install models |
 | `/shared-training`, `/submission`, `/experiments` | Train, submit and record runs |
 | `/knowledge`, `/vault` | Knowledge graph and Obsidian vaults |
+| `/log` | Check GPU, packages and data, and list the logged runs and errors ([guide](docs/run_log/README.md)) |
 | `/crosstest`, `/ui` | Cross-dataset tests and the web interface |
 | `/konteks`, `/classify`, `/relabel`, `/sortir`, `/notebook`, `/jupyter`, `/pip` | Chat page only: pinned context, image labels, notebooks and packages |
 
@@ -211,6 +213,7 @@ AI-Competition-Assistant/
 |   |-- model_discovery/ model_recommendation/ model_installation/
 |   |-- shared_training/ prediction_submission/ experiment_management/ notebook/
 |   |-- knowledge_management/ integrations/       vaults, Obsidian, Graphify
+|   |-- run_log/                 automatic run table, checks, error report
 |   |-- cross_testing/ ui/                        test matrix, web pages, chat
 |   `-- task_intelligence/                        multi-table competitions
 |-- tests/

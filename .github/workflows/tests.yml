@@ -28,3 +28,24 @@ jobs:
         run: pip install -r requirements.txt pytest nbclient ipykernel xgboost
       - name: Run tests
         run: python -m pytest tests -q
+
+  # The project runs on Windows; the run log uses Windows calls that Linux cannot test.
+  run-log-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install requirements
+        run: pip install -r requirements.txt
+      - name: Run the run log tests
+        run: python -m pytest tests/test_run_log.py -q
+      - name: Check this computer
+        run: |
+          python -m src.run_log check --data tests
+          Get-Content logs/run_log/laporan_error.txt
+          exit 0

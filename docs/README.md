@@ -17,6 +17,7 @@ Technical documentation for AI Competition Assistant v3.0. Start with the [proje
 | [Think and write: `/reason`](reason_command.md) | Local reasoning model (Indonesian) |
 | [File detection: `/auto`](auto_routing.md) | Sends a file path to the right tool (Indonesian) |
 | [CSV tools for `/agent`](agent_data_tools.md) | Read-only questions about a CSV (Indonesian) |
+| [Run log and error report](run_log/README.md) | Automatic table of scores, settings and submissions; checks before a run; one error file to send (Indonesian) |
 | [General competition workflow](competition/README.md) | Regression, binary and multiclass from one JSON specification (Indonesian) |
 | [DATASLAYER](dataslayer/README.md) | Cheating detection from exam videos: features, training, submission |
 | [Obsidian and Graphify](integrations/README.md) | Vaults, code maps, and setup |

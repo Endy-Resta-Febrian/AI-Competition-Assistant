@@ -27,6 +27,7 @@ from src.orchestrator.stage_commands import StageCommandsMixin
 from src.orchestrator.vision_commands import handle_vision_command, vision_auto_applies
 from src.router.conversation import ConversationManager
 from src.router.factory import create_llm_client
+from src.run_log import tracker
 
 
 def create_default_tool_registry(*args, **kwargs):
@@ -42,10 +43,17 @@ def create_default_tool_registry(*args, **kwargs):
     return registry
 
 
-def _attempt(label, action):
-    """Run a command; a failure is printed and the loop goes on."""
+def _attempt(label, action, command=None):
+    """Run a command; a failure is printed and the loop goes on.
+
+    With ``command`` the score or the error is also kept by src/run_log.
+    """
     try:
-        action()
+        if command:
+            name, _, arguments = command.partition(" ")
+            tracker.call(name, arguments, action)
+        else:
+            action()
     except Exception as error:
         print(f"\n{label} error: {error}")
 
@@ -261,23 +269,25 @@ class CompetitionAssistant(DataCommandsMixin, StageCommandsMixin, ChatCommandsMi
             self.run_crosstest(arguments)
         elif name == "/ui":
             self.run_ui(arguments)
+        elif name == "/log":
+            self.run_log(arguments)
         elif name == "/task":
             self.run_task(arguments)
         elif command == "/technical-evaluation":
             print("Gunakan: /technical-evaluation PATH_TO_SPEC.json")
         elif name == "/technical-evaluation":
             _attempt("Technical evaluation", lambda: (
-                self.run_technical_evaluation(parse_spec_path(arguments))))
+                self.run_technical_evaluation(parse_spec_path(arguments))), command)
         elif command == "/competition":
             print("Gunakan: /competition PATH_TO_SPEC.json")
         elif name == "/competition":
             _attempt("Competition", lambda: (
-                self.run_competition(parse_spec_path(arguments))))
+                self.run_competition(parse_spec_path(arguments))), command)
         elif command == "/regression":
             print("Gunakan: /regression PATH --target COLUMN")
         elif name == "/regression":
             _attempt("Regression", lambda: (
-                self.run_regression(*parse_regression(arguments))))
+                self.run_regression(*parse_regression(arguments))), command)
         elif command == "/dataset-intelligence":
             print(
                 "Gunakan: /dataset-intelligence PATH [--target COLUMN] "
@@ -285,11 +295,11 @@ class CompetitionAssistant(DataCommandsMixin, StageCommandsMixin, ChatCommandsMi
             )
         elif name == "/dataset-intelligence":
             _attempt("Dataset Intelligence", lambda: (
-                self._dataset_intelligence(arguments)))
+                self._dataset_intelligence(arguments)), command)
         elif name == "/inspect" and not bare:
-            _attempt("Inspection", lambda: self.inspect(arguments.strip('"')))
+            _attempt("Inspection", lambda: self.inspect(arguments.strip('"')), command)
         elif name == "/eda" and not bare:
-            _attempt("EDA", lambda: self._eda(arguments))
+            _attempt("EDA", lambda: self._eda(arguments), command)
         else:
             return False
         return True

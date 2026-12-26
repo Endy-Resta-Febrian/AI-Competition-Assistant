@@ -4,6 +4,8 @@ import importlib
 import shlex
 from typing import NamedTuple
 
+from src.run_log import tracker
+
 
 class StageCommand(NamedTuple):
     label: str
@@ -98,6 +100,14 @@ STAGE_COMMANDS = {
         "check-model, hardware, runs, run-status, experiments, knowledge, crosstest, serve). "
         "serve membuka http://127.0.0.1:8765/ dan berhenti dengan Ctrl+C; tanpa --allow-run hanya membaca",
     ),
+    "log": StageCommand(
+        "Log",
+        "src.run_log.__main__",
+        "main",
+        "Gunakan: /log check --data FOLDER  "
+        "(juga: list, show NOMOR, score NOMOR SKOR [--private SKOR], note NOMOR TEKS, report). "
+        "Hasil di logs/run_log: percobaan.xlsx dan laporan_error.txt; tidak ada yang dikirim",
+    ),
     "task": StageCommand(
         "Task",
         "src.task_intelligence.cli",
@@ -107,6 +117,9 @@ STAGE_COMMANDS = {
         "tidak melihat isi data dan tidak membuat prediksi",
     ),
 }
+
+# These train or predict, so src/run_log keeps their score, settings and errors.
+LOGGED = {"multimodal", "shared_training", "task"}
 
 
 def split_arguments(raw_arguments):
@@ -126,7 +139,11 @@ def run_stage_command(name, raw_arguments, **options):
     main = getattr(importlib.import_module(stage.module), stage.function)
 
     try:
-        code = main(split_arguments(raw_arguments), **options)
+        arguments = split_arguments(raw_arguments)
+        if name in LOGGED:
+            code = tracker.run(stage.module.removesuffix(".cli"), main, arguments, **options)
+        else:
+            code = main(arguments, **options)
     except SystemExit as exit_error:
         code = exit_error.code
     except Exception as error:
@@ -179,6 +196,10 @@ class StageCommandsMixin:
     def run_ui(self, raw_arguments):
         """Phase 18.6: Stage 18 user interface (local 127.0.0.1; serve is read-only unless --allow-run, which starts only the Stage 17 commands in new folders)."""
         return run_stage_command("ui", raw_arguments)
+
+    def run_log(self, raw_arguments):
+        """Check the computer and data, list the logged runs, and write the error report (local files only)."""
+        return run_stage_command("log", raw_arguments)
 
     def run_task(self, raw_arguments):
         """Phase 19: multi-table task intelligence. Code maps the tables; the main model (Qwen) only reads the competition text."""
