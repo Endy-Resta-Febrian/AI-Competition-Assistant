@@ -93,46 +93,89 @@ def write_index(path, rows, extra=()):
     os.replace(temporary, path)
 
 
-def extract_arrays(root, out_dir, split, make_array, index_name, limit=0, extra=None, say=print):
+def default_workers():
+    """Half of the CPU threads, at most 4: decoders use several threads themselves."""
+    return max(1, min(4, (os.cpu_count() or 1) // 2))
+
+
+def save_array(target, array):
+    """Write ``array`` so that a stopped run never leaves half a file."""
+    import numpy as np
+    temporary = target.with_suffix(".tmp.npy")
+    np.save(temporary, array)
+    os.replace(temporary, target)
+
+
+def _process(path, target, make_array, extra):
+    """(status, extra fields, error message) of one video; runs in a worker."""
+    import numpy as np
+    try:
+        if target.exists():
+            array = np.load(target)
+        else:
+            array = make_array(path)
+            save_array(target, array)
+        return "ok", extra(array) if extra else {}, ""
+    except Exception as error:  # one bad video must not stop the rest
+        return f"gagal:{type(error).__name__}", {}, str(error)[:160]
+
+
+def _results(jobs, make_array, extra, workers):
+    """Yield (number, result) for every job, in the order in which they finish."""
+    if workers <= 1 or len(jobs) <= 1:
+        for number, path, target in jobs:
+            yield number, _process(path, target, make_array, extra)
+        return
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    from concurrent.futures.process import BrokenProcessPool
+    from multiprocessing import get_context
+    # "spawn" everywhere, as on Windows: MediaPipe and OpenCV do not survive a fork.
+    pool = ProcessPoolExecutor(min(workers, len(jobs)), get_context("spawn"))
+    try:
+        futures = {pool.submit(_process, path, target, make_array, extra): number for number, path, target in jobs}
+        for future in as_completed(futures):
+            yield futures[future], future.result()
+    except BrokenProcessPool as error:
+        raise RuntimeError("A worker process stopped, perhaps because memory ran out. Run the same command again "
+                           "with --workers 1; finished videos are kept") from error
+    finally:
+        pool.shutdown(cancel_futures=True)
+
+
+def extract_arrays(root, out_dir, split, make_array, index_name, limit=0, extra=None, say=print, workers=1):
     """Run ``make_array(path)`` for every video and save one .npy each.
 
     Finished files are kept, so a stopped run continues where it was. A video
     that fails is recorded in the index and does not stop the others. A limited
     run writes no index. Returns the index rows.
-    """
-    import numpy as np
 
+    With several ``workers`` the videos are divided over processes, so
+    ``make_array`` and ``extra`` must be functions of a module.
+    """
     root, out_dir = Path(root), Path(out_dir)
     files = list_videos(root, limit)
     names = [array_name(p, root) for p in files]
     if len(set(names)) != len(names):
         raise ValueError("Two videos would share one output file (same name, other extension).")
-    described = [describe(p, root, split) for p in files]
+    rows = [describe(p, root, split) for p in files]
     out_dir.mkdir(parents=True, exist_ok=True)
-    rows, new, kept, failed = [], 0, 0, 0
-    for number, (path, name, row) in enumerate(zip(files, names, described), 1):
-        target = out_dir / name
-        status, array = "ok", None
-        try:
-            if target.exists():
-                array = np.load(target)
+    jobs = [(i, path, out_dir / name) for i, (path, name) in enumerate(zip(files, names))]
+    ready = [job for job in jobs if job[2].exists()]
+    waiting = [job for job in jobs if not job[2].exists()]
+    done = new = kept = failed = 0
+    for some, count in ((ready, 1), (waiting, workers)):        # finished files are only read
+        for i, (status, fields, message) in _results(some, make_array, extra, count):
+            done += 1
+            if status != "ok":
+                failed += 1
+                say(f"FAILED {rows[i]['video']}: {message}")
+            elif some is ready:
                 kept += 1
             else:
-                array = make_array(path)
-                temporary = target.with_suffix(".tmp.npy")
-                np.save(temporary, array)
-                os.replace(temporary, target)
                 new += 1
-        except Exception as error:  # one bad video must not stop the rest
-            status = f"gagal:{type(error).__name__}"
-            failed += 1
-            say(f"FAILED {row['video']}: {str(error)[:160]}")
-        row = {**row, "status": status, "file_npy": name if status == "ok" else ""}
-        if extra is not None:
-            row.update(extra(array) if status == "ok" else {})
-        rows.append(row)
-        if number % 10 == 0 or number == len(files):
-            say(f"  {number}/{len(files)} new={new} kept={kept} failed={failed}")
+            rows[i].update(status=status, file_npy=names[i] if status == "ok" else "", **fields)
+            if done % 10 == 0 or done == len(files):
+                say(f"  {done}/{len(files)} new={new} kept={kept} failed={failed}")
     if not limit:
         write_index(out_dir / index_name, rows, tuple(extra(None)) if extra else ())
     return rows

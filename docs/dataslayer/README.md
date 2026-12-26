@@ -4,18 +4,27 @@
 
 | Step | Command (`python -m src.dataslayer ...`) | Output in `data/processed` |
 |---|---|---|
-| 1 | `frames --split train --root <train>` | `dataslayer_frames` |
-| 2 | `pose --split train --root <train>` (with `.venv_pose`) | `dataslayer_pose_rapat` |
+| 1 | `pose --split train --root <train>` (with `.venv_pose`) | `dataslayer_pose_rapat`, and the arrays of `dataslayer_frames` |
+| 2 | `frames --split train --root <train>` | `dataslayer_frames` with its index |
 | 3, optional | `clip --split train` | `dataslayer_clip` |
 | 4 | `train --output artifacts/dataslayer/<name>` | model, `report.txt`, `oof_predictions.csv` |
-| 5 | `frames`, `pose` (and `clip` if the model uses it) with `--split test --root <test>` | the same names with `_test` |
+| 5 | `pose`, `frames` (and `clip` if the model uses it) with `--split test --root <test>` | the same names with `_test` |
 | 6 | `predict --model <name> --output <file.csv>` | submission |
 
 Steps 1 to 3 keep finished files, so they can be stopped and continued. The folders and file names match the first DATASLAYER scripts: arrays that were already extracted are used as they are.
 
+## Speed
+
+- **Run `pose` before `frames`.** Decoding is the slow part of a video. `pose` saves the 16 frames of step 2 while it decodes, so `frames` only checks them and writes its index. They are the same pixels. Where `pose` cannot be sure of that (other containers than MP4 and MOV, irregular timing), `frames` decodes the video itself. The other order also works, but decodes every video twice.
+- Both steps process several clips at the same time: half of the CPU threads, at most 4. `--workers N` changes that. Use `--workers 1` when memory runs out. The number does not change the result.
+
+## Turned videos
+
+Phones store a turned video as it was filmed, with a flag that says how to show it. Older versions of the `pose` step ignored that flag, so people were seen sideways or upside down. Poses extracted before this was fixed stay as they are, because finished files are kept. If some videos carry the flag, rename `dataslayer_pose_rapat` (and `dataslayer_pose_rapat_test`), run `pose` again and train again. Folders of pictures are not affected.
+
 ## Environments
 
-Step 2 needs MediaPipe, which requires an older numpy. Keep it apart:
+Step 1 needs MediaPipe, which requires an older numpy. Keep it apart:
 
 ```powershell
 python -m venv .venv_pose

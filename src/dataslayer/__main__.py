@@ -3,7 +3,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from src.dataslayer.videos import SEQUENCE
+from src.dataslayer.videos import SEQUENCE, default_workers
 
 WORK = "data/processed"
 UNLIKE_TRAIN = 0.10     # warn above this share of test values outside the training range
@@ -21,11 +21,13 @@ def _extract(args):
         count = clip.extract(folder(args.work, "frames", args.split), out)
         print(f"Embeddings of {count} videos: {out}")
         return 0
+    options = {"workers": args.workers or default_workers()}
     if args.step == "pose":
         from src.dataslayer import pose as step
+        options["frames_dir"] = folder(args.work, "frames", args.split)
     else:
         from src.dataslayer import frames as step
-    rows = step.extract(args.root, out, args.split, args.limit)
+    rows = step.extract(args.root, out, args.split, args.limit, **options)
     failed = sum(r["status"] != "ok" for r in rows)
     print(f"{len(rows) - failed} of {len(rows)} videos ready, {failed} failed: {out}")
     return 3 if failed else 0
@@ -95,6 +97,8 @@ def main(argv=None):
         if name != "clip":
             p.add_argument("--root", required=True, help="folder with the videos, or folders of pictures, of this split")
             p.add_argument("--limit", type=int, default=0, help="only this many videos, as a trial")
+            p.add_argument("--workers", type=int, default=0,
+                           help="videos processed at the same time (default: half of the CPU threads, at most 4)")
         p.set_defaults(run=_extract)
     p = steps.add_parser("train", help="compare models per subject and save the best")
     p.add_argument("--output", required=True, help="new or empty folder")
