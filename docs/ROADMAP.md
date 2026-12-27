@@ -61,22 +61,32 @@ Earlier evidence: [Stage 3 checkpoint](checkpoints/phase-3-dataset-intelligence-
 
 These phases extend the finished stages. They are not official stages, so they do not appear in the table above.
 
-| Work | What it added | State on 2026-12-23 |
+| Work | What it added | State on 2026-12-27 |
 |---|---|---|
 | Phase 19 | [Task intelligence](task_intelligence/README.md) for multi-table competitions: relations, features, LightGBM, blending, inference notebook | Installed and used on one real competition task |
 | Model switching | [Automatic choice of the local model](model_switching.md) per request, with vision and [reasoning](reason_command.md) profiles | Installed; 2,738 tests passed on 2026-12-18 |
 | Phase 18.7 to 18.38 | [Chat page](ui/CHAT.md) with slash commands, file context, image labels and notebooks | Installed; 189 chat and UI tests passed on 2026-12-23 |
 | Phase 20 | [Obsidian and Graphify integration](integrations/README.md) | Installed; 16 tests passed and both vaults written |
+| Tests on GitHub (PR 6) | The full suite on Linux for every pull request, later also the run log, `/code` and terminal tests on Windows | 3,237 tests passed, 12 skipped on 2026-12-27 |
+| Images (PR 7, 10 to 12, 14, 17, 18, 20) | Baseline that is compared with the largest class, [K-fold fine-tuning and blending](vision/README.md), picture pairs without labels, panoptic segmentation | Merged; no leaderboard score recorded here |
+| Pretrained features (PR 13, 15) | [Frozen Hugging Face models](pretrained/README.md) for images and video, with fixed versions and offline use | Merged |
+| Text (PR 16, 19) | [K-fold text classification](nlp/README.md) with IndoBERT, NusaBERT and TF-IDF; a few-shot cipher model | Merged |
+| Competitions (PR 8, 9, 21, 22, 24) | [DATASLAYER](dataslayer/README.md) pipeline, multiclass targets in the [general workflow](competition/README.md), DAC 2026 notebook | Merged |
+| Run log (PR 26) | [Automatic table of runs and one error report](run_log/README.md) | Merged; tested on Windows |
+| Terminal view (PR 28) | [Full-screen terminal](ui/TERMINAL.md) with a live graph | Merged; tested on Windows |
+| `/code` (PR 27, 29, 30) | [Scripts written on the tested modules](code_command.md): repair loop, tuning and blending, validation by time, date and text columns, continuing earlier scripts | Merged; tested on Windows with scripted answers, not yet with OmniCoder on a real competition |
 
 ## Next Development Priority
 
 The next work is testing on real competition data and fixing what it shows. The tests of Stages 17 and 18 use small synthetic data, so a system that passes them can still fail on a real dataset.
 
-1. Record a full-data `cv` score for ARKAVIDIA 11 Task 1. Only a 40,000-row sample has been measured. See the [Task 1 results](task_intelligence/ARKAVIDIA11_TASK1_HASIL.md).
-2. Try the assistant on more real tasks and data types. See [real data tests](real_data_tests/README.md).
-3. Use the new per-subject video split (`--group-from-folder` or `--group-column`, merged on 2026-12-23) on real video data. See [Video](video/README.md).
-4. Run the full regression again after the chat and Phase 20 work. The last recorded full run is from 2026-12-18.
-5. Add continuous integration. The repository has no automated test run on GitHub yet.
+1. Use `/code` with OmniCoder on the project machine and on one real competition table, and record the leaderboard score next to the validation score.
+2. Record a full-data `cv` score for ARKAVIDIA 11 Task 1. Only a 40,000-row sample has been measured. See the [Task 1 results](task_intelligence/ARKAVIDIA11_TASK1_HASIL.md).
+3. Try the assistant on more real tasks and data types, and enter the scores in the [run log](run_log/README.md). See [real data tests](real_data_tests/README.md).
+4. Use the per-subject video split (`--group-from-folder` or `--group-column`) on real video data. See [Video](video/README.md).
+5. Run the full regression on the project machine (Windows). GitHub runs the full suite on Linux only, and the last recorded full run on Windows is from 2026-12-18.
+
+Finished from the earlier list: continuous integration (PR 6).
 
 ## Competition Compliance
 

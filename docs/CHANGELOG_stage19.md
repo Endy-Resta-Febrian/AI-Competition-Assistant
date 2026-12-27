@@ -57,4 +57,7 @@
 
 ## Perintah /code (2026-12-27)
 - Model kode menulis skrip pendek di atas modul yang sudah dites (`src/code_assistant/kit.py`), skrip diperiksa, dicoba di sampel, lalu dijalankan di semua data. Error dikirim balik ke model, bawaan maksimal 3 perbaikan.
+- `result.improve()`: penyetelan dan penggabungan model dengan batas waktu (PR 29).
+- Validasi menurut waktu, serta fitur dari kolom tanggal dan teks bebas (PR 29).
+- `/code lanjutkan ...`: mengubah skrip terakhir dan membandingkan skornya (PR 30).
 - Dokumen: docs/code_command.md.
