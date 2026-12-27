@@ -44,6 +44,8 @@ jobs:
         run: pip install -r requirements.txt
       - name: Run the run log and /code tests
         run: python -m pytest tests/test_run_log.py tests/test_code_command.py -q
+      - name: Run the terminal view tests
+        run: python -m pytest tests/test_tui.py tests/test_main.py -q
       - name: Check this computer
         run: |
           python -m src.run_log check --data tests
