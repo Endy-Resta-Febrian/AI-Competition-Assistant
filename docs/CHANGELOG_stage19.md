@@ -54,3 +54,7 @@
 ## DAC 2026 (2026-12-25)
 - Alur kompetisi menerima `metadata.reviewed_findings`, kolom `excluded_columns` yang masih ada di test, dan kolom ordinal numerik pada evaluasi akhir.
 - Notebook: `notebooks/dac_2026.ipynb`. Dokumen: docs/competition/README.md.
+
+## Perintah /code (2026-12-27)
+- Model kode menulis skrip pendek di atas modul yang sudah dites (`src/code_assistant/kit.py`), skrip diperiksa, dicoba di sampel, lalu dijalankan di semua data. Error dikirim balik ke model, bawaan maksimal 3 perbaikan.
+- Dokumen: docs/code_command.md.
