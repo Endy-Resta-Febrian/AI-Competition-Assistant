@@ -172,6 +172,23 @@ class SessionGraph:
                 for node, (x, y) in self.places.items()}
 
 
+def _clip(start, end, right, bottom):
+    """The part of a line inside the panel, or None; a zoomed graph has lines far outside."""
+    (x, y), dx, dy = start, end[0] - start[0], end[1] - start[1]
+    first, last = 0.0, 1.0
+    for step, room in ((-dx, x), (dx, right - x), (-dy, y), (dy, bottom - y)):
+        if step == 0:
+            if room < 0:
+                return None
+        elif step < 0:
+            first = max(first, room / step)
+        else:
+            last = min(last, room / step)
+    if first > last:
+        return None
+    return (x + dx * first, y + dy * first), (x + dx * last, y + dy * last)
+
+
 class Canvas:
     """Characters with a colour; lines are drawn with braille dots (2 x 4 per character)."""
 
@@ -182,7 +199,11 @@ class Canvas:
         self.dots, self.text = {}, {}
 
     def line(self, start, end, bright):
-        x1, y1, x2, y2 = start[0] * 2 + 1, start[1] * 4 + 2, end[0] * 2 + 1, end[1] * 4 + 2
+        ends = _clip(start, end, self.width - 1, self.height - 1)
+        if ends is None:
+            return
+        start, end = ends
+        x1, y1, x2, y2 = (round(v) for v in (start[0] * 2 + 1, start[1] * 4 + 2, end[0] * 2 + 1, end[1] * 4 + 2))
         steps = max(abs(x2 - x1), abs(y2 - y1), 1)
         for i in range(steps + 1):
             x, y = round(x1 + (x2 - x1) * i / steps), round(y1 + (y2 - y1) * i / steps)
@@ -213,14 +234,42 @@ class Canvas:
         return out
 
 
-def draw(graph, width, height, chosen=None):
+class View:
+    """How the panel looks at the graph: 1.0 shows all of it."""
+
+    SMALLEST, LARGEST, STEP = 0.5, 6.0, 1.25
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.zoom, self.x, self.y = 1.0, 0.0, 0.0
+
+    def apply(self, cell, width, height):
+        return (round((cell[0] - width / 2) * self.zoom + width / 2 + self.x),
+                round((cell[1] - height / 2) * self.zoom + height / 2 + self.y))
+
+    def zoom_by(self, steps, width, height, at=None):
+        """Zoom in or out; the place ``at`` stays where it is on the screen."""
+        zoom = min(self.LARGEST, max(self.SMALLEST, self.zoom * self.STEP ** steps))
+        if abs(zoom - 1) < 0.01:
+            zoom = 1.0
+        x, y = at or (width / 2, height / 2)
+        x, y, ratio = x - width / 2, y - height / 2, zoom / self.zoom
+        self.x, self.y, self.zoom = x - (x - self.x) * ratio, y - (y - self.y) * ratio, zoom
+
+
+def draw(graph, width, height, chosen=None, view=None):
     canvas, cells = Canvas(width, height), graph.cells(width, height)
+    if view:
+        cells = {node: view.apply(cell, width, height) for node, cell in cells.items()}
     if not cells:
         return canvas.render()
     newest = graph.prompts[-1]["id"]
     focus = chosen if chosen in cells else newest
     for a, b in graph.edges:
         canvas.line(cells[a], cells[b], focus in (a, b))
+    cells = {node: (x, y) for node, (x, y) in cells.items() if 0 <= x < width and 0 <= y < height}
     for node, (x, y) in cells.items():
         canvas.text[x, y] = ("◉" if node == focus else "●", COLORS[graph.nodes[node]["kind"]])
     # The marked prompt and its neighbours get their label first, then the newest nodes.
@@ -238,7 +287,8 @@ def draw(graph, width, height, chosen=None):
 
 
 class GraphPanel(Widget):
-    """Shows a ``SessionGraph``; a click on a node explains it."""
+    ALLOW_SELECT = False                # dragging moves the graph
+    """Shows a ``SessionGraph``. Click a node to read it, use the wheel to zoom, drag to move."""
 
     class Chosen(Message):
         def __init__(self, node):
@@ -250,7 +300,8 @@ class GraphPanel(Widget):
 
     def __init__(self, graph, **options):
         super().__init__(**options)
-        self.graph, self.chosen = graph, None
+        self.graph, self.chosen, self.view = graph, None, View()
+        self._held = self._dragged = False
 
     def on_mount(self):
         self.set_interval(self.FRAME, self._move)
@@ -270,10 +321,11 @@ class GraphPanel(Widget):
     def render(self):
         width, height = self._room()
         out = Text(no_wrap=True, overflow="ellipsis")
-        out.append("Graph", "bold").append(f"  {len(self.graph.nodes)} titik\n", "#808080")
-        out.append_text(draw(self.graph, width, height, self.chosen))
+        out.append("Graph", "bold").append(f"  {len(self.graph.nodes)} titik", "#808080")
+        out.append(f"  zoom {self.view.zoom:.0%}\n", "#808080")
+        out.append_text(draw(self.graph, width, height, self.chosen, self.view))
         node = self.graph.nodes.get(self.chosen)
-        words = " ".join(node["title"].split()) if node else "Klik titik untuk melihat isinya."
+        words = " ".join(node["title"].split()) if node else "Klik titik: lihat isinya. Roda mouse: zoom. Seret: geser. Klik ganda: kembali."
         rows = [words[i:i + width] for i in range(0, len(words), max(1, width))] or [""]
         if len(rows) > self.DETAIL:
             rows = rows[:self.DETAIL]
@@ -285,13 +337,54 @@ class GraphPanel(Widget):
                 out.append("● ", COLORS[kind]).append(label + " ", "#808080")
         return out
 
+    def zoom_by(self, steps, at=None):
+        self.view.zoom_by(steps, *self._room(), at)
+        self.refresh()
+
+    def reset_view(self):
+        self.view.reset()
+        self.refresh()
+
+    def _wheel(self, event, steps):
+        event.stop()
+        event.prevent_default()
+        place = event.get_content_offset(self)
+        self.zoom_by(steps, (place.x, place.y - 1) if place else None)
+
+    def on_mouse_scroll_up(self, event):
+        self._wheel(event, 1)
+
+    def on_mouse_scroll_down(self, event):
+        self._wheel(event, -1)
+
+    def on_mouse_down(self, event):
+        self._held, self._dragged = True, False
+        self.capture_mouse()
+
+    def on_mouse_move(self, event):
+        if self._held and (event.delta_x or event.delta_y):
+            self._dragged = True
+            self.view.x += event.delta_x
+            self.view.y += event.delta_y
+            self.refresh()
+
+    def on_mouse_up(self, event):
+        self._held = False
+        self.release_mouse()
+
     def on_click(self, event):
+        if self._dragged:
+            return
+        if event.chain == 2:
+            self.reset_view()
+            return
         place = event.get_content_offset(self)
         if place is None:
             return
         width, height = self._room()
         near = [(max(abs(x - place.x) / 2, abs(y - (place.y - 1))), node)
-                for node, (x, y) in self.graph.cells(width, height).items()]
+                for node, cell in self.graph.cells(width, height).items()
+                for x, y in [self.view.apply(cell, width, height)]]
         distance, node = min(near, default=(9, None))
         self.show(node if distance <= 1 else None)
         if self.chosen:

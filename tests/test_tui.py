@@ -7,9 +7,11 @@ import time
 import unittest
 from pathlib import Path
 
+from textual import events
+
 from src.tui.app import AssistantApp, Turn, command_list
 from src.tui.client import EventReader
-from src.tui.graph import GraphPanel, SessionGraph, find_paths
+from src.tui.graph import GraphPanel, SessionGraph, View, draw, find_paths
 from src.tui.output import clean, split_answer
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -113,6 +115,22 @@ class TestGraph(unittest.TestCase):
             self.assertTrue(0 <= x < 40 and 0 <= y < 20)
 
 
+    def test_zoom_keeps_the_place_under_the_mouse(self):
+        view = View()
+        view.zoom_by(3, 40, 20, at=(10, 5))
+        self.assertEqual(view.apply((10, 5), 40, 20), (10, 5))
+        view.zoom_by(99, 40, 20)
+        self.assertEqual(view.zoom, View.LARGEST)
+        graph = SessionGraph()
+        for i in range(12):
+            graph.add_prompt(i, f"pesan data{i % 4}.csv", "chat")
+        graph.settle(200)
+        rows = draw(graph, 40, 20, view=view).plain.split("\n")
+        self.assertEqual({len(row) for row in rows[:20]}, {40})
+        view.zoom_by(-99, 40, 20)
+        self.assertEqual(view.zoom, View.SMALLEST)
+
+
 class TestView(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -157,6 +175,27 @@ class TestView(unittest.IsolatedAsyncioTestCase):
             await pilot.press("ctrl+n")
             await pilot.pause()
             self.assertEqual((len(self.app.query(Turn)), self.app.graph.nodes, self.app.histories), (0, {}, {}))
+
+    async def test_mouse_and_keys_move_the_graph(self):
+        async with self.app.run_test(size=(140, 40)) as pilot:
+            await self.send(pilot, "halo data/a.csv")
+            panel = self.app.query_one(GraphPanel)
+            await pilot._post_mouse_events([events.MouseScrollUp], GraphPanel, offset=(10, 10), button=0)
+            self.assertGreater(panel.view.zoom, 1)
+            await pilot.press("ctrl+down")
+            self.assertEqual(panel.view.zoom, 1)
+            await pilot.mouse_down(GraphPanel, offset=(10, 10))
+            await pilot.hover(GraphPanel, offset=(15, 12))
+            await pilot.mouse_up(GraphPanel, offset=(15, 12))
+            self.assertNotEqual((panel.view.x, panel.view.y), (0, 0))
+            self.assertIsNone(panel.chosen)
+            await pilot.press("ctrl+home")
+            self.assertEqual((panel.view.zoom, panel.view.x, panel.view.y), (1, 0, 0))
+            panel.graph.settle(999)
+            x, y = panel.graph.cells(*panel._room())["prompt:1"]
+            corner = panel.content_region.offset - panel.region.offset
+            await pilot.click(GraphPanel, offset=(x + corner.x, y + 1 + corner.y))
+            self.assertEqual(panel.chosen, "prompt:1")
 
     async def test_program_can_ask_and_children_cannot_read_the_pipe(self):
         async with self.app.run_test(size=(80, 30)) as pilot:

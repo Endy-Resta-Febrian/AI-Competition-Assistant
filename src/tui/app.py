@@ -156,6 +156,9 @@ class AssistantApp(App):
         Binding("ctrl+p", "commands", priority=True),
         Binding("ctrl+n", "new", priority=True),
         Binding("ctrl+g", "graph", priority=True),
+        Binding("ctrl+up", "zoom(1)", priority=True),
+        Binding("ctrl+down", "zoom(-1)", priority=True),
+        Binding("ctrl+home", "zoom(0)", priority=True),
         Binding("pageup", "scroll(-1)", priority=True),
         Binding("pagedown", "scroll(1)", priority=True),
     ]
@@ -421,6 +424,10 @@ class AssistantApp(App):
             self.notify(f"Lebarkan jendela sampai {GRAPH_WIDTH} kolom untuk melihat graph.", severity="warning")
         self._draw()
 
+    def action_zoom(self, steps):
+        panel = self.query_one(GraphPanel)
+        panel.zoom_by(steps) if steps else panel.reset_view()
+
     @on(GraphPanel.Chosen)
     def _node_chosen(self, message):
         """A click on a prompt in the graph brings its place in the conversation up."""
@@ -447,6 +454,7 @@ class AssistantApp(App):
         self.prompt.fill("")
         await self.query(Turn).remove()
         self.graph.clear()
+        self.query_one(GraphPanel).reset_view()
         if any(self.histories.values()):
             self.histories = {}
             self.process.kill()

@@ -26,6 +26,8 @@ Kalau masukan program berasal dari pipe, misalnya saat halaman web menjalankan p
 | Panah atas dan bawah | Pesan sebelumnya |
 | PageUp, PageDown | Gulir percakapan |
 | Ctrl+G | Tampilkan atau sembunyikan graph |
+| Ctrl+panah atas, Ctrl+panah bawah | Perbesar atau perkecil graph |
+| Ctrl+Home | Kembalikan graph ke ukuran semula |
 | Ctrl+N atau `/new` | Sesi baru |
 | Ctrl+C | Salin teks yang diblok; kalau tidak ada, kosongkan pesan, hentikan yang berjalan, lalu keluar |
 | `/quit` | Perbarui vault, lalu keluar |
@@ -45,6 +47,9 @@ Graph terisi sendiri setiap kali Anda mengirim pesan. Tidak perlu perintah apa p
 | Topik | Kata yang sama muncul di dua pesan atau lebih |
 
 Dua pesan yang memakai file, tool, atau topik yang sama terhubung lewat titik itu. Klik titik untuk melihat isinya; klik titik pesan juga menggulir percakapan ke sana.
+
+Gulir roda mouse di atas graph untuk zoom (50% sampai 600%, berpusat di kursor), seret untuk menggeser, dan klik ganda untuk kembali.
+Ukuran huruf tetap sama; zoom merenggangkan titik supaya nama yang berdesakan terbaca.
 
 Batasnya:
 
