@@ -15,6 +15,7 @@ Technical documentation for AI Competition Assistant v3.0. Start with the [proje
 | [Frozen pretrained models: images and videos](pretrained/README.md) | Hugging Face features with a light classifier |
 | [Ask about images: `/vision`](vision_chat.md) | Local vision model (Indonesian) |
 | [Think and write: `/reason`](reason_command.md) | Local reasoning model (Indonesian) |
+| [Write and run code: `/code`](code_command.md) | Short scripts on the tested modules, with automatic repair (Indonesian) |
 | [File detection: `/auto`](auto_routing.md) | Sends a file path to the right tool (Indonesian) |
 | [CSV tools for `/agent`](agent_data_tools.md) | Read-only questions about a CSV (Indonesian) |
 | [Run log and error report](run_log/README.md) | Automatic table of scores, settings and submissions; checks before a run; one error file to send (Indonesian) |

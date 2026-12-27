@@ -29,7 +29,7 @@ training dan prediksi berikut tercatat sendiri:
 * `src.nlp.fold_finetune`, `few_shot_cipher`, `text_pipeline`
 * `src.audio.audio_pipeline`, `src.video.video_pipeline`, `src.multimodal.multimodal_pipeline`
 * `src.pretrained`, `src.dataslayer`, `src.task_intelligence`, `src.shared_training`
-* di terminal asisten: `/task`, `/multimodal`, `/shared-training`, `/regression`, `/competition`,
+* di terminal asisten: `/code`, `/task`, `/multimodal`, `/shared-training`, `/regression`, `/competition`,
   `/technical-evaluation`, `/dataset-intelligence`, `/eda`, `/inspect`
 
 Perintah yang berhasil masuk tabel kalau menghasilkan skor atau submission.
