@@ -128,7 +128,7 @@ class TextFeatures:
         from sklearn.feature_extraction.text import TfidfVectorizer
         wanted = min(TEXT_PARTS, max(16, MEMORY_VALUES // (len(texts) * self.folds * texts.shape[1])))
         for column in texts.columns:
-            vectorizer = TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_features=50000, sublinear_tf=True, dtype=np.float32)
+            vectorizer = TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_features=50000, sublinear_tf=True)
             try:
                 matrix = vectorizer.fit_transform(texts[column])
             except ValueError:              # no word appears twice
@@ -144,4 +144,5 @@ class TextFeatures:
     def transform(self, texts):
         made = [reducer.transform(vectorizer.transform(texts[column])) / scale
                 for column, (vectorizer, reducer, scale) in self.parts.items()]
-        return np.hstack(made).astype(np.float32) if made else np.zeros((len(texts), 0), dtype=np.float32)
+        # Rounded, because the last digits depend on the number of CPU threads and could change a tree.
+        return np.hstack(made).round(5).astype(np.float32) if made else np.zeros((len(texts), 0), dtype=np.float32)
