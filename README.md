@@ -59,7 +59,7 @@ Other platforms, CUDA versions or CPU-only machines may need a different PyTorch
 
 | Profile | Used for | Default model |
 |---|---|---|
-| `code` | Main chat, `/ask`, reading task descriptions | `omnicoder-9b` (context 16384, gpu 0.6) |
+| `code` | Main chat, `/ask`, `/code`, reading task descriptions | `omnicoder-9b` (context 16384, gpu 0.6) |
 | `agent` | `/agent` | `google/gemma-4-e2b` |
 | `vision` | `/vision` and image label review | `qwen_qwen3-vl-8b-instruct` |
 | `embedding` | Prepared, not used by the code yet | `text-embedding-nomic-embed-text-v1.5` |
@@ -95,6 +95,7 @@ Type `/help` in the terminal, or `/` in the chat page, for the full list.
 | `/inspect`, `/eda`, `/dataset-intelligence` | Inspect and analyze a dataset |
 | `/task map`, `understand`, `train`, `predict`, `notebook` | Multi-table competition workflow |
 | `/agent`, `/ask`, `/reason`, `/vision` | Ask the agent, code, reasoning or vision model |
+| `/code` | The code model writes a short script on the tested modules, runs it on your data and repairs its errors ([guide](docs/code_command.md)) |
 | `/model`, `/auto` | Switch models, and route file paths to the right tool |
 | `/model-discovery`, `/model-recommend`, `/model-install` | Find, choose and install models |
 | `/shared-training`, `/submission`, `/experiments` | Train, submit and record runs |
@@ -222,6 +223,7 @@ AI-Competition-Assistant/
 |   |-- shared_training/ prediction_submission/ experiment_management/ notebook/
 |   |-- knowledge_management/ integrations/       vaults, Obsidian, Graphify
 |   |-- run_log/                 automatic run table, checks, error report
+|   |-- code_assistant/          /code: guard, tested functions, run and repair loop
 |   |-- cross_testing/ ui/                        test matrix, web pages, chat
 |   |-- tui/                     full-screen terminal view and its graph
 |   `-- task_intelligence/                        multi-table competitions

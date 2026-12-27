@@ -1,0 +1,327 @@
+"""/code: arguments, the guard, the kit on real small tables, and the write-run-repair loop with a scripted model."""
+
+import io
+import json
+import os
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+import numpy as np
+import pandas as pd
+
+from src.code_assistant import KIT_FUNCTIONS, guard, kit, loop, prompt
+from src.orchestrator import code_commands as cc
+from src.router.conversation import ConversationManager
+from src.run_log import store
+
+IMPORT = "from src.code_assistant import kit\n"
+GOOD = IMPORT + '''
+def add_features(df):
+    df = df.copy()
+    df["ratio"] = df["price"] / df["area"].clip(lower=1)
+    return df
+
+train = add_features(kit.load("train"))
+test = add_features(kit.load("test"))
+result = kit.cross_validate(train, target="label", models=["logistic_regression", "lightgbm"], folds=3)
+kit.save_submission(result.fit().predict(test))
+'''
+BROKEN = GOOD.replace('df["price"] /', 'df["prices"] /')
+
+
+def answer(code):
+    return f"<think>plan</think>Here:\n```python\n{code}```"
+
+
+def table(rows=240, seed=0, target=True):
+    """Text column, missing values, text labels: what the models' own pipelines tripped over."""
+    rng = np.random.default_rng(seed)
+    area = rng.uniform(20, 200, rows)
+    city = rng.choice(["Bandung", "Medan", "Solo"], rows)
+    frame = pd.DataFrame({"id": np.arange(rows) + 1000 * seed, "area": area, "price": area * 3 + rng.normal(0, 5, rows),
+                          "city": city, "constant": 1})
+    frame.loc[::9, "area"] = np.nan
+    frame.loc[::11, "city"] = np.nan
+    if target:
+        frame["label"] = np.where((area > 110) | (city == "Solo"), "naik", "turun")
+    return frame
+
+
+class Folder(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.addCleanup(kit._run.update, dict(kit._run))
+
+    def write(self, **frames):
+        paths = {}
+        for name, frame in frames.items():
+            paths[name] = str(self.root / f"{name}.csv")
+            frame.to_csv(paths[name], index=False)
+        return paths
+
+    def configure(self, sample=None, **settings):
+        kit.configure({"target": None, "id_column": None, **settings}, self.root / "out", sample)
+
+    def quiet(self, function, *args, **kwargs):
+        self.printed = io.StringIO()
+        with redirect_stdout(self.printed):
+            return function(*args, **kwargs)
+
+
+class ArgumentTests(unittest.TestCase):
+    def test_options_then_request(self):
+        options, request = cc.parse_code_arguments(
+            r'--train "D:\a b\train.csv" --test test.csv --target "harga jual" --rounds 1 --sample-only Coba --folds 3 ya')
+        self.assertEqual(options["tables"], {"train": r"D:\a b\train.csv", "test": "test.csv"})
+        self.assertEqual((options["target"], options["rounds"], options["timeout"]), ("harga jual", 1, 30))
+        self.assertTrue(options["sample_only"])
+        self.assertEqual(request, "Coba --folds 3 ya")
+
+    def test_bad_input_is_explained(self):
+        for text in ("Buat model", "--train a.csv", "--train", "--train a.csv --rounds 99 x", "--train a.csv --zzz 1 x",
+                     "--train a.csv --train b.csv x", "--train --test b.csv x"):
+            with self.subTest(text), self.assertRaises(cc.CodeCommandError):
+                cc.parse_code_arguments(text)
+
+
+class GuardTests(unittest.TestCase):
+    def test_good_scripts_pass(self):
+        guard.check(GOOD)
+        guard.check(IMPORT + "import numpy as np\nfrom sklearn.ensemble import HistGradientBoostingClassifier\n"
+                             "for _ in range(2):\n    print(np.log1p(kit.load('train')['a']).to_numpy())\n")
+        guard.check(prompt.extract_code(prompt.SYSTEM_PROMPT))
+
+    def test_files_programs_and_tricks_are_refused(self):
+        for line in ("import os", "import subprocess", "import joblib", "from pathlib import Path", "open('a.csv')",
+                     "import pandas as pd\npd.read_csv('train.csv')", "from pandas import read_csv", "df.to_csv('x.csv')",
+                     "import numpy as np\nnp.save('a', 1)", "from sklearn.datasets import fetch_openml",
+                     "from sklearn import datasets", "().__class__", "eval('1')", "getattr(kit, 'x')", "kit.pd",
+                     "kit._run", "df.query('a > 1')", "import pandas as pd\npd.io.common.os.system('x')",
+                     "from src.agent import tools", "import src.code_assistant.kit", "from numpy import *",
+                     "model.save_model('m')", "__import__('os')"):
+            with self.subTest(line), self.assertRaises(guard.GuardError):
+                guard.check(IMPORT + line)
+
+    def test_messages_tell_the_model_what_to_do(self):
+        with self.assertRaisesRegex(guard.GuardError, r"Baris 3.*\n?.*kit.load"):
+            guard.check(IMPORT + "import pandas as pd\npd.read_csv('x')")
+        with self.assertRaisesRegex(guard.GuardError, "SyntaxError"):
+            guard.check("print(")
+        with self.assertRaisesRegex(guard.GuardError, "modul proyek"):
+            guard.check("print(1)")
+
+
+class PromptTests(unittest.TestCase):
+    def test_code_is_taken_from_the_answer(self):
+        self.assertEqual(prompt.extract_code(answer("a = 1\n")), "a = 1\n")
+        self.assertEqual(prompt.extract_code("```\nx\n```\n```py\nlonger = 2\n```"), "longer = 2\n")
+        self.assertEqual(prompt.extract_code("import re"), "import re\n")
+        with self.assertRaisesRegex(prompt.AnswerError, "terpotong"):
+            prompt.extract_code("```python\na = 1")
+        for text in ("Maaf, tidak bisa.", "", None, "<think>belum selesai"):
+            with self.subTest(text), self.assertRaises(prompt.AnswerError):
+                prompt.extract_code(text)
+
+    def test_every_kit_function_is_explained_and_exists(self):
+        for name in KIT_FUNCTIONS:
+            self.assertIn(f"kit.{name}(", prompt.SYSTEM_PROMPT)
+            self.assertTrue(callable(getattr(kit, name)))
+
+    def test_wide_tables_stay_small(self):
+        wide = pd.DataFrame({f"column_{i}": ["x" * 500] for i in range(3000)})
+        self.assertLess(len(prompt.describe_data({"train": wide})), 8000)
+
+
+class KitTests(Folder):
+    def train(self, frame, **options):
+        self.configure(target=options.get("target"), tables={})
+        return self.quiet(kit.cross_validate, frame, folds=3, **options)
+
+    def test_text_labels_missing_values_and_submission(self):
+        test = table(40, seed=1, target=False)
+        sample = pd.DataFrame({"id": test["id"].iloc[::-1], "label": "turun"})
+        self.configure(tables=self.write(train=table(), test=test, sample_submission=sample), target="label")
+        result = self.quiet(kit.cross_validate, kit.load("train"), "label", folds=3)
+        self.assertEqual(set(result.table["model"]), {"logistic_regression", "random_forest", "lightgbm", "catboost"})
+        self.assertGreater(result.score, 0.7)
+        self.assertIn("'id' tidak dipakai", self.printed.getvalue())
+        self.assertIn("'constant' tidak dipakai", self.printed.getvalue())
+        predicted = result.fit().predict(kit.load("test"))
+        self.quiet(kit.save_submission, predicted)
+        written = pd.read_csv(self.root / "out" / "submission.csv")
+        self.assertEqual(written["id"].tolist(), sample["id"].tolist())
+        self.assertEqual(dict(zip(written["id"], written["label"])), dict(zip(test["id"], predicted)))
+        summary = json.loads((self.root / "out" / "validation_summary.json").read_text())
+        self.assertEqual(summary["primary"]["name"], "macro_f1")
+
+    def test_multiclass_probabilities(self):
+        frame = table()
+        frame["label"] = pd.cut(frame["price"], 3, labels=["a", "b", "c"]).astype(str)
+        result = self.train(frame, target="label", metric="log_loss")
+        self.assertEqual(result.score, result.table["log_loss"].min())
+        chances = result.fit().predict_proba(frame)
+        self.assertEqual(list(chances.columns), ["a", "b", "c"])
+        np.testing.assert_allclose(chances.sum(axis=1), 1)
+
+    def test_regression_own_model_and_groups(self):
+        from sklearn.tree import DecisionTreeRegressor
+        frame = table().drop(columns="label")
+        result = self.train(frame, target="price", models={"tree": DecisionTreeRegressor(max_depth=4)},
+                            metric="mae", group_column="city")
+        self.assertEqual((result.best_model, result.metric), ("tree", "mae"))
+        self.assertNotIn("city", result._problem.features.columns)
+        self.assertEqual(len(result.fit().predict(frame)), len(frame))
+        everything = self.train(frame, target="price")
+        self.assertEqual(everything.score, everything.table["rmse"].min())
+        self.assertIn("lightgbm", set(everything.table["model"]))
+
+    def test_integer_and_bool_targets_are_classes(self):
+        frame = table()
+        for values in ((frame["label"] == "naik").astype(int), frame["label"] == "naik"):
+            predicted = self.train(frame.assign(label=values), target="label", models="lightgbm").fit().predict(frame)
+            self.assertEqual(set(predicted), set(values))
+
+    def test_mistakes_are_explained(self):
+        frame = table()
+        for options, message in (({"target": "zzz"}, "Kolom yang ada"), ({"target": "label", "metric": "rmse"}, "Pilihan"),
+                                 ({"target": "label", "models": ["svm"]}, "catboost"),
+                                 ({"target": "label", "ignore": "zzz"}, "tidak ada di data")):
+            with self.subTest(options), self.assertRaisesRegex(ValueError, message):
+                self.train(frame, **options)
+        model = self.train(frame.assign(extra=frame["price"] ** 2), target="label", models="lightgbm").fit()
+        with self.assertRaisesRegex(ValueError, "extra.*fitur yang sama"):
+            model.predict(frame)
+
+    def test_a_column_that_looks_like_the_answer_is_left_out(self):
+        frame = table().assign(future_price=1.5)
+        frame["future_price"] += frame["price"]
+        self.assertNotIn("future_price", self.train(frame, target="label", models="lightgbm")._problem.features.columns)
+        kept = self.train(frame, target="label", models="lightgbm", keep=["future_price"])
+        self.assertIn("future_price", kept._problem.features.columns)
+
+    def test_indonesian_id_names_are_not_features(self):
+        frame = table().rename(columns={"id": "id_nasabah"})
+        self.assertNotIn("id_nasabah", self.train(frame, target="label", models="lightgbm")._problem.features.columns)
+
+    def test_bad_submissions_are_refused(self):
+        test = table(10, seed=1, target=False)
+        self.configure(tables=self.write(test=test), target="label", id_column="id")
+        for predictions, message in (([1] * 9, "Jumlah prediksi"), ([1.0] * 9 + [np.nan], "nilai kosong"),
+                                     ([1.0] * 9 + [np.inf], "tak hingga")):
+            with self.subTest(message), self.assertRaisesRegex(ValueError, message):
+                self.quiet(kit.save_submission, predictions)
+        self.assertFalse((self.root / "out" / "submission.csv").exists())
+
+    def test_sample_keeps_rare_classes(self):
+        frame = pd.DataFrame({"x": range(5000), "label": ["rare"] * 12 + ["common"] * 4988})
+        self.configure(tables=self.write(train=frame), target="label", sample=500)
+        counts = kit.load("train")["label"].value_counts()
+        self.assertGreaterEqual(counts["rare"], 10)
+        self.assertLess(counts.sum(), 520)
+
+
+class LoopTests(Folder):
+    def setUp(self):
+        super().setUp()
+        test = table(30, seed=1, target=False)
+        self.paths = self.write(train=table(), test=test, sample_submission=test[["id"]].assign(label="turun"))
+        self.original = {p: Path(p).read_bytes() for p in self.paths.values()}
+        self.asked = []
+        self.assistant = SimpleNamespace(
+            config={"llm": {"model": "omnicoder-9b"}}, model_switcher=None,
+            conversation=ConversationManager(SimpleNamespace(chat_messages=lambda messages: "")))
+
+    def run_code(self, answers, options=""):
+        answers = iter(answers)
+
+        def ask(messages):
+            self.asked.append(messages)
+            return next(answers)
+        arguments = (f'--train "{self.paths["train"]}" --test "{self.paths["test"]}" '
+                     f'--sample-submission "{self.paths["sample_submission"]}" --target label {options} Buat submission')
+        return self.quiet(cc.run_code, self.assistant, arguments, ask=ask, runs_dir=self.root / "runs")
+
+    def test_error_is_sent_back_and_repaired(self):
+        with mock.patch.object(loop, "SAMPLE_ROWS", 150):
+            result = self.run_code([answer(BROKEN), answer(GOOD)])
+        self.assertTrue(result.ok, self.printed.getvalue())
+        self.assertEqual(result.attempts, 2)
+        feedback = self.asked[1][-1]["content"]
+        self.assertIn("KeyError: 'prices'", feedback)
+        self.assertIn('df["prices"]', feedback)
+        self.assertEqual(len(pd.read_csv(result.folder / "submission.csv")), 30)
+        self.assertTrue((result.folder / "sampel" / "submission.csv").is_file())
+        self.assertTrue((result.folder / "percobaan" / "1_error.txt").is_file())
+        self.assertEqual(json.loads((result.folder / "run.json").read_text(encoding="utf-8"))["id_column"], "id")
+        self.assertIn("240 baris", result.output)               # the last run used every row
+        self.assertIn("Terbaik", self.assistant.conversation.history[-1]["content"])
+        self.assertEqual(self.original, {p: Path(p).read_bytes() for p in self.original})
+
+    def test_refused_code_never_runs(self):
+        with mock.patch.object(loop, "run_script") as started:
+            result = self.run_code([answer("import os\nos.remove('x')\n")] * 2, "--rounds 1")
+        started.assert_not_called()
+        self.assertFalse(result.ok)
+        self.assertIn("different, simpler way", self.run_code([answer("print(1)\n")] * 3, "--rounds 2")
+                      and self.asked[-1][-1]["content"])
+
+    def test_answer_without_code_is_asked_again(self):
+        result = self.run_code(["Maaf", answer(IMPORT + "print(kit.load('train')['price'].mean())\n")])
+        self.assertTrue(result.ok)
+        self.assertEqual([m["role"] for m in self.asked[1]], ["system", "user"])
+
+    def test_slow_and_silent_scripts_fail(self):
+        folder = loop.create_folder("lambat", {"tables": {}}, self.root)
+        (folder / "script.py").write_text("import time\nprint('mulai', flush=True)\ntime.sleep(60)\n")
+        slow = loop.run_script(folder, timeout=8)
+        self.assertEqual((slow.ok, slow.output), (False, "mulai"))
+        self.assertIn("TimeoutError", slow.error)
+        (folder / "script.py").write_text("x = 1\n")
+        self.assertIn("print()", loop.run_script(folder).error)
+
+    def test_secrets_of_the_computer_stay_out(self):
+        folder = loop.create_folder("rahasia", {"tables": {}}, self.root)
+        (folder / "script.py").write_text("import os\nprint('ada' if 'HF_TOKEN' in os.environ else 'tidak ada')\n")
+        with mock.patch.dict(os.environ, {"HF_TOKEN": "hf_x"}):
+            self.assertEqual(loop.run_script(folder).output, "tidak ada")
+
+    def test_score_and_failure_reach_the_run_log(self):
+        with mock.patch.dict(os.environ, {"AICA_RUN_LOG": str(self.root / "log")}):
+            self.run_code([answer(GOOD)])
+            self.run_code([answer(BROKEN)], "--rounds 0")
+            self.run_code([answer(GOOD)], "--sample-only")
+            done, failed = store.load()
+        self.assertEqual((done["status"], done["score"]["metric"]), (store.DONE, "macro_f1"))
+        self.assertEqual(done["submission"]["rows"], 30)
+        self.assertEqual(failed["status"], store.FAILED)
+        self.assertIn("setelah 1 percobaan: KeyError", failed["error"])
+
+    def test_model_failure_keeps_the_assistant_alive(self):
+        def offline(messages):
+            raise ConnectionError("LM Studio mati")
+        arguments = f'--train "{self.paths["train"]}" x'
+        self.assertIsNone(self.quiet(cc.run_code, self.assistant, arguments, ask=offline, runs_dir=self.root / "runs"))
+        self.assertIn("LM Studio mati", self.printed.getvalue())
+
+
+class CommandTests(unittest.TestCase):
+    def test_help_and_missing_file(self):
+        for arguments, expected in (("", "/code --train"), ("--train tidak_ada.csv x", "File tidak ditemukan")):
+            printed = io.StringIO()
+            with redirect_stdout(printed):
+                self.assertIsNone(cc.run_code(SimpleNamespace(), arguments))
+            self.assertIn(expected, printed.getvalue())
+
+    def test_chat_page_lists_the_command(self):
+        from src.ui import chat
+        self.assertIn("menulis skrip", chat.terminal_commands(str(Path(__file__).parents[1]))["/code"])
+
+
+if __name__ == "__main__":
+    unittest.main()

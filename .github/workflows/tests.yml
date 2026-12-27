@@ -29,7 +29,7 @@ jobs:
       - name: Run tests
         run: python -m pytest tests -q
 
-  # The project runs on Windows; the run log uses Windows calls that Linux cannot test.
+  # The project runs on Windows; the run log and /code use Windows calls that Linux cannot test.
   run-log-windows:
     runs-on: windows-latest
     timeout-minutes: 15
@@ -42,8 +42,8 @@ jobs:
           cache-dependency-path: requirements*.txt
       - name: Install requirements
         run: pip install -r requirements.txt
-      - name: Run the run log tests
-        run: python -m pytest tests/test_run_log.py -q
+      - name: Run the run log and /code tests
+        run: python -m pytest tests/test_run_log.py tests/test_code_command.py -q
       - name: Run the terminal view tests
         run: python -m pytest tests/test_tui.py tests/test_main.py -q
       - name: Check this computer

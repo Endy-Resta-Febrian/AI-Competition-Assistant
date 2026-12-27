@@ -8,6 +8,7 @@ from src.agent.loop import AgentLoop
 from src.agent.tools import create_default_tool_registry as _base_create_default_tool_registry
 from src.core.config import load_config
 from src.orchestrator.chat_commands import ChatCommandsMixin
+from src.orchestrator.code_commands import handle_code_command
 from src.orchestrator.command_arguments import (
     parse_dataset_intelligence,
     parse_eda,
@@ -243,6 +244,8 @@ class CompetitionAssistant(DataCommandsMixin, StageCommandsMixin, ChatCommandsMi
             handle_command(arguments)
         elif name == "/auto":
             handle_auto_command(self, arguments)
+        elif name == "/code":
+            handle_code_command(self, arguments)
         elif name == "/reason":
             handle_reason_command(self, arguments)
         elif name == "/vision":
