@@ -76,7 +76,7 @@ def _stop(process):
 
 def run_script(folder, sample=None, timeout=SAMPLE_SECONDS, echo=None):
     """Run script.py of the folder in its own process. ``echo`` receives each line while it runs."""
-    command = [sys.executable, "-m", "src.code_assistant.run_script", str(folder)]
+    command = [sys.executable, "-m", "src.code_assistant.run_script", str(folder), "--seconds", str(timeout)]
     if sample:
         command += ["--sample", str(sample)]
     environment = {k: v for k, v in os.environ.items() if not SECRET_NAME.search(k)}
