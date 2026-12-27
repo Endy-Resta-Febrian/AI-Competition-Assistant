@@ -13,7 +13,7 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 
-from src.code_assistant import KIT_FUNCTIONS, columns, guard, improve, kit, loop, prompt
+from src.code_assistant import KIT_FUNCTIONS, columns, guard, history, improve, kit, loop, prompt
 from src.orchestrator import code_commands as cc
 from src.router.conversation import ConversationManager
 from src.run_log import store
@@ -82,6 +82,20 @@ class ArgumentTests(unittest.TestCase):
         self.assertEqual((options["target"], options["rounds"], options["timeout"]), ("harga jual", 1, 30))
         self.assertTrue(options["sample_only"])
         self.assertEqual(request, "Coba --folds 3 ya")
+
+    def test_continue(self):
+        for text, request, source in (("lanjutkan, tambah rasio", "tambah rasio", None),
+                                      ("Lanjutkan yang tadi: pakai mae", "pakai mae", None),
+                                      ("--rounds 1 --continue pakai mae", "pakai mae", None),
+                                      ('--from "a b" lanjutkan pakai mae', "pakai mae", "a b")):
+            with self.subTest(text):
+                options, found = cc.parse_code_arguments(text)
+                self.assertEqual((options["continue"], options["from"], found), (True, source, request))
+        options, request = cc.parse_code_arguments("--train a.csv Lanjutkan tren harga")
+        self.assertEqual((options["continue"], request), (False, "Lanjutkan tren harga"))
+        for text in ("lanjutkan", "--continue", "lanjutan harga"):
+            with self.subTest(text), self.assertRaises(cc.CodeCommandError):
+                cc.parse_code_arguments(text)
 
     def test_bad_input_is_explained(self):
         for text in ("Buat model", "--train a.csv", "--train", "--train a.csv --rounds 99 x", "--train a.csv --zzz 1 x",
@@ -463,6 +477,56 @@ class LoopTests(Folder):
         self.assertFalse(result.ok)
         self.assertIn("different, simpler way", self.run_code([answer("print(1)\n")] * 3, "--rounds 2")
                       and self.asked[-1][-1]["content"])
+
+    def continued(self, answers, arguments="lanjutkan, tambah fitur"):
+        answers = iter(answers)
+
+        def ask(messages):
+            self.asked.append(messages)
+            return next(answers)
+        return self.quiet(cc.run_code, self.assistant, arguments, ask=ask, runs_dir=self.root / "runs")
+
+    def test_continue_changes_the_last_script_and_compares(self):
+        self.assertIsNone(self.continued([]))
+        self.assertIn("Belum ada hasil", self.printed.getvalue())
+        first = self.run_code([answer(GOOD)])
+        self.assertFalse(self.run_code([answer(BROKEN)], "--rounds 0").ok)      # a failed run is skipped
+        self.asked.clear()
+        changed = GOOD.replace('df["price"] / df', 'df["price"] - 3 * df')
+        second = self.continued([answer(BROKEN), answer(changed)])
+        self.assertTrue(second.ok, self.printed.getvalue())
+        self.assertIn("Dibanding sebelumnya. Skor macro_f1", self.printed.getvalue())
+        self.assertNotIn("tidak setara", self.printed.getvalue())
+        for messages in self.asked:             # the repair round still knows the earlier script
+            self.assertIn('df["price"] / df["area"]', messages[2]["content"])
+            self.assertIn("New request: tambah fitur", messages[3]["content"])
+            self.assertIn("Terbaik", messages[3]["content"])
+        saved = json.loads((second.folder / "run.json").read_text(encoding="utf-8"))
+        self.assertEqual((saved["continued_from"], saved["target"], saved["id_column"]), (str(first.folder.resolve()), "label", "id"))
+        self.assertTrue((second.folder / "submission.csv").is_file())
+        self.assertEqual((first.folder / "script.py").read_text(encoding="utf-8"), GOOD)
+        self.assertEqual(history.find(self.root / "runs").folder, second.folder.resolve())
+        self.assertEqual(history.find(self.root / "runs", first.folder.name).folder, first.folder.resolve())
+        fewer = self.continued([answer(GOOD.replace('kit.load("train"))', 'kit.load("train").head(150))'))],
+                               f"--from {first.folder.name} pakai 150 baris")
+        self.assertTrue(fewer.ok)
+        self.assertIn("tidak setara", self.printed.getvalue())
+
+    def test_the_comparison_says_what_the_scores_mean(self):
+        def run(name, *scores, metric="rmse", split="s"):
+            folder = self.root / name
+            folder.mkdir(exist_ok=True)
+            summary = {"metrics": {metric: float(np.mean(scores))}, "primary": {"name": metric}, "split": split,
+                       "folds": [{metric: s} for s in scores]}
+            (folder / history.SUMMARY).write_text(json.dumps(summary))
+            return folder
+        old = run("old", 5, 6, 7)
+        for new, expected in ((run("a", 4, 5.1, 6), "Lebih baik"), (run("b", 6, 7.1, 8), "tetap pakai hasil sebelumnya"),
+                              (run("c", 1, 8, 8.5), "terlalu kecil"), (old, "Sama"), (run("d", 1, 1, 1, split="t"), "tidak setara"),
+                              (run("e", 1, 1, metric="mae"), "metriknya berbeda")):
+            with self.subTest(expected):
+                self.assertIn(expected, history.compare(old, new))
+        self.assertIsNone(history.compare(old, self.root))
 
     def test_answer_without_code_is_asked_again(self):
         result = self.run_code(["Maaf", answer(IMPORT + "print(kit.load('train')['price'].mean())\n")])

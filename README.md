@@ -95,7 +95,7 @@ Type `/help` in the terminal, or `/` in the chat page, for the full list.
 | `/inspect`, `/eda`, `/dataset-intelligence` | Inspect and analyze a dataset |
 | `/task map`, `understand`, `train`, `predict`, `notebook` | Multi-table competition workflow |
 | `/agent`, `/ask`, `/reason`, `/vision` | Ask the agent, code, reasoning or vision model |
-| `/code` | The code model writes a short script on the tested modules, runs it on your data and repairs its errors ([guide](docs/code_command.md)) |
+| `/code` | The code model writes a short script on the tested modules, runs it on your data and repairs its errors; `/code lanjutkan ...` changes the last script and compares the scores ([guide](docs/code_command.md)) |
 | `/model`, `/auto` | Switch models, and route file paths to the right tool |
 | `/model-discovery`, `/model-recommend`, `/model-install` | Find, choose and install models |
 | `/shared-training`, `/submission`, `/experiments` | Train, submit and record runs |

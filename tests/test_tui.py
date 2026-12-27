@@ -153,7 +153,11 @@ class TestView(unittest.IsolatedAsyncioTestCase):
         self.app.prompt.fill(text)
         await pilot.pause()
         self.app.menu.display = False
+        earlier = self.app.number
         await pilot.press("enter")
+        # On a busy computer Enter is handled later; until then the last Turn is the one before.
+        await self.until(pilot, lambda: self.app.number > earlier and len(self.app.query(Turn)) > 0
+                         and self.app.query(Turn).last().number == self.app.number)
         if wait:
             await self.until(pilot, lambda: self.app.turn is None)
         return self.app.query(Turn).last()

@@ -1,11 +1,13 @@
 """The /code command: write a script on the tested project modules, run it, and repair its errors.
 
     /code --train train.csv --test test.csv --sample-submission contoh.csv --target label Buat model dan submission
+    /code lanjutkan, tambah fitur rasio harga dan luas
 """
 
+import re
 from pathlib import Path
 
-from src.code_assistant import loop, prompt
+from src.code_assistant import history, loop, prompt
 from src.orchestrator.model_commands import ensure_task_model
 from src.orchestrator.reason_commands import ReasonCommandError, _take_value
 from src.router.factory import create_llm_client
@@ -13,18 +15,23 @@ from src.run_log import tracker
 
 TABLE_OPTIONS = {"--train": "train", "--test": "test", "--sample-submission": "sample_submission"}
 NUMBER_OPTIONS = {"--rounds": (0, 6), "--timeout": (1, 1440)}
+CONTINUE_WORD = re.compile(r"(?:tolong\s+)?(?:lanjutkan|lanjutin|lanjut|continue)\b"
+                           r"(?:\s+(?:yang\s+)?(?:tadi|terakhir|sebelumnya)\b)?[\s,.:;]*", re.IGNORECASE)
 ANSWER_SECONDS = 900        # a 9B model that is partly on the CPU needs minutes for a script
 
 CODE_HELP = """Perintah /code: model menulis skrip pendek dari modul proyek yang sudah dites, menjalankannya, lalu memperbaiki errornya.
   /code --train FILE [opsi] PERMINTAAN
+  /code lanjutkan PERUBAHAN    Ubah skrip terakhir yang berhasil; data dan target sama, skornya dibandingkan
 Opsi (ditulis sebelum permintaan):
-  --train FILE               Data latih (csv, tsv, xlsx, xls, parquet), wajib
+  --train FILE               Data latih (csv, tsv, xlsx, xls, parquet), wajib kecuali saat melanjutkan
   --test FILE                Data test
   --sample-submission FILE   Contoh format submission
   --target KOLOM             Kolom jawaban
   --id KOLOM                 Kolom ID
   --rounds N                 Batas perbaikan otomatis (bawaan 3)
   --timeout MENIT            Batas waktu untuk semua data (bawaan 30)
+  --continue                 Sama dengan menulis "lanjutkan" di awal permintaan
+  --from FOLDER              Lanjutkan hasil tertentu di artifacts\\code, bukan yang terakhir
   --sample-only              Coba di sampel saja, jangan jalankan di semua data
 Contoh:
   /code --train train.csv --target harga Bandingkan semua model dengan metrik mae
@@ -42,7 +49,8 @@ class CodeFailed(RuntimeError):
 
 def parse_code_arguments(arguments):
     """Return a dictionary of options and the request. Options come first."""
-    options = {"tables": {}, "target": None, "id_column": None, "rounds": 3, "timeout": 30, "sample_only": False}
+    options = {"tables": {}, "target": None, "id_column": None, "rounds": 3, "timeout": 30, "sample_only": False,
+               "continue": False, "from": None}
     rest = (arguments or "").strip()
     seen = set()
     while rest.startswith("--"):
@@ -54,7 +62,11 @@ def parse_code_arguments(arguments):
             options["sample_only"] = True
             rest = rest.strip()
             continue
-        if name not in (*TABLE_OPTIONS, *NUMBER_OPTIONS, "--target", "--id"):
+        if name == "--continue":
+            options["continue"] = True
+            rest = rest.strip()
+            continue
+        if name not in (*TABLE_OPTIONS, *NUMBER_OPTIONS, "--target", "--id", "--from"):
             raise CodeCommandError(f"Opsi tidak dikenal: {name}")
         value, rest = _take_value(rest)
         rest = rest.strip()
@@ -67,13 +79,30 @@ def parse_code_arguments(arguments):
             if not value.isdecimal() or not low <= int(value) <= high:
                 raise CodeCommandError(f"{name} harus angka {low} sampai {high}.")
             options[name[2:]] = int(value)
+        elif name == "--from":
+            options.update({"continue": True, "from": value})
         else:
             options["target" if name == "--target" else "id_column"] = value
-    if "train" not in options["tables"]:
+    if "train" not in options["tables"] and CONTINUE_WORD.match(rest):
+        options["continue"] = True
+    if options["continue"]:
+        rest = CONTINUE_WORD.sub("", rest, count=1)
+    elif "train" not in options["tables"]:
         raise CodeCommandError("--train wajib diberikan. Contoh: /code --train train.csv --target harga Bandingkan semua model")
     if not rest:
-        raise CodeCommandError("Permintaan kosong. Tulis apa yang harus dikerjakan setelah opsi.")
+        raise CodeCommandError("Permintaan kosong. " + (
+            "Tulis apa yang harus diubah, misalnya: /code lanjutkan, tambah fitur rasio harga dan luas"
+            if options["continue"] else "Tulis apa yang harus dikerjakan setelah opsi."))
     return options, rest
+
+
+def continue_run(options, runs_dir):
+    """The earlier run; its files, target and ID column are used where the user gave no new ones."""
+    earlier = history.find(runs_dir, options["from"])
+    options["tables"] = {**earlier.settings["tables"], **options["tables"]}
+    for key in ("target", "id_column"):
+        options[key] = options[key] or earlier.settings.get(key)
+    return earlier
 
 
 def read_tables(options):
@@ -129,6 +158,7 @@ def _report(result, sample_only):
             print(f"Submission : {place / 'submission.csv'}")
         print(f"Skrip      : {folder / 'script.py'}")
         print("Skrip ditulis model kecil: baca dulu sebelum memakai hasilnya.")
+        print("Mau mengubahnya? /code lanjutkan, lalu tulis perubahannya.")
         return
     print(f"\nCode belum berhasil setelah {result.attempts} percobaan. Semua percobaan dan errornya: {folder / 'percobaan'}")
     print("Coba permintaan yang lebih sederhana, sebut nama kolomnya, atau tambah --rounds.")
@@ -141,6 +171,9 @@ def run_code(assistant, arguments, ask=None, runs_dir=None):
         return None
     try:
         options, request = parse_code_arguments(arguments)
+        earlier = continue_run(options, runs_dir or loop.RUNS_DIR) if options["continue"] else None
+        if earlier:
+            print(f"\nMelanjutkan: {earlier.folder}")
         print("\nMembaca data...")
         frames = read_tables(options)
     except (CodeCommandError, ReasonCommandError, OSError, ValueError, ImportError) as error:
@@ -156,12 +189,16 @@ def run_code(assistant, arguments, ask=None, runs_dir=None):
         return None
     try:
         ask = ask or _client(assistant).chat_messages
-        folder = loop.create_folder(request, {key: options[key] for key in ("tables", "target", "id_column")}, runs_dir)
+        saved = {key: options[key] for key in ("tables", "target", "id_column")}
+        if earlier:
+            saved["continued_from"] = str(earlier.folder)
+        folder = loop.create_folder(request, saved, runs_dir)
         settings = {"output": str(folder), "target": options["target"], "model": assistant.config["llm"]["model"]}
         with tracker.Track("/code", [arguments], settings) as track:
             result = loop.write_and_run(
                 ask, request, data_text, folder, repairs=options["rounds"], sample=sample,
-                sample_only=options["sample_only"], full_timeout=options["timeout"] * 60)
+                sample_only=options["sample_only"], full_timeout=options["timeout"] * 60,
+                earlier=(earlier.settings.get("request", ""), earlier.code, earlier.output) if earlier else None)
             if not result.ok:
                 track.settings["error"] = result.error_type
                 raise CodeFailed(f"Belum berhasil setelah {result.attempts} percobaan: {result.error_type}")
@@ -176,6 +213,10 @@ def run_code(assistant, arguments, ask=None, runs_dir=None):
         print(f"\nCode error: {error}")
         return None
     _report(result, options["sample_only"])
+    if result.ok and earlier and not options["sample_only"]:
+        difference = history.compare(earlier.folder, result.folder)
+        if difference:
+            print(f"\nDibanding sebelumnya. {difference}")
     if result.ok:
         _remember(assistant, request, result)
     return result

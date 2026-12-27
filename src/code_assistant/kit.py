@@ -7,6 +7,7 @@ script never sees a file path: it reads tables by name and writes only to its
 own run folder, so the original data cannot be changed.
 """
 
+import hashlib
 import json
 import re
 import time
@@ -446,6 +447,13 @@ class _Problem:
             self._words[fold] = (words, reader.transform(self.texts.iloc[tested_on]) if reader else None)
         return self._words[fold]
 
+    def split_name(self):
+        """Equal for two scripts only when they predict the same answers in the same folds."""
+        digest = hashlib.sha256(np.asarray(self.train[self.target].astype(str), dtype="U").tobytes())
+        for _, tested_on in self.folds:
+            digest.update(np.asarray(tested_on, dtype=np.int64).tobytes() + b"|")
+        return digest.hexdigest()[:16]
+
     def _enough_classes(self, fitted_on, tested_on):
         """The metrics for two classes need both of them; more classes may not shrink to two."""
         if self.task == "regression":
@@ -562,7 +570,8 @@ def _write_summary(result):
     """In the layout that src/run_log reads, so the score lands in the table of experiments."""
     best = result.table.iloc[0]
     metrics = {m: float(best[m]) for m in result.table.columns if m != "model" and pd.notna(best[m])}
-    summary = {"metrics": metrics, "primary": {"name": result.metric}, "model": result.best_model}
+    summary = {"metrics": metrics, "primary": {"name": result.metric}, "model": result.best_model,
+               "split": result._problem.split_name(), "folds": result._measured[result.best_model]}
     if result._details:
         summary["blend"] = result._details
     text = json.dumps(summary, indent=2)

@@ -69,6 +69,7 @@ Perintah:
   /reason PERTANYAAN          Tanya model reasoning (Qwen3 4B), tanpa tool
   /code --train FILE [opsi] PERMINTAAN
                               Model menulis skrip dari modul yang sudah dites, menjalankan, dan memperbaiki errornya
+                              /code lanjutkan PERUBAHAN: ubah skrip terakhir dan bandingkan skornya
   /auto on|off                Deteksi otomatis path file di awal chat: gambar, md/txt/log, csv
                               /reason --md NAMA --file PATH PERTANYAAN: simpan ke reports/notes/NAMA.md
 
