@@ -65,6 +65,7 @@ Semua ada di `src/code_assistant/kit.py`:
 | `kit.load` | Membaca `train`, `test`, atau `sample_submission` |
 | `kit.cross_validate` | `src/dataset` (pemeriksaan kesiapan), `src/cleaning`, `src/training`, `src/evaluation` |
 | `result.improve` | `src/code_assistant/improve.py`: menyetel dan menggabungkan model terbaik |
+| Tanggal, teks, urutan waktu | `src/code_assistant/columns.py` |
 | `kit.save_submission`, `kit.save_table` | `src/submission`, ditambah pemeriksaan ID, jumlah baris, dan nilai kosong |
 
 ## Penyetelan dan penggabungan
@@ -92,9 +93,31 @@ Setelan dan bobot akhir dicetak dan disimpan di `validation_summary.json`.
 * Karena dibatasi waktu, laptop yang lebih cepat bisa mendapat setelan yang berbeda.
 * Model buatan sendiri (dictionary) ikut digabung, tetapi setelannya tidak dicari.
 
+## Validasi menurut waktu
+
+Untuk lomba yang menebak masa depan, setiap fold dilatih dengan data lama dan dinilai di data sesudahnya.
+Ini dipakai otomatis kalau semua tanggal di `--test` sesudah tanggal di `--train`, dan ditulis sebagai `[catatan]`.
+Kalau tidak ada file test, sebutkan di permintaan: "validasi menurut waktu dengan kolom tanggal".
+
+* Skornya biasanya lebih buruk daripada pembagian acak, tetapi lebih dekat dengan skor sebenarnya.
+* Kolom waktu tidak boleh kosong. Fold awal yang kelasnya belum lengkap dilewati.
+* Tidak bisa digabung dengan `group_column`. `time_column=False` mengembalikan pembagian acak.
+* Nilai masa lalu (misalnya penjualan minggu lalu) tidak dibuat otomatis.
+
+## Kolom tanggal dan teks
+
+| Kolom | Menjadi |
+|---|---|
+| Tanggal (`2024-12-31`, `31/12/2024`, `2024-12`) | Hari keberapa, bulan, tanggal, hari dalam minggu, hari dalam tahun, jam |
+| Teks bebas (rata-rata minimal 30 huruf dan 3 kata) | Jumlah huruf, jumlah kata, dan paling banyak 64 angka TF-IDF yang dipelajari di dalam fold |
+
+Tanggal seperti `03/04/2024` dibaca hari dulu, kecuali data latih menunjukkan bulan dulu.
+Teks pendek yang hampir selalu berbeda, misalnya nama orang, dilewati. Minta "pakai kolom judul" kalau perlu.
+Untuk lomba yang isinya hanya teks, model bahasa di `src.nlp.fold_finetune` layak dicoba juga.
+
 ## Kolom yang tidak dipakai
 
-Kolom ID, teks bebas, tanggal, kolom yang isinya satu nilai, dan kolom yang namanya
+Kolom ID, kode yang hampir semua nilainya berbeda, kolom yang isinya satu nilai, dan kolom yang namanya
 mirip jawaban tidak dipakai sebagai fitur. Baris kembar, pencilan, dan kelas tidak
 seimbang tetap dipakai. Semuanya ditulis sebagai `[catatan]`, jadi baca bagian itu.
 

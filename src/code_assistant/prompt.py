@@ -4,6 +4,7 @@ import re
 
 import pandas as pd
 
+from src.code_assistant.columns import comes_after, is_date
 from src.router.conversation import strip_thinking
 
 MAX_COLUMNS = 60
@@ -16,9 +17,11 @@ code for that, and you call it through `kit`:
 
 from src.code_assistant import kit
 kit.load(name) -> DataFrame. name is "train", "test" or "sample_submission" (only the tables listed by the user).
-kit.cross_validate(train, target, models=None, metric=None, folds=5, task=None, ignore=[], keep=[], group_column=None) -> result
+kit.cross_validate(train, target, models=None, metric=None, folds=5, task=None, ignore=[], keep=[], group_column=None, time_column=None) -> result
     Fills missing values, encodes text columns, compares the models with K-fold and prints the scores.
-    It has no leakage: everything is learned inside each fold. ID, free-text and date columns are skipped automatically.
+    It has no leakage: everything is learned inside each fold. ID columns are skipped automatically.
+    Date columns become month, day, weekday and so on, and free text becomes TF-IDF numbers, both automatically: leave
+    these columns in the table as they are.
     task: None (guessed), "classification" or "regression".
     models: None (all), a list of names, or a dictionary {"my_name": sklearn_compatible_estimator}.
       classification names: "logistic_regression", "random_forest", "lightgbm", "catboost"
@@ -26,7 +29,8 @@ kit.cross_validate(train, target, models=None, metric=None, folds=5, task=None, 
     metric, two classes: "macro_f1", "f1", "accuracy", "roc_auc", "average_precision", "log_loss"
     metric, more classes: "macro_f1", "accuracy", "micro_f1", "weighted_f1", "log_loss"
     metric, regression: "rmse", "mae", "mse", "r2", "mape"
-    ignore: columns to leave out. group_column: rows with the same value stay in the same fold.
+    ignore: columns to leave out. keep: columns to use although they were skipped (the printed notes say which). group_column: rows with the same value stay in the same fold.
+    time_column: date column for forecasting; every fold trains on the past and is tested on the future.
 result.table (DataFrame of scores), result.best_model (name), result.score (number)
 result.improve(minutes=5) tunes the best models within the time limit, blends them, and keeps that only if the score is
     clearly better. It updates result, so result.fit() then trains the improved model. Use it when the request asks for a
@@ -93,7 +97,7 @@ def describe_table(name, frame, rows=None):
              "column | type | missing | different values | examples"]
     for column in frame.columns[:MAX_COLUMNS]:
         values = frame[column]
-        kind = "text" if not pd.api.types.is_numeric_dtype(values) else str(values.dtype)
+        kind = "date" if is_date(values) else "text" if not pd.api.types.is_numeric_dtype(values) else str(values.dtype)
         lines.append(f"{column} | {kind} | {values.isna().mean():.0%} | {values.nunique()} | {_example(values)}")
     hidden = list(frame.columns[MAX_COLUMNS:])
     if hidden:
@@ -114,6 +118,12 @@ def describe_data(tables, target=None, id_column=None):
             only_train = [c for c in tables["train"].columns if c not in test.columns]
             only_test = [c for c in test.columns if c not in tables["train"].columns]
             line += f"; same columns as train, except: only in train {only_train}, only in test {only_test}"
+        if "train" in tables:
+            train = tables["train"]
+            later = [c for c in train.columns if c != target and c in test.columns and is_date(train[c])
+                     and comes_after(train[c], test[c])]
+            if later:
+                line += f'\nThe dates in test come after train: use time_column="{later[0]}"'
         parts.append(line)
     if "sample_submission" in tables:
         sample = tables["sample_submission"]

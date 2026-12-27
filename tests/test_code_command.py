@@ -13,7 +13,7 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 
-from src.code_assistant import KIT_FUNCTIONS, guard, improve, kit, loop, prompt
+from src.code_assistant import KIT_FUNCTIONS, columns, guard, improve, kit, loop, prompt
 from src.orchestrator import code_commands as cc
 from src.router.conversation import ConversationManager
 from src.run_log import store
@@ -306,6 +306,115 @@ class KitTests(Folder):
         counts = kit.load("train")["label"].value_counts()
         self.assertGreaterEqual(counts["rare"], 10)
         self.assertLess(counts.sum(), 520)
+
+
+class DateTests(unittest.TestCase):
+    def test_formats(self):
+        expected = [pd.Timestamp(2024, 2, 1), pd.Timestamp(2024, 12, 31)]
+        for texts in (["2024-02-01", "2024-12-31"], ["01/02/2024", "31/12/2024"], ["02/01/2024", "12/31/2024"],
+                      ["2024-02-01T00:00:00Z", "2024-12-31 00:00:00"], ["1-2-2024", "31-12-2024"]):
+            with self.subTest(texts):
+                values = pd.Series(texts)
+                self.assertTrue(columns.is_date(values))
+                self.assertEqual(columns.parse_dates(values, columns.day_first(values)).tolist(), expected)
+        months = columns.parse_dates(pd.Series(["2024-01", None, "2024-03"]), True)
+        self.assertEqual(months.dt.month.tolist()[::2], [1, 3])
+        for other in (["12-34", "1.2"], ["0812/3456", "x"], [20240101, 20240102], ["99/99/2024", "88/88/2024"], [None]):
+            with self.subTest(other):
+                self.assertFalse(columns.is_date(pd.Series(other)))
+
+    def test_the_order_of_day_and_month_comes_from_the_training_table(self):
+        date = columns.DateColumn("d", pd.Series(["01/25/2024", "03/04/2024", "05/06/2024"]))
+        self.assertEqual(date.numbers(pd.Series(["02/01/2024", "rusak"]))["d__bulan"].iloc[0], 2)
+
+    def test_the_past_never_sees_the_future(self):
+        rng = np.random.default_rng(0)
+        days = pd.Series(pd.Timestamp("2024-01-01") + pd.to_timedelta(rng.integers(0, 40, 500), unit="D"), name="d")
+        splits = columns.time_splits(days, 5)
+        self.assertEqual(len(splits), 5)
+        for fitted_on, tested_on in splits:
+            self.assertLess(days[fitted_on].max(), days[tested_on].min())
+        with self.assertRaisesRegex(ValueError, "terlalu sedikit waktu"):
+            columns.time_splits(pd.Series([1, 1, 2, 2], name="d"), 5)
+        with self.assertRaisesRegex(ValueError, "nilai kosong"):
+            columns.time_splits(pd.Series([1, None, 2], name="d"), 2)
+
+
+class TimeAndTextTests(Folder):
+    def sales(self, start, rows):
+        days = pd.date_range(start, periods=rows)
+        noise = np.random.default_rng(rows).normal(0, 1, rows)
+        return pd.DataFrame({"id": range(rows), "tanggal": days.strftime("%d/%m/%Y"),
+                             "terjual": 20 + 10 * (days.day_of_week >= 5) + noise})
+
+    def reviews(self, rows, seed):
+        rng = np.random.default_rng(seed)
+        good, bad = ["bagus", "cepat", "puas", "mantap"], ["rusak", "lambat", "kecewa", "buruk"]
+        label = rng.integers(0, 2, rows)
+        text = [" ".join([*rng.choice(good if y else bad, 2), *rng.choice(["barang", "kirim", "toko", "warna", "saya"], 5)])
+                for y in label]
+        return pd.DataFrame({"ulasan": text, "label": np.where(label, "positif", "negatif")})
+
+    def test_later_test_dates_switch_to_validation_by_time(self):
+        train, test = self.sales("2024-01-01", 300), self.sales("2024-10-27", 30).drop(columns="terjual")
+        self.assertIn('use time_column="tanggal"', prompt.describe_data({"train": train, "test": test}, "terjual"))
+        self.configure(tables=self.write(train=train, test=test), target="terjual", id_column="id")
+        result = self.quiet(kit.cross_validate, kit.load("train"), "terjual", models="extra_trees")
+        self.assertIn("menurut waktu 'tanggal'", self.printed.getvalue())
+        self.assertIn("tanggal__hari_minggu", result._problem.features.numerical)
+        self.assertLess(result.score, 3)
+        for fitted_on, tested_on in result._problem.folds:
+            self.assertLess(fitted_on.max(), tested_on.min())
+        self.assertEqual(len(result.fit().predict(kit.load("test"))), 30)
+        for options in ({"time_column": False}, {"group_column": "id"}):
+            self.quiet(kit.cross_validate, kit.load("train"), "terjual", models="ridge", folds=3, **options)
+            self.assertNotIn("menurut waktu", self.printed.getvalue())
+        with self.assertRaisesRegex(ValueError, "salah satu"):
+            self.quiet(kit.cross_validate, train, "terjual", group_column="id", time_column="tanggal")
+        with self.assertRaisesRegex(ValueError, "Kolom yang ada"):
+            self.quiet(kit.cross_validate, train, "terjual", time_column="zzz")
+
+    def test_a_class_that_is_missing_at_the_start(self):
+        train = self.sales("2024-01-01", 300)
+        train["label"] = np.where((np.arange(300) >= 120) & (np.arange(300) % 2 == 0), "a", "b")
+        self.configure(tables={}, target="label")
+        result = self.quiet(kit.cross_validate, train.drop(columns="terjual"), "label", models="lightgbm", time_column="tanggal")
+        self.assertEqual(len(result._problem.folds), 3)
+
+    def test_text_alone_is_enough_and_is_learned_inside_the_fold(self):
+        train, test = self.reviews(300, 0), self.reviews(100, 1)
+        self.configure(tables={}, target="label")
+        fitted = []
+        original = columns.TextFeatures.fit
+        with mock.patch.object(columns.TextFeatures, "fit", autospec=True,
+                               side_effect=lambda me, texts: (fitted.append(len(texts)), original(me, texts))[1]):
+            result = self.quiet(kit.cross_validate, train, "label", folds=3)
+        self.assertEqual(fitted, [200, 200, 200])               # once per fold, for all four models
+        self.assertEqual(len(result.table), 4)
+        self.assertGreater(result.score, 0.95)
+        self.assertGreater((result.fit().predict(test) == test["label"]).mean(), 0.95)
+        self.assertGreater((result.fit("catboost").predict(test) == test["label"]).mean(), 0.9)
+
+    def test_text_next_to_a_column_with_many_categories(self):
+        train = self.reviews(300, 0).assign(kota=[f"kota {i % 90}" for i in range(300)])
+        self.configure(tables={}, target="label")
+        result = self.quiet(kit.cross_validate, train, "label", folds=2)
+        self.assertEqual(len(result.table), 4, self.printed.getvalue())
+        self.assertEqual(len(result.fit().predict(train)), 300)
+
+    def test_codes_and_long_category_names_are_not_text(self):
+        frame = table()
+        frame["kode"] = [f"{i:040x}" for i in range(len(frame))]
+        frame["kantor"] = np.resize(["Kantor cabang utama kota Bandung Jawa Barat", "Kantor cabang pembantu kota Medan Utara"], len(frame))
+        self.configure(tables={}, target="label")
+        features = self.quiet(kit.cross_validate, frame, "label", models="lightgbm", folds=2)._problem.features
+        self.assertEqual(features.text, [])
+        frame["nama"] = [f"Budi {i} Santoso" for i in range(len(frame))]
+        for keep, expected in ([], []), (["nama"], ["nama"]):
+            found = self.quiet(kit.cross_validate, frame, "label", models="lightgbm", folds=2, keep=keep)
+            self.assertEqual(found._problem.features.text, expected)
+        self.assertIn("kantor", features.categorical)
+        self.assertNotIn("kode", features.columns)
 
 
 class LoopTests(Folder):

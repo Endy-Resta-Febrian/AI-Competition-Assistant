@@ -14,13 +14,14 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy import sparse
 from sklearn.base import clone
 from sklearn.metrics import accuracy_score, f1_score
 from sklearn.model_selection import GroupKFold, KFold, StratifiedGroupKFold, StratifiedKFold
 
 from src.cleaning.classification_preprocessing import ClassificationPreprocessor
 from src.cleaning.preprocessing import RegressionPreprocessor
-from src.code_assistant import KIT_FUNCTIONS
+from src.code_assistant import KIT_FUNCTIONS, columns
 from src.code_assistant.improve import MAX_TRIALS, Run, clearly_better, improve
 from src.dataset.quality import DataQualityChecker
 from src.dataset.readiness_integration import create_readiness_certificate
@@ -41,11 +42,6 @@ MAX_CLASSES_GUESS = 20      # an integer target with more values than this is a 
 BINARY = ("accuracy", "f1", "macro_f1", "roc_auc", "average_precision", "log_loss")
 MULTICLASS = ("accuracy", "macro_f1", "micro_f1", "weighted_f1", "log_loss")
 REGRESSION = ("rmse", "mae", "mse", "r2", "mape")
-NOT_FEATURES = {
-    "identifier": "kolom ID",
-    "text": "teks bebas",
-    "datetime": "tanggal",
-}
 
 _run = {"tables": {}, "target": None, "id_column": None, "output": None, "sample": None, "deadline": None}
 SAMPLE_IMPROVE = (20, 3)    # seconds and trials of improve() on the sample: only to see that the script works
@@ -104,21 +100,31 @@ class _Features:
         if unknown:
             raise ValueError(f"Kolom tidak ada di data: {unknown}. Kolom yang ada: {list(frame.columns)}")
         self.numerical, self.categorical, self.notes = [], [], []
+        self.dates, self.text = [], []
         profiler = UniversalSchemaProfiler(frame)
         suspicious = {item["column"] for item in DataQualityChecker(frame).check_potential_leakage(target)}
         for column in frame.columns:
             if column == target or column in ignore:
                 continue
             values = frame[column]
-            reason = None if column in keep else self._reason_to_skip(profiler, column, values, suspicious)
+            kind, reason = self._kind(profiler, column, values, suspicious, column in keep)
             if values.nunique() < 2:
-                reason = "isinya hanya satu nilai"
-            if reason:
+                kind, reason = None, "isinya hanya satu nilai"
+            if kind is None:
                 self.notes.append(f"Kolom '{column}' tidak dipakai: {reason}")
-            elif pd.api.types.is_numeric_dtype(values) and not pd.api.types.is_bool_dtype(values):
-                self.numerical.append(column)
+            elif kind == "date":
+                date = columns.DateColumn(column, values)
+                self.dates.append(date)
+                self.notes.append(f"Kolom tanggal '{column}' menjadi: {', '.join(p.split('__')[-1] for p in date.parts)}")
+            elif kind == "text":
+                self.text.append(column)
+                self.notes.append(f"Kolom teks '{column}' menjadi angka dari kata-katanya (TF-IDF)")
             else:
-                self.categorical.append(column)
+                getattr(self, kind).append(column)
+        self.plain = self.numerical + self.categorical
+        self.numerical = self.numerical + [part for date in self.dates for part in date.parts]
+        self.numerical += [name for column in self.text for name, values in self._text_sizes(column, frame[column]).items()
+                           if values.nunique() > 1]
         if not self.columns:
             raise ValueError("Tidak ada kolom yang bisa dipakai sebagai fitur. " + "; ".join(self.notes))
 
@@ -127,32 +133,59 @@ class _Features:
         return self.numerical + self.categorical
 
     @staticmethod
-    def _reason_to_skip(profiler, column, values, suspicious):
-        if column == _run["id_column"]:
-            return NOT_FEATURES["identifier"]
-        if column in suspicious:
-            return "namanya mirip jawaban (cek kebocoran; pakai keep=[...] kalau aman)"
+    def _kind(profiler, column, values, suspicious, keep):
+        """("numerical", "categorical", "date" or "text", None), or (None, why the column is left out)."""
+        if not keep and column == _run["id_column"]:
+            return None, "kolom ID"
+        if not keep and column in suspicious:
+            return None, "namanya mirip jawaban (cek kebocoran; pakai keep=[...] kalau aman)"
+        if columns.is_date(values):
+            return "date", None
+        numeric = pd.api.types.is_numeric_dtype(values) and not pd.api.types.is_bool_dtype(values)
         role = profiler._infer_role(column, values)[0]
-        nearly_unique = values.nunique() >= 20 and values.nunique() >= 0.98 * values.count()
+        different = values.nunique()
+        nearly_unique = different >= 20 and different >= 0.98 * values.count()
         if nearly_unique and "id" in re.split(r"[^a-z0-9]+", str(column).lower()):
             role = "identifier"         # the profiler knows customer_id, but not id_nasabah
-        if role in NOT_FEATURES:
-            return NOT_FEATURES[role] + " (buat fitur angka atau kategori darinya kalau perlu)"
-        if nearly_unique and not pd.api.types.is_numeric_dtype(values):
-            return "hampir semua nilainya berbeda"
-        return None
+        if role == "identifier" and not keep:
+            return None, "kolom ID"
+        if numeric:
+            return "numerical", None
+        few = different <= 50 and different <= 0.05 * values.count()       # long names of a few categories
+        if (role == "text" and not few) or nearly_unique:
+            sentences = columns.words(values.dropna()).mean() >= columns.TEXT_WORDS
+            if sentences and (role == "text" or keep):
+                return "text", None
+            if sentences:       # names of people: they mostly fit the noise of a small table
+                return None, "hampir semua nilainya berbeda (pakai keep=[...] untuk membacanya sebagai teks)"
+            if not keep:
+                return None, "hampir semua nilainya berbeda" if nearly_unique else "isinya kode panjang, bukan kalimat"
+        return "categorical", None
+
+    @staticmethod
+    def _text_sizes(column, values):
+        return {f"{column}__huruf": values.astype("string").fillna("").str.len().astype(float),
+                f"{column}__kata": columns.words(values).astype(float)}
+
+    def texts(self, frame):
+        return frame[self.text].astype("string").fillna("").astype(object)
 
     def apply(self, frame):
-        missing = [c for c in self.columns if c not in frame.columns]
+        missing = [c for c in [*self.plain, *(d.name for d in self.dates), *self.text] if c not in frame.columns]
         if missing:
             raise ValueError(f"Tabel ini tidak punya kolom fitur {missing}. Buat fitur yang sama di train dan test.")
-        result = pd.DataFrame(index=frame.index)
+        made = {}
+        for date in self.dates:
+            made.update(date.numbers(frame[date.name]).items())
+        for column in self.text:
+            made.update(self._text_sizes(column, frame[column]))
+        result = {}
         for column in self.numerical:
-            result[column] = pd.to_numeric(frame[column]).astype(float)
+            result[column] = made[column] if column in made else pd.to_numeric(frame[column]).astype(float)
         for column in self.categorical:
             values = frame[column]
             result[column] = values.astype(object).where(values.isna(), values.astype(str)).where(values.notna(), np.nan)
-        return result
+        return pd.DataFrame(result, index=frame.index)
 
 
 # ---------------------------------------------------------------- models and metrics
@@ -213,7 +246,7 @@ def _raw_prediction(pipeline, features, task, n_classes):
     if task == "regression":
         return np.asarray(pipeline.predict(features), dtype=float).ravel()
     found = np.asarray(pipeline.predict_proba(features), dtype=float)
-    result = np.zeros((len(features), n_classes))
+    result = np.zeros((features.shape[0], n_classes))
     result[:, np.asarray(pipeline.classes_, dtype=int)] = found
     return result / result.sum(axis=1, keepdims=True)
 
@@ -238,8 +271,9 @@ class CrossValidation:
         if name not in self._recipes:
             raise ValueError(f"Model '{name}' tidak ikut diuji. Pilihan: {list(self._recipes)}")
         problem = self._problem
-        return FittedModel([(weight, problem.pipeline(run.model).fit(problem.X, problem.y))
-                            for weight, run in self._recipes[name]], problem)
+        reader, words = problem.read_text(np.arange(len(problem.X)))
+        return FittedModel([(weight, _Trained(problem, run.model, problem.X, words, problem.y))
+                            for weight, run in self._recipes[name]], problem, reader)
 
     def improve(self, minutes=5, top=3):
         """Tune the ``top`` best models for at most ``minutes`` and blend them; kept only when the gain is clear."""
@@ -276,15 +310,38 @@ class CrossValidation:
         return self
 
 
+class _Trained:
+    """The project's pipeline; the numbers from text columns are added just before the model."""
+
+    def __init__(self, problem, model, features, words, y):
+        self.problem, self.pipeline = problem, problem.pipeline(model)
+        if words is None:
+            self.pipeline.fit(features, y)
+        else:
+            self.pipeline[-1].fit(self._join(self.pipeline[:-1].fit_transform(features, y), words), y)
+
+    @staticmethod
+    def _join(prepared, words):
+        if sparse.issparse(prepared):       # many categories
+            return sparse.hstack([sparse.csr_matrix(prepared), sparse.csr_matrix(words)], format="csr")
+        return np.hstack([prepared, words])
+
+    def raw(self, features, words):
+        problem, model = self.problem, self.pipeline
+        if words is not None:
+            features, model = self._join(self.pipeline[:-1].transform(features), words), self.pipeline[-1]
+        return _raw_prediction(model, features, problem.task, problem.n_classes)
+
+
 class FittedModel:
-    def __init__(self, members, problem):
-        self._members, self._problem = members, problem
+    def __init__(self, members, problem, reader):
+        self._members, self._problem, self._reader = members, problem, reader
 
     def _raw(self, frame):
         problem = self._problem
         features = problem.features.apply(frame)
-        return sum(weight * _raw_prediction(pipeline, features, problem.task, problem.n_classes)
-                   for weight, pipeline in self._members)
+        words = self._reader.transform(problem.features.texts(frame)) if self._reader else None
+        return sum(weight * trained.raw(features, words) for weight, trained in self._members)
 
     def predict(self, frame):
         """Predicted values or class labels, in the row order of ``frame``."""
@@ -325,6 +382,8 @@ class _Problem:
         self.features = _Features(train, target, ignore, keep)
         self.notes += self.features.notes
         self.X, self.y = self.features.apply(train), y
+        self.texts = self.features.texts(train) if self.features.text else None
+        self._words = {}
         self.frame = self.X.assign(**{target: y})
         self.certificate = self._certificate()
 
@@ -372,9 +431,33 @@ class _Problem:
         builder = ClassificationPreprocessor() if self.task == "classification" else RegressionPreprocessor()
         return builder.build_pipeline(self.frame, self.target, clone(model), readiness_certificate=self.certificate)
 
-    def splits(self, folds, group_column):
+    def read_text(self, rows):
+        """(TextFeatures learned from these rows, their numbers), or (None, None) without text columns."""
+        if self.texts is None:
+            return None, None
+        reader = columns.TextFeatures(len(self.folds), SEED).fit(self.texts.iloc[rows])
+        return reader, reader.transform(self.texts.iloc[rows])
+
+    def fold_words(self, fold):
+        """The text numbers of a fold are the same for every model and setting, so they are made once."""
+        if fold not in self._words:
+            fitted_on, tested_on = self.folds[fold]
+            reader, words = self.read_text(fitted_on)
+            self._words[fold] = (words, reader.transform(self.texts.iloc[tested_on]) if reader else None)
+        return self._words[fold]
+
+    def _enough_classes(self, fitted_on, tested_on):
+        """The metrics for two classes need both of them; more classes may not shrink to two."""
+        if self.task == "regression":
+            return len(tested_on) > 1 and self.y.iloc[fitted_on].nunique() > 1
+        known = self.y.iloc[fitted_on].nunique()
+        return known == 2 == self.y.iloc[tested_on].nunique() if self.n_classes == 2 else known > 2
+
+    def splits(self, folds, group_column, time_column=None):
         if not isinstance(folds, int) or folds < 2:
             raise ValueError("folds minimal 2.")
+        if time_column is not None:
+            return columns.time_splits(self.train[time_column], folds, self._enough_classes)
         groups = None
         if group_column is not None:
             groups = self.train[group_column].astype("string").fillna("(kosong)").to_numpy(dtype=object)
@@ -397,8 +480,9 @@ class _Problem:
         run = Run(name, model, params or {})
         for fold, (fitted_on, tested_on) in enumerate(self.folds):
             started = time.monotonic()
-            pipeline = self.pipeline(model).fit(self.X.iloc[fitted_on], self.y.iloc[fitted_on])
-            raw = _raw_prediction(pipeline, self.X.iloc[tested_on], self.task, self.n_classes)
+            words, tested_words = self.fold_words(fold)
+            trained = _Trained(self, model, self.X.iloc[fitted_on], words, self.y.iloc[fitted_on])
+            raw = trained.raw(self.X.iloc[tested_on], tested_words)
             run.raw.append(raw)
             run.measured.append(self.measure(fold, raw))
             run.seconds = max(run.seconds, time.monotonic() - started)
@@ -413,20 +497,47 @@ def _score_row(name, metric, measured):
             **{m: folded[m].mean() for m in folded.columns if m != metric}}
 
 
-def cross_validate(train, target, models=None, metric=None, folds=5, task=None, ignore=(), keep=(), group_column=None):
-    """Compare models with K-fold cross-validation; preprocessing is learned inside each fold."""
+def _future_test(train):
+    """The date column in which the test table starts after the training table, or None."""
+    if "test" not in _run["tables"]:
+        return None
+    dates = [c for c in train.columns if c != _run["target"] and columns.is_date(train[c])]
+    if not dates:
+        return None
+    test = load("test")
+    return next((c for c in dates if c in test.columns and columns.comes_after(train[c], test[c])), None)
+
+
+def cross_validate(train, target, models=None, metric=None, folds=5, task=None, ignore=(), keep=(), group_column=None,
+                   time_column=None):
+    """Compare models with cross-validation; preprocessing is learned inside each fold.
+
+    With ``time_column`` every fold trains on the past and is tested on what follows. That is also
+    the default when the test table starts after the training table; ``False`` switches it off.
+    """
     ignore = [ignore] if isinstance(ignore, str) else list(ignore)
     keep = [keep] if isinstance(keep, str) else list(keep)
     if group_column is not None:
         ignore.append(group_column)
+    if time_column in (None, True) and group_column is None:
+        time_column = _future_test(train)
+        if time_column is not None:
+            print(f"[catatan] Tanggal '{time_column}' di test sesudah train, jadi validasi memakai urutan waktu "
+                  "(time_column=False untuk pembagian acak)")
+    time_column = None if isinstance(time_column, bool) else time_column
+    if time_column is not None and time_column not in train.columns:
+        raise ValueError(f"Kolom waktu '{time_column}' tidak ada di data. Kolom yang ada: {list(train.columns)}")
+    if time_column is not None and group_column is not None:
+        raise ValueError("Pilih salah satu: group_column atau time_column.")
     problem = _Problem(train, target, task, ignore, keep)
     metric = _metric(metric, problem.task, problem.n_classes)
     candidates = _models(problem.task, models, problem.n_classes)
     problem.tunable = set() if isinstance(models, dict) else set(candidates)     # own models are only blended
-    problem.folds = splits = problem.splits(folds, group_column)
+    problem.folds = splits = problem.splits(folds, group_column, time_column)
     for note in problem.notes:
         print(f"[catatan] {note}")
-    print(f"{problem.task}: {len(problem.X)} baris, {len(problem.features.columns)} fitur, {len(splits)} fold")
+    print(f"{problem.task}: {len(problem.X)} baris, {len(problem.features.columns)} fitur, {len(splits)} fold"
+          + (f" menurut waktu '{time_column}'" if time_column is not None else ""))
 
     rows, runs, failed = [], {}, {}
     for name, model in candidates.items():
