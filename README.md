@@ -27,7 +27,7 @@ A modular, local-first assistant for machine learning and data science competiti
 | Training to submission | Shared run format, leakage guard, run comparison, prediction, submission validation, blending, ledger | [Training](docs/shared_training/README.md), [Submission](docs/prediction_submission/README.md) |
 | Records and knowledge | Experiment registry, notebooks, lineage, knowledge graph, Obsidian vaults, Graphify code map | [Experiments](docs/experiment_management/README.md), [Knowledge](docs/knowledge_management/README.md), [Integrations](docs/integrations/README.md) |
 | Run log | Every training and prediction command saves its score, settings and submission in one Excel table, and errors in one file to send | [Run log](docs/run_log/README.md) |
-| Interface | Terminal assistant, local web pages, and a chat page with slash commands | [Web interface](docs/ui/README.md), [Chat page](docs/ui/CHAT.md) |
+| Interface | Full-screen terminal with a live graph, plain terminal, local web pages, and a chat page with slash commands | [Terminal view](docs/ui/TERMINAL.md), [Web interface](docs/ui/README.md), [Chat page](docs/ui/CHAT.md) |
 
 ## Quick start
 
@@ -69,12 +69,20 @@ The assistant loads the model a task needs and unloads the other large one, so i
 ### 3. Run
 
 ```powershell
-# Terminal assistant
+# Choose a view from a menu
 .\.venv\Scripts\python.exe -m src.main
 
+# Full-screen terminal: chat on the left, a live graph on the right
+.\.venv\Scripts\python.exe -m src.main terminal
+
 # Web interface with chat, then open http://127.0.0.1:8765/chat
-.\.venv\Scripts\python.exe -m src.ui.chat --root "D:\my-data"
+.\.venv\Scripts\python.exe -m src.main web --root "D:\my-data"
+
+# Plain line-by-line terminal
+.\.venv\Scripts\python.exe -m src.main klasik
 ```
+
+If you installed the project before this view was added, run `pip install -r requirements.txt` again (it needs `textual`). See the [terminal guide](docs/ui/TERMINAL.md).
 
 `--root` adds a folder that the chat page may read. The server listens only on 127.0.0.1.
 
@@ -215,6 +223,7 @@ AI-Competition-Assistant/
 |   |-- knowledge_management/ integrations/       vaults, Obsidian, Graphify
 |   |-- run_log/                 automatic run table, checks, error report
 |   |-- cross_testing/ ui/                        test matrix, web pages, chat
+|   |-- tui/                     full-screen terminal view and its graph
 |   `-- task_intelligence/                        multi-table competitions
 |-- tests/
 |-- requirements.txt
