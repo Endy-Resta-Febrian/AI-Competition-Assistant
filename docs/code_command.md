@@ -8,6 +8,7 @@ silang, dan submission dikerjakan modul proyek yang sudah dites.
 ```
 /code --train train.csv --target harga Bandingkan semua model dengan metrik mae
 /code --train train.csv --test test.csv --sample-submission contoh.csv --target label Buat submission dengan macro_f1
+/code lanjutkan, tambah fitur rasio harga dan luas
 /code                                    (bantuan)
 ```
 
@@ -15,13 +16,15 @@ Opsi ditulis **sebelum** permintaan. Path yang mengandung spasi diberi tanda kut
 
 | Opsi | Arti |
 |---|---|
-| `--train FILE` | Data latih, wajib. Format: csv, tsv, xlsx, xls, parquet |
+| `--train FILE` | Data latih, wajib kecuali saat melanjutkan. Format: csv, tsv, xlsx, xls, parquet |
 | `--test FILE` | Data test |
 | `--sample-submission FILE` | Contoh submission. Kolom, ID, dan urutannya diikuti |
 | `--target KOLOM` | Kolom jawaban. Sebaiknya selalu diisi |
 | `--id KOLOM` | Kolom ID. Kalau kosong, dipakai kolom pertama contoh submission |
 | `--rounds N` | Batas perbaikan otomatis, 0 sampai 6 (bawaan 3) |
 | `--timeout MENIT` | Batas waktu saat memakai semua data (bawaan 30) |
+| `--continue` | Melanjutkan hasil terakhir, sama dengan menulis "lanjutkan" di awal permintaan |
+| `--from FOLDER` | Melanjutkan hasil tertentu, misalnya `--from 20261227_101500_buat-submission` |
 | `--sample-only` | Coba di sampel saja. Skornya bukan skor akhir |
 
 Di halaman chat perintahnya sama, dengan kartu konfirmasi seperti perintah lain.
@@ -67,6 +70,26 @@ Semua ada di `src/code_assistant/kit.py`:
 | `result.improve` | `src/code_assistant/improve.py`: menyetel dan menggabungkan model terbaik |
 | Tanggal, teks, urutan waktu | `src/code_assistant/columns.py` |
 | `kit.save_submission`, `kit.save_table` | `src/submission`, ditambah pemeriksaan ID, jumlah baris, dan nilai kosong |
+
+## Melanjutkan hasil sebelumnya
+
+```
+/code lanjutkan, tambah fitur rasio harga dan luas
+/code --from NAMA_FOLDER pakai metrik mae
+```
+
+Model menerima skrip terakhir yang berhasil beserta hasilnya, lalu mengubah bagian yang diminta.
+File data, target, dan kolom ID ikut dipakai lagi; tulis opsinya kalau mau mengganti.
+Skrip yang kamu ubah sendiri di folder itu juga ikut terbaca, tetapi jalankan ulang dulu
+supaya skor lamanya cocok. Hasil lama tidak ditimpa, karena setiap permintaan punya folder baru.
+
+Di akhir, skor lama dan baru dibandingkan di fold yang sama:
+
+* **Lebih baik** atau **lebih buruk**: rata-rata bedanya lebih besar dari galat bakunya.
+* **Bedanya terlalu kecil**: bisa jadi hanya kebetulan.
+* **Tidak setara**: baris atau pembagian validasinya berubah, jadi angkanya jangan dibandingkan.
+
+Percobaan yang gagal dilewati. Kalau hasil terakhir hanya dari `--sample-only`, skornya tidak dibandingkan.
 
 ## Penyetelan dan penggabungan
 

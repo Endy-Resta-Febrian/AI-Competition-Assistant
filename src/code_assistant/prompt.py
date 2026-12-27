@@ -9,6 +9,7 @@ from src.router.conversation import strip_thinking
 
 MAX_COLUMNS = 60
 MAX_ERROR = 2500
+MAX_EARLIER_OUTPUT = 1500
 MAX_EXAMPLE = 20
 
 SYSTEM_PROMPT = '''You write one short Python script for a data competition. The script is run as you write it.
@@ -136,19 +137,27 @@ def describe_data(tables, target=None, id_column=None):
     return "\n\n".join(parts)
 
 
-def first_messages(request, data_text):
-    return [{"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": f"{data_text}\n\nRequest: {request}"}]
+def first_messages(request, data_text, earlier=None):
+    """``earlier`` is (request, code, output) of a finished script that has to be changed."""
+    system = {"role": "system", "content": SYSTEM_PROMPT}
+    if earlier is None:
+        return [system, {"role": "user", "content": f"{data_text}\n\nRequest: {request}"}]
+    old_request, code, output = earlier
+    return [system, {"role": "user", "content": f"{data_text}\n\nRequest: {old_request}"},
+            {"role": "assistant", "content": f"```python\n{code.rstrip()}\n```"},
+            {"role": "user", "content": f"The script worked and printed:\n{output[-MAX_EARLIER_OUTPUT:]}\n\n"
+                                        f"New request: {request}\n\nChange the script for the new request and keep the rest, "
+                                        "including the metric and the folds. Answer with the complete script in one ```python block."}]
 
 
-def repair_messages(request, data_text, code, error, repeated=False):
+def repair_messages(request, data_text, code, error, repeated=False, earlier=None):
     """Only the last attempt is sent, so that a small context is not filled by old ones."""
     if len(error) > MAX_ERROR:
         error = error[:MAX_ERROR // 3] + "\n...\n" + error[-2 * MAX_ERROR // 3:]
     text = f"The script failed:\n{error}\n\nFix the cause and answer with the complete corrected script in one ```python block."
     if repeated:
         text += " The same error came back, so your last change did not help. Solve it in a different, simpler way."
-    messages = first_messages(request, data_text)
+    messages = first_messages(request, data_text, earlier)
     if code:
         messages.append({"role": "assistant", "content": f"```python\n{code}```"})
         messages.append({"role": "user", "content": text})
