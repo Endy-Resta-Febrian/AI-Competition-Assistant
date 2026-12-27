@@ -28,6 +28,9 @@ kit.cross_validate(train, target, models=None, metric=None, folds=5, task=None, 
     metric, regression: "rmse", "mae", "mse", "r2", "mape"
     ignore: columns to leave out. group_column: rows with the same value stay in the same fold.
 result.table (DataFrame of scores), result.best_model (name), result.score (number)
+result.improve(minutes=5) tunes the best models within the time limit, blends them, and keeps that only if the score is
+    clearly better. It updates result, so result.fit() then trains the improved model. Use it when the request asks for a
+    submission or the best score, and use the minutes the user names. Do not write your own tuning or blending.
 result.fit() -> model trained on all rows with the best model. result.fit("ridge") picks another one that was compared.
 model.predict(test) -> Series in the row order of test. model.predict_proba(test) -> DataFrame, one column per class.
 kit.save_submission(predictions, id_column=None, prediction_column=None) writes submission.csv and checks it.
@@ -53,6 +56,7 @@ def add_features(df):
 train = add_features(kit.load("train"))
 test = add_features(kit.load("test"))
 result = kit.cross_validate(train, target="sold", metric="macro_f1")
+result.improve(minutes=5)
 model = result.fit()
 kit.save_submission(model.predict(test))
 ```'''

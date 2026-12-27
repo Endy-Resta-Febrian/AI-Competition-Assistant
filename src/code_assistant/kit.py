@@ -9,6 +9,7 @@ own run folder, so the original data cannot be changed.
 
 import json
 import re
+import time
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +21,7 @@ from sklearn.model_selection import GroupKFold, KFold, StratifiedGroupKFold, Str
 from src.cleaning.classification_preprocessing import ClassificationPreprocessor
 from src.cleaning.preprocessing import RegressionPreprocessor
 from src.code_assistant import KIT_FUNCTIONS
+from src.code_assistant.improve import MAX_TRIALS, Run, clearly_better, improve
 from src.dataset.quality import DataQualityChecker
 from src.dataset.readiness_integration import create_readiness_certificate
 from src.dataset.schema_profiler import UniversalSchemaProfiler
@@ -45,13 +47,15 @@ NOT_FEATURES = {
     "datetime": "tanggal",
 }
 
-_run = {"tables": {}, "target": None, "id_column": None, "output": None, "sample": None}
+_run = {"tables": {}, "target": None, "id_column": None, "output": None, "sample": None, "deadline": None}
+SAMPLE_IMPROVE = (20, 3)    # seconds and trials of improve() on the sample: only to see that the script works
 
 
-def configure(settings, output, sample=None):
-    """Called by run_script before the script starts; not for the script itself."""
+def configure(settings, output, sample=None, seconds=None):
+    """Called by run_script before the script starts; not for the script itself. The script is stopped after ``seconds``."""
     _run.update(tables=dict(settings["tables"]), target=settings.get("target"),
-                id_column=settings.get("id_column"), output=Path(output), sample=sample)
+                id_column=settings.get("id_column"), output=Path(output), sample=sample,
+                deadline=time.monotonic() + seconds if seconds else None)
 
 
 # ---------------------------------------------------------------- reading
@@ -218,22 +222,69 @@ def _raw_prediction(pipeline, features, task, n_classes):
 class CrossValidation:
     """Result of ``cross_validate``; ``fit()`` trains the best model on all rows."""
 
-    def __init__(self, table, best_model, metric, problem):
+    def __init__(self, table, best_model, metric, problem, runs):
         self.table, self.best_model, self.metric = table, best_model, metric
-        self.score = float(table.loc[table["model"] == best_model, metric].iloc[0])
-        self._problem = problem
+        self._problem, self._runs = problem, runs
+        self._recipes = {name: [(1.0, run)] for name, run in runs.items()}
+        self._measured = {name: run.measured for name, run in runs.items()}
+        self._details = None
+
+    @property
+    def score(self):
+        return float(self.table.loc[self.table["model"] == self.best_model, self.metric].iloc[0])
 
     def fit(self, model=None):
-        return self._problem.fit(model or self.best_model)
+        name = model or self.best_model
+        if name not in self._recipes:
+            raise ValueError(f"Model '{name}' tidak ikut diuji. Pilihan: {list(self._recipes)}")
+        problem = self._problem
+        return FittedModel([(weight, problem.pipeline(run.model).fit(problem.X, problem.y))
+                            for weight, run in self._recipes[name]], problem)
+
+    def improve(self, minutes=5, top=3):
+        """Tune the ``top`` best models for at most ``minutes`` and blend them; kept only when the gain is clear."""
+        for name, value in (("minutes", minutes), ("top", top)):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
+                raise ValueError(f"{name} harus angka lebih dari 0.")
+        seconds, trials = minutes * 60, MAX_TRIALS
+        if _run["sample"]:
+            seconds, trials = min(seconds, SAMPLE_IMPROVE[0]), SAMPLE_IMPROVE[1]
+        if _run["deadline"] is not None:        # the other half is for training on all rows and the submission
+            available = max(0.0, (_run["deadline"] - time.monotonic()) / 2)
+            if available < seconds:
+                print(f"[catatan] Penyetelan dibatasi {available / 60:.1f} menit supaya skrip selesai sebelum --timeout")
+                seconds = available
+        lower = _lower_is_better(self.metric)
+        names = [n for n in self.table["model"] if n in self._runs][:max(1, min(int(top), 4))]
+        found = improve(self._problem, {n: self._runs[n] for n in names}, self.metric, lower, seconds, trials, SEED)
+        row = _score_row("disetel", self.metric, found.measured)
+        parts = [f"{weight:.0%} {run.name} {run.params or '(setelan awal)'}" for weight, run in found.recipe]
+        print(f"Penyetelan: {found.trials} setelan dari {names} dicoba dalam {found.seconds:.0f} detik")
+        before = self.score
+        if not clearly_better(found.measured, self._measured[self.best_model], self.metric, lower):
+            print(f"Penyetelan tidak jelas lebih baik ({self.metric} {row[self.metric]:.4f}, sebelumnya {before:.4f}); "
+                  f"tetap memakai {self.best_model}")
+            return self
+        table = pd.concat([self.table[self.table["model"] != row["model"]], pd.DataFrame([row])])
+        self.table = table.sort_values(self.metric, ascending=lower).reset_index(drop=True)
+        self.best_model = row["model"]
+        self._recipes[self.best_model], self._measured[self.best_model] = found.recipe, found.measured
+        self._details = [{"weight": weight, "model": run.name, "params": run.params} for weight, run in found.recipe]
+        print("Hasil penyetelan: " + " + ".join(parts))
+        print(f"Terbaik: {self.best_model}, {self.metric} = {self.score:.4f} (sebelumnya {before:.4f})")
+        _write_summary(self)
+        return self
 
 
 class FittedModel:
-    def __init__(self, pipeline, problem):
-        self._pipeline, self._problem = pipeline, problem
+    def __init__(self, members, problem):
+        self._members, self._problem = members, problem
 
     def _raw(self, frame):
         problem = self._problem
-        return _raw_prediction(self._pipeline, problem.features.apply(frame), problem.task, problem.n_classes)
+        features = problem.features.apply(frame)
+        return sum(weight * _raw_prediction(pipeline, features, problem.task, problem.n_classes)
+                   for weight, pipeline in self._members)
 
     def predict(self, frame):
         """Predicted values or class labels, in the row order of ``frame``."""
@@ -338,10 +389,28 @@ class _Problem:
             splitter = KFold(folds, shuffle=True, random_state=SEED) if groups is None else GroupKFold(folds)
         return list(splitter.split(self.X, self.y, groups))
 
-    def fit(self, name):
-        if name not in self.models:
-            raise ValueError(f"Model '{name}' tidak ikut diuji. Pilihan: {list(self.models)}")
-        return FittedModel(self.pipeline(self.models[name]).fit(self.X, self.y), self)
+    def measure(self, fold, raw):
+        return _measure(self.task, self.y.iloc[self.folds[fold][1]].to_numpy(), raw, self.n_classes)
+
+    def run_folds(self, name, model, params=None, stop=None):
+        """Train and measure on every fold. None when ``stop(run)`` gives up before the last fold."""
+        run = Run(name, model, params or {})
+        for fold, (fitted_on, tested_on) in enumerate(self.folds):
+            started = time.monotonic()
+            pipeline = self.pipeline(model).fit(self.X.iloc[fitted_on], self.y.iloc[fitted_on])
+            raw = _raw_prediction(pipeline, self.X.iloc[tested_on], self.task, self.n_classes)
+            run.raw.append(raw)
+            run.measured.append(self.measure(fold, raw))
+            run.seconds = max(run.seconds, time.monotonic() - started)
+            if stop and fold + 1 < len(self.folds) and stop(run):
+                return None
+        return run
+
+
+def _score_row(name, metric, measured):
+    folded = pd.DataFrame(measured, dtype=float)
+    return {"model": name, metric: folded[metric].mean(), f"{metric}_std": folded[metric].std(),
+            **{m: folded[m].mean() for m in folded.columns if m != metric}}
 
 
 def cross_validate(train, target, models=None, metric=None, folds=5, task=None, ignore=(), keep=(), group_column=None):
@@ -352,32 +421,27 @@ def cross_validate(train, target, models=None, metric=None, folds=5, task=None, 
         ignore.append(group_column)
     problem = _Problem(train, target, task, ignore, keep)
     metric = _metric(metric, problem.task, problem.n_classes)
-    problem.models = _models(problem.task, models, problem.n_classes)
-    splits = problem.splits(folds, group_column)
+    candidates = _models(problem.task, models, problem.n_classes)
+    problem.tunable = set() if isinstance(models, dict) else set(candidates)     # own models are only blended
+    problem.folds = splits = problem.splits(folds, group_column)
     for note in problem.notes:
         print(f"[catatan] {note}")
     print(f"{problem.task}: {len(problem.X)} baris, {len(problem.features.columns)} fitur, {len(splits)} fold")
 
-    rows, failed = [], {}
-    for name, model in problem.models.items():
-        measured = []
+    rows, runs, failed = [], {}, {}
+    for name, model in candidates.items():
         try:
-            for fitted_on, tested_on in splits:
-                pipeline = problem.pipeline(model).fit(problem.X.iloc[fitted_on], problem.y.iloc[fitted_on])
-                raw = _raw_prediction(pipeline, problem.X.iloc[tested_on], problem.task, problem.n_classes)
-                measured.append(_measure(problem.task, problem.y.iloc[tested_on].to_numpy(), raw, problem.n_classes))
+            runs[name] = problem.run_folds(name, model)
         except Exception as error:      # one unusable model must not hide the others
             failed[name] = f"{type(error).__name__}: {error}"
             print(f"[catatan] Model {name} gagal: {failed[name][:300]}")
             continue
-        folded = pd.DataFrame(measured, dtype=float)
-        rows.append({"model": name, metric: folded[metric].mean(), f"{metric}_std": folded[metric].std(),
-                     **{m: folded[m].mean() for m in folded.columns if m != metric}})
+        rows.append(_score_row(name, metric, runs[name].measured))
     if not rows:
         raise RuntimeError(f"Semua model gagal: {failed}")
     table = pd.DataFrame(rows).sort_values(metric, ascending=_lower_is_better(metric)).reset_index(drop=True)
     print(table.round(4).to_string(index=False))
-    result = CrossValidation(table, table["model"].iloc[0], metric, problem)
+    result = CrossValidation(table, table["model"].iloc[0], metric, problem, runs)
     print(f"Terbaik: {result.best_model}, {metric} = {result.score:.4f} (rata-rata {len(splits)} fold)")
     _write_summary(result)
     return result
@@ -387,7 +451,10 @@ def _write_summary(result):
     """In the layout that src/run_log reads, so the score lands in the table of experiments."""
     best = result.table.iloc[0]
     metrics = {m: float(best[m]) for m in result.table.columns if m != "model" and pd.notna(best[m])}
-    text = json.dumps({"metrics": metrics, "primary": {"name": result.metric}, "model": result.best_model}, indent=2)
+    summary = {"metrics": metrics, "primary": {"name": result.metric}, "model": result.best_model}
+    if result._details:
+        summary["blend"] = result._details
+    text = json.dumps(summary, indent=2)
     _output("validation_summary.json").write_text(text, encoding="utf-8")
 
 

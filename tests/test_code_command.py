@@ -13,7 +13,7 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 
-from src.code_assistant import KIT_FUNCTIONS, guard, kit, loop, prompt
+from src.code_assistant import KIT_FUNCTIONS, guard, improve, kit, loop, prompt
 from src.orchestrator import code_commands as cc
 from src.router.conversation import ConversationManager
 from src.run_log import store
@@ -187,6 +187,88 @@ class KitTests(Folder):
             predicted = self.train(frame.assign(label=values), target="label", models="lightgbm").fit().predict(frame)
             self.assertEqual(set(predicted), set(values))
 
+    def test_improve_blends_and_the_blend_is_what_predicts(self):
+        rng = np.random.default_rng(0)
+        frame = pd.DataFrame(rng.normal(size=(300, 4)), columns=list("abcd"))
+        frame["y"] = 3 * frame["a"] + 2 * frame["c"] + 4 * np.sin(2 * frame["b"]) + rng.normal(0, 1, 300)
+        result = self.train(frame, target="y", models=["ridge", "extra_trees"], metric="rmse")
+        before = result.score
+        # Two models whose errors cancel out, so that the blend is certain to win.
+        errors = rng.normal(0, 1, 300)
+        for run, sign in zip(result._runs.values(), (1, -1)):
+            run.raw = [result._problem.y.iloc[test].to_numpy() + sign * errors[test] for _, test in result._problem.folds]
+            run.measured = [result._problem.measure(fold, raw) for fold, raw in enumerate(run.raw)]
+        self.assertIs(self.quiet(result.improve, minutes=0.001), result)
+        self.assertLess(result.score, before)
+        self.assertEqual((result.best_model, result.table["model"].iloc[0]), ("disetel", "disetel"))
+        recipe = result._recipes["disetel"]
+        self.assertGreater(len(recipe), 1)
+        self.assertAlmostEqual(sum(weight for weight, _ in recipe), 1)
+        expected = sum(weight * result._problem.pipeline(run.model).fit(result._problem.X, result._problem.y)
+                       .predict(frame[list("abcd")]) for weight, run in recipe)
+        np.testing.assert_allclose(result.fit().predict(frame), expected)
+        self.assertEqual(len(result.fit("ridge").predict(frame)), 300)
+        summary = json.loads((self.root / "out" / "validation_summary.json").read_text())
+        self.assertAlmostEqual(summary["metrics"]["rmse"], result.score)
+        self.assertEqual([part["model"] for part in summary["blend"]], [run.name for _, run in recipe])
+
+    def test_improve_keeps_the_old_model_when_nothing_is_better(self):
+        frame = table()
+        result = self.train(frame, target="label", models="lightgbm")
+        best, score = result.best_model, result.score
+        worse = improve.Improved([(1.0, result._runs["lightgbm"])], [{"macro_f1": 0.1}] * 3, 1, 1.0)
+        with mock.patch.object(kit, "improve", return_value=worse):
+            self.quiet(result.improve)
+        self.assertEqual((result.best_model, result.score), (best, score))
+        self.assertIn("tidak jelas lebih baik", self.printed.getvalue())
+
+    def test_a_gain_from_one_lucky_fold_is_not_enough(self):
+        def folds(*scores):
+            return [{"rmse": s} for s in scores]
+        old = folds(5, 5, 5, 5, 5)
+        self.assertFalse(improve.clearly_better(folds(1, 5.5, 5.5, 5.5, 5.5), old, "rmse", True))
+        self.assertTrue(improve.clearly_better(folds(4.8, 4.9, 4.7, 5.0, 4.8), old, "rmse", True))
+        self.assertFalse(improve.clearly_better(old, old, "rmse", True))
+
+    def test_improve_stays_within_the_time_of_the_script(self):
+        result = self.train(table(), target="label", models=["lightgbm", "logistic_regression"])
+        for sample, deadline, seconds, trials in ((None, 100, 50, improve.MAX_TRIALS), (500, 1000, 20, 3)):
+            kit._run.update(sample=sample, deadline=kit.time.monotonic() + deadline)
+            with mock.patch.object(kit, "improve", wraps=improve.improve) as called:
+                called.side_effect = lambda *a, **k: improve.Improved([(1.0, a[1]["lightgbm"])], [{"macro_f1": 0}] * 3, 0, 0)
+                self.quiet(result.improve, minutes=5)
+            self.assertAlmostEqual(called.call_args.args[4], seconds, delta=1)
+            self.assertEqual(called.call_args.args[5], trials)
+        for wrong in (0, -1, "5", True):
+            with self.subTest(wrong), self.assertRaisesRegex(ValueError, "minutes"):
+                result.improve(minutes=wrong)
+
+    def test_improve_without_time_or_settings_still_blends(self):
+        from sklearn.tree import DecisionTreeClassifier
+        own = {"a": DecisionTreeClassifier(max_depth=2), "b": DecisionTreeClassifier(max_depth=3)}
+        result = self.train(table(), target="label", models=own, metric="log_loss")
+        found = improve.improve(result._problem, result._runs, "log_loss", True, 60)
+        self.assertEqual((found.trials, len(found.measured)), (0, 3))
+        result = self.train(table(), target="label", models="lightgbm")
+        self.assertEqual(improve.improve(result._problem, result._runs, "macro_f1", False, 0).trials, 0)
+
+    def test_the_reported_score_never_uses_its_own_fold_for_the_choice(self):
+        def run(scores):
+            return improve.Run("m", None, {}, [{"accuracy": s} for s in scores], [None] * 3)
+        problem = SimpleNamespace(folds=[None] * 3, tunable=set())
+        chooser = improve._Chooser(problem, "accuracy", False)
+        lucky, steady = run([1.0, 0.0, 0.7]), run([0.5, 0.6, 0.5])
+        self.assertIs(chooser.choose({"m": [lucky, steady]}, [0, 1, 2])[0][1], lucky)
+        self.assertIs(chooser.choose({"m": [lucky, steady]}, [1, 2])[0][1], steady)
+
+    def test_every_setting_is_accepted_by_its_model(self):
+        for task, metric in (("classification", "macro_f1"), ("regression", "rmse")):
+            for name, model in kit._models(task, None, 2).items():
+                for params in improve.settings_for(name, metric, 5, 0):
+                    with self.subTest(name, params=params):
+                        model.set_params(**params)
+        self.assertNotIn("class_weight", improve.settings_for("lightgbm", "log_loss", 1, 0)[0])
+
     def test_mistakes_are_explained(self):
         frame = table()
         for options, message in (({"target": "zzz"}, "Kolom yang ada"), ({"target": "label", "metric": "rmse"}, "Pilihan"),
@@ -249,8 +331,10 @@ class LoopTests(Folder):
 
     def test_error_is_sent_back_and_repaired(self):
         with mock.patch.object(loop, "SAMPLE_ROWS", 150):
-            result = self.run_code([answer(BROKEN), answer(GOOD)])
+            tuned = GOOD.replace("kit.save_submission(", "result.improve(minutes=0.05)\nkit.save_submission(")
+            result = self.run_code([answer(BROKEN), answer(tuned)])
         self.assertTrue(result.ok, self.printed.getvalue())
+        self.assertIn("Penyetelan:", result.output)
         self.assertEqual(result.attempts, 2)
         feedback = self.asked[1][-1]["content"]
         self.assertIn("KeyError: 'prices'", feedback)

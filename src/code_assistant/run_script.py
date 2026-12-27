@@ -38,6 +38,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m src.code_assistant.run_script")
     parser.add_argument("folder", type=Path)
     parser.add_argument("--sample", type=int, default=None)
+    parser.add_argument("--seconds", type=float, default=None, help="when /code will stop the script")
     options = parser.parse_args(argv)
     folder = options.folder.resolve()
     script = folder / "script.py"
@@ -46,7 +47,8 @@ def main(argv=None):
     (output / ERROR_FILE).unlink(missing_ok=True)
 
     from src.code_assistant import kit
-    kit.configure(json.loads((folder / "run.json").read_text(encoding="utf-8")), output, options.sample)
+    kit.configure(json.loads((folder / "run.json").read_text(encoding="utf-8")), output, options.sample,
+                  options.seconds)
     warnings.filterwarnings("ignore")
     try:
         code = compile(script.read_text(encoding="utf-8"), str(script), "exec")

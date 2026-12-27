@@ -64,7 +64,35 @@ Semua ada di `src/code_assistant/kit.py`:
 |---|---|
 | `kit.load` | Membaca `train`, `test`, atau `sample_submission` |
 | `kit.cross_validate` | `src/dataset` (pemeriksaan kesiapan), `src/cleaning`, `src/training`, `src/evaluation` |
+| `result.improve` | `src/code_assistant/improve.py`: menyetel dan menggabungkan model terbaik |
 | `kit.save_submission`, `kit.save_table` | `src/submission`, ditambah pemeriksaan ID, jumlah baris, dan nilai kosong |
+
+## Penyetelan dan penggabungan
+
+Untuk submission atau permintaan skor terbaik, skrip memanggil `result.improve(minutes=5)`.
+Sebut waktunya di permintaan kalau mau lebih lama:
+
+```
+/code --train train.csv --test test.csv --sample-submission contoh.csv --target label --timeout 60 Setel model 20 menit lalu buat submission dengan macro_f1
+```
+
+1. Tiga model terbaik dari perbandingan dicoba dengan setelan acak, bergantian, paling banyak 45 setelan.
+   Setelan yang kalah di dua fold pertama langsung dihentikan.
+2. Prediksi ketiganya digabung dengan bobot kelipatan 25%. Satu model saja juga boleh menang.
+3. Hasilnya dipakai hanya kalau jelas lebih baik dari model terbaik sebelumnya: rata-rata kenaikannya
+   lebih besar dari galat bakunya antar fold. Kalau tidak, model awal tetap dipakai. Di tabel namanya `disetel`.
+
+Skor `disetel` dihitung dengan memilih setelan dan bobot dari fold lain, bukan dari fold
+yang sedang dinilai, supaya tidak terlihat lebih bagus daripada kenyataannya.
+Setelan dan bobot akhir dicetak dan disimpan di `validation_summary.json`.
+
+* Waktunya paling banyak separuh sisa `--timeout`; sisanya untuk melatih di semua data.
+  Pelatihan yang sedang berjalan diselesaikan dulu, jadi waktunya bisa lewat sedikit.
+* Di percobaan sampel hanya 3 setelan yang dicoba, untuk memastikan skripnya jalan.
+* Karena dibatasi waktu, laptop yang lebih cepat bisa mendapat setelan yang berbeda.
+* Model buatan sendiri (dictionary) ikut digabung, tetapi setelannya tidak dicari.
+
+## Kolom yang tidak dipakai
 
 Kolom ID, teks bebas, tanggal, kolom yang isinya satu nilai, dan kolom yang namanya
 mirip jawaban tidak dipakai sebagai fitur. Baris kembar, pencilan, dan kelas tidak
@@ -74,6 +102,6 @@ seimbang tetap dipakai. Semuanya ditulis sebagai `[catatan]`, jadi baca bagian i
 
 * Hanya data tabel. Untuk banyak tabel yang saling terhubung pakai `/task`, untuk grafik pakai `/eda`.
 * "Berhasil" berarti skrip jalan tanpa error, bukan berarti isinya benar. Baca skripnya.
-* Skor model terbaik dipilih dari validasi silang yang sama, jadi cenderung sedikit terlalu tinggi.
+* Tanpa penyetelan, model terbaik dipilih dari validasi silang yang sama, jadi skornya cenderung sedikit terlalu tinggi.
 * Pemeriksaan skrip mencegah kesalahan model. Ini bukan pengaman terhadap kode yang sengaja dibuat jahat.
 * Cek aturan lomba soal kode buatan AI sebelum submit.
