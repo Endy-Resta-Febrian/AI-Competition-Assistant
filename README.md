@@ -2,7 +2,7 @@
 
 A modular, local-first assistant for machine learning and data science competitions. It reads the rules and the data, builds and compares models, validates predictions, and keeps a searchable record of what was done. Language models run on your own computer through LM Studio.
 
-**Status (2026-12-23):** all 18 roadmap stages are READY. Later work added task intelligence for multi-table competitions (Phase 19), a web chat page, automatic model switching, and the Obsidian and Graphify integration (Phase 20). The assistant is still being proven on real competition data: one competition task has been taken through to a scored submission so far.
+**Status (2026-12-27):** all 18 roadmap stages are READY. Later work added multi-table competitions, a chat page, a full-screen terminal, pretrained image, video and text models, a run log, and `/code`, which writes and runs short scripts. The full test suite runs on GitHub for every pull request. The assistant is still being proven on real competition data: one competition task has been taken through to a scored submission so far.
 
 [Quick start](#quick-start) · [What it can do](#what-it-can-do) · [Obsidian and Graphify](#obsidian-and-graphify) · [Results on real data](#results-on-real-data) · [Project status](#project-status) · [Documentation](#documentation)
 
@@ -19,9 +19,10 @@ A modular, local-first assistant for machine learning and data science competiti
 | Area | Capabilities | Documentation |
 |---|---|---|
 | Tabular data | Inspection, EDA, data quality and readiness checks, classification and regression baselines, model comparison | [Phase 04 checkpoint](reports/checkpoints/PHASE_04_TABULAR_INTELLIGENCE.md) |
+| Scripts on request | `/code` writes a short script on the tested modules, runs it and repairs its errors. Tunes and blends models, validates by time, uses date and text columns, and continues earlier scripts | [Code command](docs/code_command.md) |
 | Multi-table competitions | Finds tables, keys and relations, reads the task description, trains LightGBM and optional CatBoost or XGBoost, blends folds, and writes a self-contained inference notebook | [Task Intelligence](docs/task_intelligence/README.md) |
-| Images | Dataset and annotation checks, classification, detection, semantic and panoptic segmentation, label review with a local vision model | [Vision](docs/vision/README.md) |
-| Text, audio, video | Profiling, preprocessing, classical baselines, optional neural models, validated submissions (classification) | [NLP](docs/nlp/README.md), [Audio](docs/audio/README.md), [Video](docs/video/README.md) |
+| Images | Dataset and annotation checks, classification, detection, semantic and panoptic segmentation, K-fold fine-tuning of pretrained models, picture pairs without labels, label review with a local vision model | [Vision](docs/vision/README.md), [Pretrained features](docs/pretrained/README.md) |
+| Text, audio, video | Profiling, preprocessing, classical baselines, optional neural models, K-fold fine-tuning of IndoBERT and NusaBERT, validated submissions (classification) | [NLP](docs/nlp/README.md), [Audio](docs/audio/README.md), [Video](docs/video/README.md) |
 | Multimodal data | Feature extraction per modality, early and late fusion, optional neural fusion | [Multimodal](docs/multimodal/README.md) |
 | Models | Hugging Face discovery, license and rule checks, recommendation, controlled installation | [Discovery](docs/model_discovery/README.md), [Recommendation](docs/model_recommendation/README.md), [Installation](docs/model_installation/README.md) |
 | Training to submission | Shared run format, leakage guard, run comparison, prediction, submission validation, blending, ledger | [Training](docs/shared_training/README.md), [Submission](docs/prediction_submission/README.md) |
@@ -149,45 +150,26 @@ Details: [Task 1 results](docs/task_intelligence/ARKAVIDIA11_TASK1_HASIL.md) and
 
 ## Project status
 
-| Stage | Name | Status |
-|---:|---|---|
-| 1 | Application Foundation | READY |
-| 2 | Technical Evaluation Engine | READY |
-| 3 | Universal Dataset Intelligence | READY |
-| 4 | Tabular Intelligence | READY |
-| 5 | Computer Vision Intelligence | READY |
-| 6 | NLP / Text Intelligence | READY |
-| 7 | Audio Intelligence | READY |
-| 8 | Video Intelligence | READY |
-| 9 | Multimodal Intelligence | READY |
-| 10 | Hugging Face Model Discovery | READY |
-| 11 | Model Intelligence & Recommendation | READY |
-| 12 | Model Installation & Local Runtime | READY |
-| 13 | Shared Training & Evaluation | READY |
-| 14 | Prediction & Submission | READY |
-| 15 | Notebook & Experiment Management | READY |
-| 16 | Obsidian + Graphify Knowledge Management | READY |
-| 17 | Cross-Dataset & Cross-Modality Testing | READY |
-| 18 | User Interface | READY |
+All 18 stages are READY. The [roadmap](docs/ROADMAP.md) lists them with their test counts and checkpoints. READY does not promise accuracy on real data.
 
-READY means that the stage has a completion checkpoint. It does not promise accuracy on real data. Work after the 18 stages:
-
-| Work | State |
+| Work after the 18 stages | State |
 |---|---|
-| Phase 19: Task Intelligence | 19.1 to 19.10 installed and used on real data. Next: a recorded full-data `cv` score. |
-| Model switching, `/vision`, `/reason`, `/auto` | Installed |
-| Phase 18.7 to 18.38: chat page | Installed |
-| Phase 20 to 20.3: Obsidian and Graphify | Installed and checked on the project machine |
+| Phase 19: Task Intelligence | Used on one real competition task. Next: a recorded full-data `cv` score. |
+| Chat page, model switching, `/vision`, `/reason`, `/auto` | Installed |
+| Phase 20: Obsidian and Graphify | Installed and checked on the project machine |
+| Pretrained models for images, video and text; notebooks for ARKAVIDIA tasks 2 to 4 and DAC 2026 | Merged; no leaderboard score recorded here yet |
+| Run log, terminal view, `/code` | Merged; tested on Linux and Windows by GitHub |
 
-The last recorded full regression on the project machine passed 2,738 tests with 10 skipped (2026-12-18). Later additions were checked with their own tests only. See the [roadmap](docs/ROADMAP.md) for the evidence per stage.
+The last full run on GitHub passed 3,237 tests with 12 skipped (Linux, 2026-12-27). The last recorded full run on the project machine (Windows) passed 2,738 with 10 skipped on 2026-12-18.
 
 ### Known limitations
 
 * Text, audio, video and multimodal pipelines support classification only. The text, audio and video pipelines run from their own commands, not from the assistant.
 * Video splits keep each person on one side only when you ask for it, with `--group-from-folder` or `--group-column` ([guide](docs/video/README.md)). Without these options, scores can be too high when one person appears in several clips.
 * The panoptic segmentation pipeline was tested with synthetic images only, and it joins touching objects of one class.
-* The vision model factory trains from scratch and rejects pretrained weights.
-* Most tests use small synthetic data. There is no continuous integration yet.
+* Image and text fine-tuning and `src.pretrained` use pretrained weights only after you state that the competition rules allow them (`--pretrained-policy allowed` or a policy file).
+* `/code` handles one training table and does not make features from past values, such as the sales of last week. It was tested with scripted model answers, not yet with OmniCoder on a real competition.
+* Most tests use small synthetic data, so passing tests say little about scores on real data.
 * Small local models can misread text and images. Check their output before you rely on it.
 
 ## Run the tests
@@ -200,7 +182,7 @@ The last recorded full regression on the project machine passed 2,738 tests with
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_task_intelligence*.py"
 ```
 
-The full suite also needs PyTorch, because some test modules import it.
+The full suite also needs PyTorch, because some test modules import it. GitHub runs it on Linux for every pull request and every push to `master`, plus the run log, `/code` and terminal tests on Windows ([workflow](.github/workflows/tests.yml)).
 
 ## Project structure
 
@@ -218,6 +200,7 @@ AI-Competition-Assistant/
 |   |-- training/ evaluation/ submission/         tabular models and metrics
 |   |-- competition/ technical_evaluation/        competition specs and checks
 |   |-- vision/ nlp/ audio/ video/ multimodal/    one package per modality
+|   |-- pretrained/ media_common/                 Hugging Face features, shared media code
 |   |-- dataslayer/              exam video competition: features, training, submission
 |   |-- model_discovery/ model_recommendation/ model_installation/
 |   |-- shared_training/ prediction_submission/ experiment_management/ notebook/
@@ -227,6 +210,7 @@ AI-Competition-Assistant/
 |   |-- cross_testing/ ui/                        test matrix, web pages, chat
 |   |-- tui/                     full-screen terminal view and its graph
 |   `-- task_intelligence/                        multi-table competitions
+|-- notebooks/                  standalone notebooks for ARKAVIDIA tasks 2 to 4 and DAC 2026
 |-- tests/
 |-- requirements.txt
 `-- requirements-vision-cu130.txt
