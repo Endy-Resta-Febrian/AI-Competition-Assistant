@@ -7,6 +7,10 @@ from src.dataset.ml_readiness import MLReadinessEngine
 from src.eda.descriptive import DescriptiveStatistics
 from src.eda.distribution import DistributionAnalyzer
 from src.eda.regression_target import RegressionTargetAnalyzer
+from src.eda.relationships import (
+    analyze_class_relationships,
+    analyze_duplicates,
+)
 from src.eda.visualization import EDAVisualizer
 
 
@@ -55,6 +59,7 @@ class EDAPipeline:
         target_analysis = None
         regression_target_analysis = None
         classification_target_analysis = None
+        class_relationships = None
 
         if self.target is not None:
             engine = MLReadinessEngine(self.df)
@@ -78,6 +83,9 @@ class EDAPipeline:
                     target_task_detection,
                 )
                 target_details = classification_target_analysis
+                class_relationships = analyze_class_relationships(
+                    self.df, self.target
+                )
 
             else:
                 target_details = None
@@ -116,16 +124,19 @@ class EDAPipeline:
                 "columns": int(self.df.shape[1]),
                 "column_names": self.df.columns.tolist()
             },
+            "duplicates": analyze_duplicates(self.df),
             "descriptive_statistics": descriptive.analyze(),
             "distribution_analysis": distribution_analysis,
             "target_task_detection": target_task_detection,
             "target_analysis": target_analysis,
             "regression_target_analysis": regression_target_analysis,
             "classification_target_analysis": classification_target_analysis,
+            "class_relationships": class_relationships,
             "visualizations": visualizer.generate_all(
                 target=self.target,
                 prefix=self.prefix,
                 target_task_type=visualization_task,
+                class_relationships=class_relationships,
             )
         }
 

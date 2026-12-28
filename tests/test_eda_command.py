@@ -15,6 +15,10 @@ from src.dataset.csv_reader import (
     read_dataset_csv,
     report_prefix,
 )
+from src.eda.relationships import (
+    analyze_class_relationships,
+    analyze_duplicates,
+)
 from src.eda.visualization import MAX_BARS, EDAVisualizer
 from src.notebook.generator import NotebookGenerator
 from src.orchestrator.command_arguments import parse_eda
@@ -179,6 +183,103 @@ class TestReadableCharts(TemporaryFolder):
         )
         self.assertEqual(len(labels), MAX_BARS)
         self.assertIn("k99", labels)
+
+
+class TestDuplicates(unittest.TestCase):
+    def test_exact_duplicates(self):
+        found = analyze_duplicates(pd.DataFrame({"a": [1, 1, 2], "b": [3, 3, 3]}))
+        self.assertEqual(found["exact"], {"count": 1, "percentage": 33.33})
+        self.assertIsNone(found["ignoring_identifiers"])
+
+    def test_an_identifier_does_not_hide_duplicates(self):
+        found = analyze_duplicates(
+            pd.DataFrame({"id": ["p", "q", "r"], "a": [1, 1, 2]})
+        )
+        self.assertEqual(found["exact"]["count"], 0)
+        self.assertEqual(found["identifier_columns"], ["id"])
+        self.assertEqual(found["ignoring_identifiers"]["count"], 1)
+
+    def test_unique_measurements_are_not_identifiers(self):
+        found = analyze_duplicates(pd.DataFrame({"x": [0.1, 0.2], "a": [1, 1]}))
+        self.assertEqual(found["identifier_columns"], [])
+
+
+class TestClassRelationships(TemporaryFolder):
+    def setUp(self):
+        super().setUp()
+        rng = np.random.default_rng(0)
+        y = rng.integers(0, 2, 600)
+        self.frame = pd.DataFrame({
+            "id": [f"r{i}" for i in range(600)],
+            "same": np.where(y == 1, "yes", "no"),
+            "shifted": rng.normal(size=600) + 2 * y,
+            "noise": rng.normal(size=600),
+            "many_codes": rng.integers(0, 60, 600).astype(str),
+            "constant": 1,
+            "y": y,
+        })
+
+    def test_strengths(self):
+        found = analyze_class_relationships(self.frame, "y")
+        self.assertEqual(list(found)[:2], ["same", "shifted"])
+        self.assertAlmostEqual(found["same"]["strength"], 1, places=2)
+        # Eta of two classes is the absolute correlation with 0/1.
+        self.assertAlmostEqual(
+            found["shifted"]["strength"],
+            abs(self.frame["shifted"].corr(self.frame["y"])),
+        )
+        self.assertLess(found["noise"]["strength"], 0.15)
+        self.assertLess(found["many_codes"]["strength"], 0.15)
+        for column in ("id", "constant"):
+            self.assertIsNone(found[column]["strength"])
+            self.assertIsNotNone(found[column]["warning"])
+
+    def test_missing_and_infinite_values(self):
+        self.frame.loc[:9, "shifted"] = np.nan
+        self.frame.loc[10, "shifted"] = np.inf
+        self.frame.loc[20:29, "same"] = None
+        found = analyze_class_relationships(self.frame, "y")
+        self.assertEqual(found["shifted"]["sample_size"], 589)
+        self.assertGreater(found["shifted"]["strength"], 0.5)
+
+    def test_charts(self):
+        engine = EDAVisualizer(self.frame, "out")
+        categories = engine.plot_categories(target="y")
+        self.assertEqual(
+            [Path(path).name for path in categories],
+            ["dataset_same_categories.png", "dataset_many_codes_categories.png"],
+        )
+        found = analyze_class_relationships(self.frame, "y")
+        charts = engine.plot_class_relationships("y", found)
+        names = [Path(path).name for path in charts]
+        self.assertEqual(
+            names[:2], ["dataset_y_by_same.png", "dataset_y_by_shifted.png"]
+        )
+        self.assertNotIn("dataset_y_by_id.png", names)
+        for path in categories + charts:
+            self.assertTrue(Path(path).is_file())
+
+    def test_mostly_zero_counts_show_the_mean_per_class(self):
+        y = np.arange(600) % 2
+        frame = pd.DataFrame({"y": y, "count": 0})
+        frame.loc[:47, "count"] = np.arange(48) % 12 * (1 + y[:48])
+        engine = EDAVisualizer(frame, "out")
+        with patch("matplotlib.axes.Axes.boxplot") as boxes:
+            charts = engine.plot_class_relationships(
+                "y", {"count": {"strength": 0.1}}
+            )
+        boxes.assert_not_called()
+        self.assertEqual(len(charts), 1)
+
+    def test_command_reports_duplicates_and_strongest_features(self):
+        path = self.root / "a.csv"
+        self.frame.to_csv(path, index=False)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            DataCommandsMixin().run_eda(str(path), "y", "classification")
+        self.assertIn("Duplikat      : 0 baris", output.getvalue())
+        self.assertIn("tanpa kolom ID (id)", output.getvalue())
+        self.assertIn("  same: 1.00", output.getvalue())
 
 
 if __name__ == "__main__":
