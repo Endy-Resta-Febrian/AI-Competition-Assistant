@@ -14,41 +14,46 @@ import http.client
 import json
 import os
 import queue
+import select
 import socket
 import sys
 import threading
 import time
-import weakref
 
 JOB_SECONDS = 0.5               # how often a running job is looked at
+WAIT_SECONDS = 0.2              # how long a stop can take to be noticed
 
 
-class Connections:
-    """The open HTTP connections of each thread, so that a stop does not have to wait for the model."""
+class PatientSocket(socket.socket):
+    """Waits for an answer in short steps. Windows cannot interrupt one long wait, so a stop would do nothing."""
 
-    def __init__(self):
-        self._open = {}
-        connect = http.client.HTTPConnection.connect
+    def recv_into(self, *args):
+        limit = self.gettimeout()
+        end = None if limit is None else time.monotonic() + limit
+        while not select.select([self], [], [], WAIT_SECONDS)[0]:
+            if end is not None and time.monotonic() > end:
+                raise TimeoutError("timed out")
+        return super().recv_into(*args)
 
-        def connect_and_note(connection):
-            connect(connection)
-            self._open.setdefault(threading.get_ident(), weakref.WeakSet()).add(connection.sock)
-        http.client.HTTPConnection.connect = connect_and_note
 
-    def cut(self, thread):
-        for connection in list(self._open.get(thread, ())):
-            try:
-                connection.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass                    # already closed
+def make_requests_stoppable():
+    """HTTP requests of this process can be interrupted while the model is thinking."""
+    connect = http.client.HTTPConnection.connect
+
+    def connect_patiently(connection):
+        connect(connection)
+        if type(connection.sock) is socket.socket:
+            limit = connection.sock.gettimeout()
+            connection.sock = PatientSocket(fileno=connection.sock.detach())
+            connection.sock.settimeout(limit)
+    http.client.HTTPConnection.connect = connect_patiently
 
 
 class Worker:
     def __init__(self, stdin, nonce):
         self._stdin, self._nonce = stdin, nonce
         self._lines, self._lock = queue.Queue(), threading.Lock()
-        self._busy, self._main = False, threading.get_ident()
-        self._connections = Connections()
+        self._busy = False
         self.engine = None
 
     def send(self, kind, **data):
@@ -81,7 +86,6 @@ class Worker:
     def _stop(self):
         with self._lock:
             if self._busy:
-                self._connections.cut(self._main)
                 _thread.interrupt_main()
 
     def _run_job(self, card):
@@ -103,7 +107,7 @@ class Worker:
         # A wait without a time limit cannot be interrupted on Windows.
         while True:
             try:
-                return self._lines.get(timeout=0.2)
+                return self._lines.get(timeout=WAIT_SECONDS)
             except queue.Empty:
                 continue
 
@@ -158,6 +162,7 @@ def main():
     sys.stderr = sys.stdout
 
     start = json.loads(private.readline())
+    make_requests_stoppable()
     worker = Worker(private, start["nonce"])
     threading.Thread(target=worker.listen, daemon=True).start()
     try:
