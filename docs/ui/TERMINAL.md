@@ -73,12 +73,24 @@ Graph terisi sendiri setiap kali Anda mengirim pesan. Tidak perlu perintah apa p
 
 Dua pesan yang memakai file, tool, atau topik yang sama terhubung lewat titik itu. Klik titik untuk melihat isinya; klik titik pesan juga menggulir percakapan ke sana.
 
+### Melanjutkan pekerjaan sebelumnya
+
+Graph disimpan otomatis. Graph lama dibuka lagi, dan pesan baru ditambahkan di sana, dalam dua keadaan:
+
+* `/code lanjutkan ...` atau `/code --from FOLDER ...` membuka graph dari pekerjaan `/code` yang dilanjutkan, juga setelah program ditutup. Pesannya terhubung langsung ke pekerjaan itu, bukan ke obrolan sebelumnya. Hasil `/code` yang belum ada di graph mana pun, misalnya dari halaman web, ikut ditambahkan.
+* Pesan pertama setelah program dibuka menyebut file yang sudah ada di graph lama. Kalau ada beberapa, yang terbaru dipakai.
+
+Selain itu graph dimulai dari kosong. `/clear` juga memulai graph baru; yang lama tetap tersimpan.
+Yang kembali hanya graph, bukan percakapan di sebelah kiri, dan model tidak mengingat obrolan dari sesi sebelumnya.
+
+Simpanannya di `artifacts\terminal_graphs` di komputer Anda dan tidak masuk Git. Isinya teks pesan Anda, jalur file, dan nama tool, tanpa jawaban model dan isi file. Hapus folder itu untuk menghapus semua graph lama.
+
 Gulir roda mouse di atas graph untuk zoom (50% sampai 600%, berpusat di kursor), seret untuk menggeser, dan klik ganda untuk kembali.
 Ukuran huruf tetap sama; zoom merenggangkan titik supaya nama yang berdesakan terbaca.
 
 Batasnya:
 
-* Graph memuat 25 pesan terakhir dari sesi ini, hanya di memori, dan hilang saat program ditutup.
+* Satu graph memuat pesan pertama dan 24 pesan terakhir.
 * Topik dicari dari kesamaan kata, bukan dari pemahaman model. Kata dengan arti sama tetapi tulisan berbeda tidak terhubung.
 * Graph disembunyikan bila jendela lebih sempit dari 90 kolom.
 * Ini terpisah dari graph Aktivitas di web dan dari graph pengetahuan (`/knowledge`).

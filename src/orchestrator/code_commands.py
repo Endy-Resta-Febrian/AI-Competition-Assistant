@@ -4,7 +4,6 @@
     /code lanjutkan, tambah fitur rasio harga dan luas
 """
 
-import re
 from pathlib import Path
 
 from src.code_assistant import history, loop, prompt
@@ -15,8 +14,6 @@ from src.run_log import tracker
 
 TABLE_OPTIONS = {"--train": "train", "--test": "test", "--sample-submission": "sample_submission"}
 NUMBER_OPTIONS = {"--rounds": (0, 6), "--timeout": (1, 1440)}
-CONTINUE_WORD = re.compile(r"(?:tolong\s+)?(?:lanjutkan|lanjutin|lanjut|continue)\b"
-                           r"(?:\s+(?:yang\s+)?(?:tadi|terakhir|sebelumnya)\b)?[\s,.:;]*", re.IGNORECASE)
 ANSWER_SECONDS = 900        # a 9B model that is partly on the CPU needs minutes for a script
 
 CODE_HELP = """Perintah /code: model menulis skrip pendek dari modul proyek yang sudah dites, menjalankannya, lalu memperbaiki errornya.
@@ -83,10 +80,10 @@ def parse_code_arguments(arguments):
             options.update({"continue": True, "from": value})
         else:
             options["target" if name == "--target" else "id_column"] = value
-    if "train" not in options["tables"] and CONTINUE_WORD.match(rest):
+    if "train" not in options["tables"] and history.CONTINUE_WORD.match(rest):
         options["continue"] = True
     if options["continue"]:
-        rest = CONTINUE_WORD.sub("", rest, count=1)
+        rest = history.CONTINUE_WORD.sub("", rest, count=1)
     elif "train" not in options["tables"]:
         raise CodeCommandError("--train wajib diberikan. Contoh: /code --train train.csv --target harga Bandingkan semua model")
     if not rest:

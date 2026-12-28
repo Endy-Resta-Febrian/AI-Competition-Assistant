@@ -1,11 +1,14 @@
 """Earlier /code runs: find the one to continue, and compare its score with the new one."""
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
 SUMMARY = "validation_summary.json"
 FINISHED = "output.txt"         # written only when the script worked
+CONTINUE_WORD = re.compile(r"(?:tolong\s+)?(?:lanjutkan|lanjutin|lanjut|continue)\b"
+                           r"(?:\s+(?:yang\s+)?(?:tadi|terakhir|sebelumnya)\b)?[\s,.:;]*", re.IGNORECASE)
 
 
 @dataclass

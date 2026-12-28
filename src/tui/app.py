@@ -9,6 +9,7 @@ the web page; this file only draws and passes the keys on.
 
 import argparse
 import re
+import secrets
 import sys
 import time
 
@@ -24,7 +25,8 @@ from textual.widgets.option_list import Option
 
 from src.tui.client import AssistantProcess
 from src.tui.engine import commands
-from src.tui.graph import GraphPanel, SessionGraph
+from src.tui.graph import GraphPanel, find_paths
+from src.tui.graph_store import GraphStore, continued_run
 from src.tui.output import clean
 from src.tui.widgets import MODES, Card, Entries, Turn
 from src.ui.state import default_repo_root
@@ -120,7 +122,10 @@ class AssistantApp(App):
         self.info, self.connection = {}, None
         self.mode, self.turn = "agent", None        # agent is what the web page answers with
         self.stop_at, self.leave_until, self.leaving = None, 0, False
-        self.graph, self.graph_wanted, self.number = SessionGraph(self.repo_root), True, 0
+        self.graphs = GraphStore(self.repo_root)
+        self.graph, self.graph_wanted, self.number = self.graphs.new(), True, 0
+        self.fresh = True               # nothing asked yet, so the first prompt may belong to an older graph
+        self.session = secrets.token_hex(3)     # tells the prompts of this start from those in older graphs
         self.frame = 0
         self.last_words = ""
 
@@ -258,14 +263,37 @@ class AssistantApp(App):
             for old in self.query(Turn):
                 if old is not turn and not any(card.state == "running" for card in old.query(Card)):
                     await old.remove()
-            self.graph.clear()
-            self.query_one(GraphPanel).reset_view()
+            self.graph, self.fresh = self.graphs.new(), False
+            self.query_one(GraphPanel).open(self.graph)
         await turn.finish(list(messages), note)
         found = [m.get("title") or "" for m in messages] + [m["text"] for m in messages if m["kind"] == "assistant"]
-        self.graph.add_result(turn.number, "\n".join(found), [t for m in messages for t in m.get("tools") or []])
-        self.query_one(GraphPanel).refresh()
+        self._add_result(turn, "\n".join(found), [t for m in messages for t in m.get("tools") or []])
         self._draw()
         self.call_after_refresh(self._to_end)
+
+    # ------------------------------------------------------------ graph
+    def _add_to_graph(self, turn, kind):
+        """A prompt that continues earlier work goes to the graph of that work, also after a restart."""
+        text, graph, parent = turn.line, None, None
+        if text.split()[0] == "/code" and (run := continued_run(text[len("/code"):], self.graphs.runs_dir)):
+            graph, parent = self.graphs.with_run(run, self.graph)
+        elif self.fresh:
+            graph, parent = self.graphs.with_file(find_paths(text))
+        self.fresh = False
+        if graph and graph is not self.graph:
+            self.graph = graph
+            first = " ".join(graph.prompts[0]["text"].split())
+            self.notify(f"Graph dilanjutkan dari: {first[:80]}", markup=False)
+        turn.graph, turn.node = self.graph, f"{self.session}.{turn.number}"
+        self.graph.add_prompt(turn.node, text, kind, parent)
+        self.graphs.save(self.graph)
+        self.query_one(GraphPanel).open(self.graph)     # the newest prompt is the marked one again
+
+    def _add_result(self, turn, output, tools=()):
+        if turn.graph:                  # may be another one than the graph on the screen
+            turn.graph.add_result(turn.node, output, tools)
+            self.graphs.save(turn.graph)
+            self.query_one(GraphPanel).refresh()
 
     async def _tick(self):
         for card in self.query(Card):
@@ -317,8 +345,7 @@ class AssistantApp(App):
         card.show(status)
         if status["state"] != "running":
             turn = next(a for a in card.ancestors if isinstance(a, Turn))
-            self.graph.add_result(turn.number, clean(status.get("text") or ""))
-            self.query_one(GraphPanel).refresh()
+            self._add_result(turn, clean(status.get("text") or ""))
         self._to_end(force=False)
 
     @on(Entries.Opened)
@@ -365,9 +392,8 @@ class AssistantApp(App):
         self.prompt.fill("")
         self.number += 1
         self.turn = Turn(self.number, text, self.mode)
-        kind = "command" if _COMMAND.fullmatch(name) else self.mode
-        self.graph.add_prompt(self.number, text, kind)
-        self.query_one(GraphPanel).show()       # the newest prompt is the marked one again
+        if text not in ("/clear", "/quit"):
+            self._add_to_graph(self.turn, "command" if _COMMAND.fullmatch(name) else self.mode)
         await self.query_one("#turns").mount(self.turn)
         self.process.ask(text, self.mode)
         self._draw()
@@ -427,7 +453,7 @@ class AssistantApp(App):
     def _node_chosen(self, message):
         """A click on a prompt in the graph brings its place in the conversation up."""
         for turn in self.query(Turn):
-            if message.node == f"prompt:{turn.number}":
+            if message.node == f"prompt:{turn.node}":
                 turn.scroll_visible(top=True, animate=False)
         self.prompt.focus()
 
