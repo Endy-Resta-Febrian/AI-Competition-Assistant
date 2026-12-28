@@ -2,6 +2,8 @@ import csv
 import json
 from pathlib import Path
 
+from src.dataset.csv_reader import detect_delimiter, report_prefix
+
 
 class NotebookGenerator:
     def __init__(self, output_dir="reports/notebooks"):
@@ -66,7 +68,9 @@ class NotebookGenerator:
             with dataset_path.open(
                 "r", encoding="utf-8-sig", newline=""
             ) as file:
-                row_count = max(sum(1 for _ in csv.reader(file)) - 1, 0)
+                row_count = max(sum(1 for _ in csv.reader(
+                    file, delimiter=detect_delimiter(dataset_path)
+                )) - 1, 0)
 
             if dataset_info["rows"] != row_count:
                 raise ValueError(
@@ -258,10 +262,12 @@ class NotebookGenerator:
                 "Notebook Generator saat ini hanya mendukung CSV."
             )
 
+        delimiter = detect_delimiter(dataset_path)
+
         with dataset_path.open(
             "r", encoding="utf-8-sig", newline=""
         ) as file:
-            reader = csv.reader(file)
+            reader = csv.reader(file, delimiter=delimiter)
             columns = next(reader, None)
 
         if not columns:
@@ -276,10 +282,15 @@ class NotebookGenerator:
             )
 
         if eda_report_path is None:
+            reports = Path("reports/eda")
             report_path = (
-                Path("reports/eda")
-                / f"{dataset_path.stem}_eda_report.json"
+                reports / f"{report_prefix(dataset_path)}_eda_report.json"
             ).resolve()
+            if not report_path.is_file():
+                # Reports made before the name included the folder.
+                report_path = (
+                    reports / f"{dataset_path.stem}_eda_report.json"
+                ).resolve()
         else:
             report_path = Path(eda_report_path).expanduser().resolve()
 
@@ -295,6 +306,9 @@ class NotebookGenerator:
 
         dataset_literal = json.dumps(
             str(dataset_path), ensure_ascii=False
+        )
+        separator_argument = (
+            "" if delimiter == "," else f", sep={delimiter!r}"
         )
         target_literal = json.dumps(target, ensure_ascii=False)
 
@@ -328,7 +342,7 @@ class NotebookGenerator:
             self._code_cell(
                 f"DATASET_PATH = {dataset_literal}\n"
                 f"TARGET = {target_literal}\n"
-                "df = pd.read_csv(DATASET_PATH)\n"
+                f"df = pd.read_csv(DATASET_PATH{separator_argument})\n"
                 "print('Dataset loaded:', df.shape)\n"
                 "display(df.head())"
             ),

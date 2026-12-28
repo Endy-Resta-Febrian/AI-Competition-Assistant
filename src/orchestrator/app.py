@@ -314,8 +314,8 @@ class CompetitionAssistant(DataCommandsMixin, StageCommandsMixin, ChatCommandsMi
         )
 
     def _eda(self, arguments):
-        file_path, target = parse_eda(arguments)
-        self.run_eda(file_path, target=target)
+        file_path, target, task_type = parse_eda(arguments)
+        self.run_eda(file_path, target=target, task_type=task_type)
 
     def _chat(self, message):
         try:

@@ -133,6 +133,7 @@ class TestDatasetIntelligenceCLI(unittest.TestCase):
         runner.assert_called_once_with(
             "sample.csv",
             target="quality",
+            task_type=None,
         )
 
 

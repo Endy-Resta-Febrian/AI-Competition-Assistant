@@ -9,6 +9,10 @@ import seaborn as sns
 import pandas as pd
 
 
+MAX_ANNOTATED_COLUMNS = 15
+MAX_BARS = 30
+
+
 class EDAVisualizer:
     def __init__(self, dataframe, output_dir="reports/eda"):
         if not isinstance(dataframe, pd.DataFrame):
@@ -98,17 +102,29 @@ class EDAVisualizer:
         if len(self.numeric_columns) < 2:
             return None
 
-        correlation = self.df[self.numeric_columns].corr()
+        # A constant column has no correlation: only an empty row and column.
+        varying = [
+            column for column in self.numeric_columns
+            if self.df[column].nunique() > 1
+        ]
+        if len(varying) < 2:
+            return None
 
-        fig, ax = plt.subplots(figsize=(12, 10))
+        correlation = self.df[varying].corr()
+
+        # Numbers in the cells are only readable while the cells are large.
+        size = min(max(12, 0.32 * len(varying)), 30)
+        fig, ax = plt.subplots(figsize=(size, size * 10 / 12))
 
         sns.heatmap(
             correlation,
-            annot=True,
+            annot=len(varying) <= MAX_ANNOTATED_COLUMNS,
             fmt=".2f",
             cmap="coolwarm",
             center=0,
             square=True,
+            xticklabels=True,
+            yticklabels=True,
             ax=ax
         )
 
@@ -122,7 +138,9 @@ class EDAVisualizer:
 
         return str(output)
 
-    def plot_target_distribution(self, target, prefix="dataset"):
+    def plot_target_distribution(
+        self, target, prefix="dataset", target_task_type=None
+    ):
         if target not in self.df.columns:
             raise ValueError(f"Target '{target}' tidak ditemukan.")
 
@@ -131,22 +149,35 @@ class EDAVisualizer:
         if series.empty:
             raise ValueError("Kolom target seluruhnya kosong.")
 
-        counts = sorted(
-            series.value_counts(dropna=True).items(),
-            key=lambda item: str(item[0]),
+        numeric = (
+            pd.api.types.is_numeric_dtype(series)
+            and not pd.api.types.is_bool_dtype(series)
         )
-        labels = [str(value) for value, _ in counts]
-        values = [int(count) for _, count in counts]
+        counts = series.value_counts()
+        title = f"Target Distribution: {target}"
 
         fig, ax = plt.subplots(figsize=(8, 5))
 
-        sns.barplot(
-            x=labels,
-            y=values,
-            ax=ax
-        )
+        if (
+            numeric
+            and target_task_type != "classification"
+            and len(counts) > MAX_BARS
+        ):
+            sns.histplot(data=series, kde=True, ax=ax)
+        else:
+            if len(counts) > MAX_BARS:
+                title += f" ({MAX_BARS} of {len(counts)} classes, most frequent)"
+                counts = counts.head(MAX_BARS)
+            items = sorted(
+                counts.items(),
+                key=lambda item: item[0] if numeric else str(item[0]),
+            )
+            labels = [str(value) for value, _ in items]
+            sns.barplot(x=labels, y=[int(count) for _, count in items], ax=ax)
+            if len(labels) > 10 or max(map(len, labels)) > 12:
+                ax.tick_params(axis="x", labelrotation=90)
 
-        ax.set_title(f"Target Distribution: {target}")
+        ax.set_title(title)
         ax.set_xlabel(str(target))
         ax.set_ylabel("Frequency")
 
@@ -242,7 +273,9 @@ class EDAVisualizer:
 
         if target is not None:
             results["target_distribution"] = (
-                self.plot_target_distribution(target, prefix)
+                self.plot_target_distribution(
+                    target, prefix, target_task_type
+                )
             )
 
             if target_task_type in {None, "regression"}:

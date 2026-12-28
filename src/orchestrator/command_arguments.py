@@ -1,8 +1,12 @@
 """Read the arguments of the data commands; every problem is a ValueError."""
 
+import re
+
 from src.orchestrator.stage_commands import split_arguments
 
 _TARGET = " --target "
+_TASK_TYPE = re.compile(r"\s--task-type(?:\s+(\S+))?(?=\s|$)")
+_TASK_TYPES = {"classification", "regression"}
 
 
 def _unquote(text):
@@ -34,7 +38,14 @@ def parse_regression(arguments):
 
 
 def parse_eda(arguments):
-    """(file, target or None)."""
+    """(file, target or None, task type or None); a path may hold spaces."""
+    found = _TASK_TYPE.findall(arguments)
+    if len(found) > 1:
+        raise ValueError("Argumen duplikat: --task-type")
+    task_type = found[0].strip('"').lower() if found else None
+    if found and task_type not in _TASK_TYPES:
+        raise ValueError("task-type harus classification atau regression.")
+    arguments = _TASK_TYPE.sub("", arguments)
     if _TARGET not in arguments:
         file_path, target = _unquote(arguments), None
     else:
@@ -43,7 +54,9 @@ def parse_eda(arguments):
         raise ValueError("Path file tidak boleh kosong.")
     if target == "":
         raise ValueError("Nama kolom target tidak boleh kosong.")
-    return file_path, target
+    if task_type and target is None:
+        raise ValueError("--task-type memerlukan --target COLUMN.")
+    return file_path, target, task_type
 
 
 def parse_dataset_intelligence(arguments):
@@ -68,6 +81,6 @@ def parse_dataset_intelligence(arguments):
     task_type = options["--task-type"]
     if task_type is not None:
         task_type = task_type.lower()
-        if task_type not in {"classification", "regression"}:
+        if task_type not in _TASK_TYPES:
             raise ValueError("task-type harus classification atau regression.")
     return tokens[0], options["--target"], task_type

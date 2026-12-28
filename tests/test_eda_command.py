@@ -1,0 +1,185 @@
+import contextlib
+import io
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+import pandas as pd
+
+from src.dataset.csv_reader import (
+    detect_delimiter,
+    read_dataset_csv,
+    report_prefix,
+)
+from src.eda.visualization import MAX_BARS, EDAVisualizer
+from src.notebook.generator import NotebookGenerator
+from src.orchestrator.command_arguments import parse_eda
+from src.orchestrator.data_commands import DataCommandsMixin
+
+
+class TemporaryFolder(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        previous = os.getcwd()
+        os.chdir(self.root)
+        self.addCleanup(os.chdir, previous)
+
+    def write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+
+class TestCsvReader(TemporaryFolder):
+    def test_separators(self):
+        for separator in (",", ";", "\t", "|"):
+            path = self.write("a.csv", f"x{separator}y\n1{separator}2\n")
+            self.assertEqual(detect_delimiter(path), separator)
+
+    def test_comma_file_with_semicolons_in_the_text_stays_comma(self):
+        path = self.write("a.csv", '"a;b",note\n1,"p; q"\n2,"r; s"\n')
+        self.assertEqual(detect_delimiter(path), ",")
+
+    def test_single_column_file(self):
+        frame, delimiter, codes = read_dataset_csv(self.write("a.csv", "x\n1\n2\n"))
+        self.assertEqual((list(frame), delimiter, codes), (["x"], ",", []))
+
+    def test_leading_zero_columns_stay_text(self):
+        path = self.write(
+            "a.csv", "code,gap,age,ratio,zero\n0601,,34,0.5,0\n1101,007,64,1.5,1\n"
+        )
+        frame, _, codes = read_dataset_csv(path)
+        self.assertEqual(codes, ["code", "gap"])
+        self.assertEqual(frame["code"].tolist(), ["0601", "1101"])
+        self.assertTrue(pd.isna(frame["gap"][0]))
+        for column in ("age", "ratio", "zero"):
+            self.assertTrue(pd.api.types.is_numeric_dtype(frame[column]))
+
+    def test_numeric_columns_can_be_kept(self):
+        path = self.write("a.csv", "code,y\n01,02\n02,03\n")
+        frame, _, codes = read_dataset_csv(path, numeric_columns=["y"])
+        self.assertEqual(codes, ["code"])
+        self.assertEqual(frame["y"].tolist(), [2, 3])
+
+    def test_same_name_in_two_folders_gets_two_prefixes(self):
+        a, b = self.root / "a/train.csv", self.root / "b/train.csv"
+        self.assertNotEqual(report_prefix(a), report_prefix(b))
+        self.assertEqual(report_prefix(a), report_prefix(Path("a/train.csv")))
+        self.assertIn("a_train", report_prefix(a))
+
+
+class TestParseEda(unittest.TestCase):
+    def test_task_type(self):
+        for text in (
+            "my data.csv --target fixed acidity --task-type Regression",
+            "my data.csv --task-type regression --target fixed acidity",
+        ):
+            self.assertEqual(
+                parse_eda(text), ("my data.csv", "fixed acidity", "regression")
+            )
+
+    def test_wrong_task_type(self):
+        for text in (
+            "a.csv --target y --task-type",
+            "a.csv --target y --task-type clustering",
+            "a.csv --task-type regression",
+            "a.csv --target y --task-type regression --task-type regression",
+        ):
+            with self.subTest(text), self.assertRaises(ValueError):
+                parse_eda(text)
+
+
+class TestEdaCommand(TemporaryFolder):
+    def run_eda(self, *args, **kwargs):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            DataCommandsMixin().run_eda(*args, **kwargs)
+        return output.getvalue()
+
+    def reports(self):
+        return [
+            json.loads(path.read_text(encoding="utf-8"))
+            for path in sorted(Path("reports/eda").glob("*.json"))
+        ]
+
+    def test_numeric_target_without_task_type_prints_the_commands(self):
+        path = self.write("a.csv", "x,y\n" + "1,0\n2,1\n" * 4)
+        output = self.run_eda(str(path), target="y")
+        self.assertIn("PERINGATAN: target 'y' belum dianalisis", output)
+        self.assertIn("--target y --task-type classification", output)
+
+    def test_numeric_target_with_task_type_is_analyzed(self):
+        path = self.write("a.csv", "x,y\n" + "1,0\n2,1\n" * 4)
+        output = self.run_eda(str(path), target="y", task_type="classification")
+        self.assertNotIn("PERINGATAN", output)
+        self.assertEqual(
+            self.reports()[0]["target_analysis"]["details"]["class_distribution"],
+            {"0": 4, "1": 4},
+        )
+
+    def test_two_files_with_one_name_keep_two_reports(self):
+        self.run_eda(str(self.write("a/train.csv", "x\n1\n2\n")))
+        self.run_eda(str(self.write("b/train.csv", "x,z\n1,2\n2,3\n")))
+        self.assertEqual(
+            [item["dataset"]["columns"] for item in self.reports()], [1, 2]
+        )
+
+    def test_notebook_finds_the_report_of_a_semicolon_file(self):
+        path = self.write("d/wine.csv", '"a";"b"\n1;2\n2;3\n')
+        self.run_eda(str(path))
+        with patch.object(
+            NotebookGenerator, "_load_eda_report",
+            side_effect=NotebookGenerator._load_eda_report,
+        ) as loader:
+            notebook = NotebookGenerator("out").generate(path, target="b")
+        self.assertIn(report_prefix(path), str(loader.call_args[0][0]))
+        self.assertTrue(loader.call_args[0][0].is_file())
+        self.assertIn("sep=';'", Path(notebook["notebook_path"]).read_text(encoding="utf-8"))
+
+
+class TestReadableCharts(TemporaryFolder):
+    def test_heatmap_numbers_only_for_few_columns(self):
+        rng = np.random.default_rng(0)
+        for columns, annotated in ((4, True), (40, False)):
+            frame = pd.DataFrame(rng.normal(size=(30, columns))).add_prefix("c")
+            frame["constant"] = 0
+            with patch("src.eda.visualization.sns.heatmap") as heatmap:
+                EDAVisualizer(frame, "out").plot_correlation_heatmap()
+            self.assertEqual(heatmap.call_args.kwargs["annot"], annotated)
+            self.assertNotIn("constant", heatmap.call_args.args[0])
+
+    def target_chart(self, values, task_type=None):
+        """The labels of the bars, or None for a histogram."""
+        engine = EDAVisualizer(pd.DataFrame({"y": values}), "out")
+        with patch("src.eda.visualization.sns.histplot") as histogram, patch(
+            "src.eda.visualization.sns.barplot"
+        ) as bars:
+            engine.plot_target_distribution("y", target_task_type=task_type)
+        self.assertNotEqual(histogram.called, bars.called)
+        return bars.call_args.kwargs["x"] if bars.called else None
+
+    def test_continuous_target_is_a_histogram(self):
+        values = np.linspace(0, 1, 500)
+        self.assertIsNone(self.target_chart(values, "regression"))
+        self.assertIsNone(self.target_chart(values))
+
+    def test_classes_are_bars_in_number_order(self):
+        self.assertEqual(self.target_chart([10, 2, 1, 2]), ["1", "2", "10"])
+
+    def test_many_classes_show_the_most_frequent(self):
+        labels = self.target_chart(
+            [f"k{i}" for i in range(100)] + ["k99"], "classification"
+        )
+        self.assertEqual(len(labels), MAX_BARS)
+        self.assertIn("k99", labels)
+
+
+if __name__ == "__main__":
+    unittest.main()
