@@ -10,6 +10,13 @@ of different backbones helps; its output folder works as ``--run`` too:
     python -m src.vision.fold_finetune train --images Train --output runs/siglip2 --backbone siglip2 --same-folds-as runs/dinov2 --pretrained-policy allowed
     python -m src.vision.fold_finetune blend --runs runs/dinov2 runs/siglip2 --output runs/blend
 
+``clean`` lists training images whose label the run finds wrong. Training with
+that list leaves them out (or uses the new label a person filled in), while the
+score is still measured on every image with its original label:
+
+    python -m src.vision.fold_finetune clean --run runs/dinov2 --output changes.csv
+    python -m src.vision.fold_finetune train --images Train --output runs/dinov2_clean --same-folds-as runs/dinov2 --label-changes changes.csv --pretrained-policy allowed
+
 ``train`` takes the label from the folder name. Copies of one photo (rotated,
 mirrored, noisy) stay in one fold, see ``image_groups``. Only the last blocks of
 the backbone and a linear head are trained, for a fixed number of epochs, so the
@@ -382,12 +389,25 @@ def _read_folds(run):
         return list(csv.DictReader(handle))
 
 
-def _plan(output, images, classes, config, log, same_folds_as=None):
-    """Files, labels, groups and folds; read back when the run is continued."""
+def make_folds(files, labels, config, log=print):
+    """(group, fold) of every image; copies of one photo share a fold."""
     import numpy as np
     from sklearn.model_selection import StratifiedGroupKFold
 
     from src.vision.image_groups import group_images
+    groups = np.asarray(group_images(files, config.copy_threshold))
+    sizes = np.bincount(groups)
+    log(f"{int(sizes[sizes > 1].sum())} images are copies in {int((sizes > 1).sum())} groups")
+    folds = np.zeros(len(files), int)
+    splitter = StratifiedGroupKFold(config.folds, shuffle=True, random_state=config.seed)
+    for k, (_, held) in enumerate(splitter.split(files, labels, groups)):
+        folds[held] = k
+    return groups, folds
+
+
+def _plan(output, images, classes, config, log, same_folds_as=None):
+    """Files, labels, groups and folds; read back when the run is continued."""
+    import numpy as np
 
     path = output / "folds.csv"
     settings = json.loads(json.dumps({"config": asdict(config), "images": str(images),
@@ -422,13 +442,7 @@ def _plan(output, images, classes, config, log, same_folds_as=None):
         log(f"{len(files)} images {dict(Counter(labels))}; folds of {same_folds_as}")
     else:
         log(f"{len(files)} images {dict(Counter(labels))}; looking for copies of one photo ...")
-        groups = np.asarray(group_images(files, config.copy_threshold))
-        sizes = np.bincount(groups)
-        log(f"{int(sizes[sizes > 1].sum())} images are copies in {int((sizes > 1).sum())} groups")
-        folds = np.zeros(len(files), int)
-        splitter = StratifiedGroupKFold(config.folds, shuffle=True, random_state=config.seed)
-        for k, (_, held) in enumerate(splitter.split(files, labels, groups)):
-            folds[held] = k
+        groups, folds = make_folds(files, labels, config, log)
     for k in range(config.folds):
         absent = set(classes) - {y for y, f in zip(labels, folds) if f != k}
         if absent or not (folds == k).any():
@@ -446,8 +460,89 @@ def _plan(output, images, classes, config, log, same_folds_as=None):
     return [str(f) for f in files], labels, groups, folds, classes
 
 
+CHANGES_HEADER = ["file", "old_label", "new_label", "reason", "prob_old_label", "prob_suggested"]
+
+
+def run_clean(run, output, keep=(), min_confidence=0.8, max_share=0.1, log=print):
+    """Write the images whose label a model that never saw them finds wrong.
+
+    An image is listed when another class is predicted at least as surely as that
+    class is on average for its own images, and at least ``min_confidence``. At most
+    ``max_share`` of a class is listed, the least likely labels first, and nothing of
+    the classes in ``keep``. ``new_label`` stays empty: training leaves the image out.
+    """
+    import numpy as np
+    if not 0 < max_share < 1 or not 0 < min_confidence < 1:
+        raise ValueError("The confidence and the share must lie between 0 and 1.")
+    path = Path(run) / "out_of_fold.csv"
+    if not path.exists():
+        raise FileNotFoundError(f"The training in {run} is not finished.")
+    with path.open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    classes = [c.removeprefix("prob_") for c in rows[0] if c.startswith("prob_")]
+    if set(keep) - set(classes):
+        raise ValueError(f"Unknown class in --keep: {sorted(set(keep) - set(classes))}")
+    table = np.array([[float(r[f"prob_{c}"]) for c in classes] for r in rows])
+    y = np.array([classes.index(r["label"]) for r in rows])
+    usual = np.array([table[y == c, c].mean() for c in range(len(classes))])
+    predicted = table.argmax(1)
+    top, own = table.max(1), table[np.arange(len(y)), y]
+    suspect = (predicted != y) & (top >= np.maximum(usual[predicted], min_confidence))
+    listed = []
+    for c, name in enumerate(classes):
+        found = np.nonzero(suspect & (y == c))[0]
+        if name in keep:
+            log(f"{name}: {len(found)} suspects, all kept")
+            continue
+        chosen = found[np.argsort(own[found], kind="stable")][:int(max_share * (y == c).sum())]
+        log(f"{name}: {len(found)} suspects, {len(chosen)} listed of {(y == c).sum()} images")
+        listed += [[rows[i]["file"], name, "", f"model: looks like {classes[predicted[i]]}",
+                    f"{own[i]:.4f}", f"{top[i]:.4f}"] for i in chosen]
+    if Path(output).exists():
+        raise FileExistsError(f"The file exists already: {output}")
+    Path(output).parent.mkdir(parents=True, exist_ok=True)
+    _write_csv(output, CHANGES_HEADER, listed)
+    log(f"{len(listed)} images: {output}")
+    return listed
+
+
+def training_labels(files, labels, classes, changes):
+    """Labels to train on after ``changes`` (a CSV file); None leaves the image out."""
+    with Path(changes).open(encoding="utf-8-sig", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    if rows and not {"file", "old_label", "new_label"} <= set(rows[0]):
+        raise ValueError(f"{changes} needs the columns file, old_label and new_label.")
+    place, result = {str(f): i for i, f in enumerate(files)}, list(labels)
+    for row in rows:
+        i, new = place.get(row["file"]), (row["new_label"] or "").strip()
+        if i is None or labels[i] != row["old_label"]:
+            raise ValueError(f"{changes} does not fit these images: {row['file']}")
+        if new and new not in classes:
+            raise ValueError(f"Unknown new_label {new!r} in {changes}")
+        result[i] = new or None
+    return result
+
+
+def _apply_changes(output, files, labels, classes, changes, log):
+    """Training labels; the list is stored so that a continued run uses the same one."""
+    saved = output / "label_changes.csv"
+    started = any(output.glob("fold*.pt"))
+    content = Path(changes).read_bytes() if changes else None
+    if started and content != (saved.read_bytes() if saved.exists() else None):
+        raise ValueError(f"{output} was started with other label changes; use a new folder.")
+    if not changes:
+        return labels
+    result = training_labels(files, labels, classes, changes)
+    saved.write_bytes(content)
+    left_out = sum(v is None for v in result)
+    moved = sum(v not in (None, old) for v, old in zip(result, labels))
+    log(f"Label changes for training: {left_out} left out, {moved} relabelled. "
+        "The score uses the original labels.")
+    return result
+
+
 def run_train(images, output, config=None, classes=None, device="auto",
-              backbone_loader=load_backbone, log=print, same_folds_as=None):
+              backbone_loader=load_backbone, log=print, same_folds_as=None, label_changes=None):
     import copy
 
     import numpy as np
@@ -457,6 +552,8 @@ def run_train(images, output, config=None, classes=None, device="auto",
     files, labels, groups, folds, classes = _plan(
         output, images, classes, config, log, same_folds_as)
     y = np.array([classes.index(label) for label in labels])
+    used = _apply_changes(output, files, labels, classes, label_changes, log)
+    learned = np.array([-1 if label is None else classes.index(label) for label in used])
     source = None
     probabilities = np.zeros((len(y), len(classes)))
     for k in range(config.folds):
@@ -467,13 +564,15 @@ def run_train(images, output, config=None, classes=None, device="auto",
             log(f"Fold {k + 1}/{config.folds} is already trained")
             continue
         log(f"Fold {k + 1}/{config.folds}")
-        rest = np.nonzero(folds != k)[0]
+        rest = np.nonzero((folds != k) & (learned >= 0))[0]
+        if len(set(learned[rest])) < len(classes):
+            raise ValueError("The label changes leave a class without training images.")
         if source is None:
             source = backbone_loader(config.backbone)
             _same_version(output, source, write=True)
         torch.manual_seed(config.seed + k)
         model = build_model(copy.deepcopy(source), len(classes), config.unfreeze_blocks)
-        train_fold(model, Images([files[i] for i in rest], y[rest].tolist(),
+        train_fold(model, Images([files[i] for i in rest], learned[rest].tolist(),
                                  config.image_size, augment=True,
                                  normalization=model.normalization),
                    config, device, config.seed + k, log)
@@ -757,6 +856,14 @@ def main(argv=None):
     t.add_argument("--seed", type=int, default=d.seed)
     t.add_argument("--same-folds-as", metavar="RUN",
                    help="use the folds of this run; needed to blend the two later")
+    t.add_argument("--label-changes", metavar="CSV",
+                   help="file of clean: images to leave out of training or to relabel")
+    e = commands.add_parser("clean", help="list training images whose label looks wrong")
+    e.add_argument("--run", required=True, help="output folder of train")
+    e.add_argument("--output", required=True, help="new CSV file")
+    e.add_argument("--keep", nargs="+", default=[], help="classes of which nothing is listed")
+    e.add_argument("--min-confidence", type=float, default=0.8)
+    e.add_argument("--max-share", type=float, default=0.1, help="largest share listed per class")
     b = commands.add_parser("blend", help="find the best average of finished runs")
     b.add_argument("--runs", nargs="+", required=True, help="output folders of train")
     b.add_argument("--output", required=True, help="new folder, usable as --run of predict")
@@ -783,6 +890,9 @@ def main(argv=None):
         if a.command == "blend":
             run_blend(a.runs, a.output)
             return 0
+        if a.command == "clean":
+            run_clean(a.run, a.output, a.keep, a.min_confidence, a.max_share)
+            return 0
         common = {"backbone": BACKBONES.get(a.backbone, a.backbone),
                   "unfreeze_blocks": a.unfreeze_blocks, "image_size": a.image_size,
                   "batch_size": a.batch_size, "num_workers": a.workers}
@@ -795,7 +905,8 @@ def main(argv=None):
             run_train(a.images, a.output, FoldConfig(
                 folds=a.folds, epochs=a.epochs, copy_threshold=a.copy_threshold,
                 seed=a.seed, **common), a.classes, a.device,
-                      backbone_loader=loader, same_folds_as=a.same_folds_as)
+                      backbone_loader=loader, same_folds_as=a.same_folds_as,
+                      label_changes=a.label_changes)
             save_permission(a.output, permission)
         else:
             run_predict(a.images, a.output, a.sample, a.run, a.checkpoints, a.classes,

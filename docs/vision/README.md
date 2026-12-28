@@ -23,6 +23,7 @@ The Vision subsystem supports image dataset inspection, annotation validation, t
 | `model_recommender.py` | Candidate recommendations based on task, runtime, hardware, readiness, and pretrained policy |
 | `classification_baseline.py` | Classification baseline from a split manifest, compared with the majority class |
 | `fold_finetune.py` | K-fold fine-tuning of DINOv2, DINOv3 or SigLIP 2, blending, submission |
+| `submission_rounds.py` | Daily rounds on top of `fold_finetune.py`: one change each, kept only when it helps |
 | `panoptic.py` | COCO RLE, panoptic annotations, Panoptic Quality, submission check |
 | `panoptic_finetune.py` | K-fold fine-tuning of SegFormer or UPerNet for panoptic segmentation |
 | `image_groups.py` | Groups copies of one photo (rotated, mirrored, noisy) for a split without leaks |
@@ -124,6 +125,41 @@ python -m src.vision.fold_finetune predict --run runs\blend --images Test --samp
 - `blend` scores every average of 2 to 5 runs and each run alone, and keeps the best. If
   averaging does not help, the submission uses one run.
 - The score "chosen on other folds" is the fair one; the table is slightly optimistic.
+
+### Noisy labels
+
+```powershell
+python -m src.vision.fold_finetune clean --run runs\dinov2 --output changes.csv --keep Lainnya
+python -m src.vision.fold_finetune train --images Train --output runs\dinov2_clean --same-folds-as runs\dinov2 --label-changes changes.csv --pretrained-policy allowed
+```
+
+- `clean` lists images that a model which never saw them surely puts in another class, at most
+  10% of a class. `--keep` protects a class. The original files and labels do not change.
+- An empty `new_label` leaves the image out of training. A person can fill in a class, or delete the row.
+- The score still uses every image with its original label, so both runs can be compared.
+- The list comes from models that saw the other folds, so the score of the cleaned run is slightly
+  optimistic. A leaderboard, or the practice test set below, decides.
+
+### Submission rounds
+
+`submission_rounds.py` runs `fold_finetune` round after round. Each round changes one thing (cleaned
+labels, larger images, more trained blocks, more epochs, a larger model, then extra seeds) and keeps
+it only when the out-of-fold macro F1 rises by 0.001.
+
+```powershell
+python -m src.vision.submission_rounds prepare --train Train --test Test --sample sample_submission.csv --classes Aman Rusak Lainnya --work runs\rounds
+python -m src.vision.submission_rounds next --work runs\rounds --track dinov2 --pretrained-policy allowed
+python -m src.vision.submission_rounds next --work runs\rounds --track siglip2 --pretrained-policy allowed
+python -m src.vision.submission_rounds blend --work runs\rounds
+python -m src.vision.submission_rounds status --work runs\rounds
+```
+
+- Without `--test`, `prepare` puts a fifth of the train images aside. `status` shows the score on
+  30% of them as "public"; `--reveal-private` shows the rest. Look at that once, at the end.
+- The same `next` command continues an interrupted round. Out of GPU memory: lower `--batch-size`.
+- `decide --trial NAME --use yes` (or `no`) overrules the choice.
+- With two computers, run `prepare` once, copy the work folder to the same relative path on the
+  other one, and copy it back without `*.pt` before `blend`. Each track has its own files.
 
 ### Panoptic segmentation (Panoptic Quality)
 
