@@ -2,8 +2,9 @@
 
 Every prompt is a node. It is linked to the prompt before it, to the files it
 names, to the tools the agent used, to the files its output names, and to a
-topic when another prompt uses the same word. The graph lives in memory and
-covers the current session only.
+topic when another prompt uses the same word. A prompt that continues earlier
+work is linked to that work instead of the prompt before it.
+``src.tui.graph_store`` keeps the graphs.
 """
 
 import math
@@ -19,19 +20,21 @@ COLORS = {"chat": "#6ea8fe", "agent": "#b692f6", "command": "#e8a87c", "file": "
           "topic": "#d0d0d0"}
 LEGEND = (("agent", "agent"), ("chat", "kode"), ("command", "perintah"), ("file", "file"), ("tool", "tool"),
           ("topic", "topik"))
-MAX_PROMPTS = 25                # older prompts leave the graph
+MAX_PROMPTS = 25                # older prompts leave the graph, except the first
 MAX_OUTPUT_FILES = 5
 MIN_WORD = 4
 STOP_WORDS = frozenset("""
     yang untuk dengan dari pada adalah atau juga akan bisa dapat sudah belum tidak bukan jangan agar supaya karena
     kalau jika maka saja lalu kemudian setelah sebelum antara dalam seperti lebih paling sangat semua setiap beberapa
     apakah bagaimana mengapa kenapa kapan dimana mana siapa berapa tolong coba buat buatkan jelaskan berikan tampilkan
+    lanjutkan lanjutin lanjut continue tambah tambahkan
     lihat cari kasih saya kamu anda kita kami mereka itulah inilah tersebut tadi sekarang lagi masih hanya cara yaitu
     this that these those with from into have does what when where which while about there their then than them your
     will would could should please make show tell give explain create using used some more most only also just like
 """.split())
 _QUOTED = re.compile(r'"([^"\n]+)"' + r"|'([^'\n]+)'")
 _FILE = re.compile(r"[^\\/]\.[A-Za-z][A-Za-z0-9]{1,6}$")
+_CODE_RUN = re.compile(r"^Skrip\s*:.*[\\/]([\w-]+)[\\/]script\.py\s*$", re.MULTILINE)     # printed by /code
 _WORD = re.compile(r"[^\W\d_]{%d,}" % MIN_WORD)
 
 
@@ -68,25 +71,43 @@ class SessionGraph:
 
     def __init__(self, root="."):
         self.root = root
-        self.clear()
-
-    def clear(self):
-        self.prompts = []               # {"id", "kind", "text", "links": [(kind, key, label)]}
+        self.prompts = []               # {"id", "kind", "text", "links": [(kind, key, label)], "parent": id, "runs": [/code folder]}
         self.nodes, self.edges, self.places = {}, [], {}
         self.heat = 0.0
 
     # ------------------------------------------------------------ content
-    def add_prompt(self, number, text, kind):
+    def restore(self, prompts):
+        """Take over saved prompts; KeyError or TypeError when they are not complete."""
+        self.prompts = [{"id": str(p["id"]), "kind": p["kind"] if p["kind"] in COLORS else "command", "text": str(p["text"]),
+                         "links": [(str(kind), str(key), str(label)) for kind, key, label in p["links"] if kind in COLORS],
+                         "parent": p["parent"], "runs": list(p["runs"])} for p in prompts]
+        self._build()
+
+    def add_prompt(self, number, text, kind, parent=None):
+        """``parent`` is the prompt that this one continues; without it that is the one before."""
         links = [self._file(path) for path in find_paths(text)]
-        self.prompts.append({"id": f"prompt:{number}", "kind": kind, "text": text, "links": links})
-        self.prompts = self.prompts[-MAX_PROMPTS:]
+        self.prompts.append({"id": f"prompt:{number}", "kind": kind, "text": text, "links": links, "parent": parent, "runs": []})
+        if len(self.prompts) > MAX_PROMPTS:
+            del self.prompts[1]
+        self._build()
+
+    def _prompt(self, number):
+        return next((p for p in self.prompts if p["id"] == f"prompt:{number}"), None)
+
+    def add_files(self, number, paths, run):
+        """The files of a /code run that was made elsewhere."""
+        prompt = self._prompt(number)
+        prompt["links"] += [link for link in dict.fromkeys(map(self._file, paths)) if link not in prompt["links"]]
+        prompt["runs"].append(run)
         self._build()
 
     def add_result(self, number, output, tools=()):
         """What came back: tools of the agent, and files that really exist."""
-        prompt = next((p for p in self.prompts if p["id"] == f"prompt:{number}"), None)
+        prompt = self._prompt(number)
         if prompt is None:
             return
+        if prompt["text"].startswith("/code"):
+            prompt["runs"] += [run for run in _CODE_RUN.findall(output) if run not in prompt["runs"]]
         links = [("tool", name, name) for name in tools]
         output = re.sub(r"^\[(?:model|run_log|agent)\].*$", "", output, flags=re.MULTILINE)    # notes about the program itself
         files = [self._file(path) for path in find_paths(output)[:200]]
@@ -94,9 +115,12 @@ class SessionGraph:
         prompt["links"] += [link for link in dict.fromkeys(links) if link not in prompt["links"]]
         self._build()
 
+    @staticmethod
+    def full_path(root, path):
+        return os.path.normpath(os.path.join(root, os.path.expanduser(path)))
+
     def _file(self, path):
-        full = os.path.normpath(os.path.join(self.root, os.path.expanduser(path)))
-        return "file", full, re.split(r"[\\/]", path.rstrip("\\/"))[-1] or path
+        return "file", self.full_path(self.root, path), re.split(r"[\\/]", path.rstrip("\\/"))[-1] or path
 
     def _build(self):
         nodes, edges = {}, []
@@ -104,7 +128,8 @@ class SessionGraph:
         for index, prompt in enumerate(self.prompts):
             nodes[prompt["id"]] = {"kind": prompt["kind"], "label": _short(prompt["text"]), "title": prompt["text"]}
             if index:
-                edges.append((self.prompts[index - 1]["id"], prompt["id"]))
+                before = prompt["parent"] if prompt["parent"] in nodes else self.prompts[index - 1]["id"]
+                edges.append((before, prompt["id"]))
             links = prompt["links"] + [("topic", w, w) for w in sorted(_words(prompt["text"])) if counted[w] > 1]
             for kind, key, label in links:
                 node = f"{kind}:{os.path.normcase(key) if kind == 'file' else key}"
@@ -313,6 +338,14 @@ class GraphPanel(Widget):
 
     def _room(self):
         return self.content_size.width, max(3, self.content_size.height - self.DETAIL - 3)
+
+    def open(self, graph):
+        """Show another graph."""
+        if graph is not self.graph:
+            self.graph = graph
+            graph.heat = 1.0
+            self.view.reset()
+        self.show()
 
     def show(self, node=None):
         self.chosen = node

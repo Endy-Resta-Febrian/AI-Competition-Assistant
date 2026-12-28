@@ -19,6 +19,7 @@ from src.tui.app import AssistantApp
 from src.tui.client import EventReader
 from src.tui.engine import commands
 from src.tui.graph import GraphPanel, SessionGraph, View, draw, find_paths
+from src.tui.graph_store import GraphStore, continued_run
 from src.tui.output import clean, picture
 from src.tui.widgets import Card, Entries, Turn, duration
 from src.ui import chat
@@ -50,6 +51,14 @@ print("menerima", line, flush=True)
 if line.startswith("/eda"):
     pathlib.Path("jalan.txt").write_text("x")
     time.sleep(60)
+if line.startswith("/code"):
+    runs = pathlib.Path("artifacts/code")
+    run = runs / f"run_{len(list(runs.glob('*'))) + 1}"
+    run.mkdir(parents=True)
+    (run / "run.json").write_text('{"request": "x", "tables": {"train": "data/hasil.csv"}}')
+    (run / "script.py").write_text("")
+    (run / "output.txt").write_text("")
+    print("Skrip      :", run.resolve() / "script.py")
 print("ditulis: data/hasil.csv")
 """
 
@@ -154,6 +163,56 @@ class TestGraph(unittest.TestCase):
         for x, y in graph.cells(40, 20).values():
             self.assertTrue(0 <= x < 40 and 0 <= y < 20)
 
+    def run_folder(self, root, name, request, before=None):
+        folder = root / "artifacts" / "code" / name
+        folder.mkdir(parents=True)
+        settings = {"request": request, "tables": {"train": str(root / "a.csv")}}
+        if before:
+            settings["continued_from"] = str(before)
+        (folder / "run.json").write_text(json.dumps(settings), encoding="utf-8")
+        for file in ("script.py", "output.txt"):
+            (folder / file).write_text("", encoding="utf-8")
+        return folder
+
+    def test_which_code_run_is_continued(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            runs = root / "artifacts" / "code"
+            self.assertIsNone(continued_run("lanjutkan, tambah fitur", runs))
+            old, new = self.run_folder(root, "1_a", "buat"), self.run_folder(root, "2_b", "lain")
+            os.utime(old / "output.txt", (1, 1))
+            for text, expected in (("lanjutkan, tambah fitur", new), ("--rounds 2 lanjutkan tambah", new), ("--continue tambah", new),
+                                   ('--from "1_a" pakai mae', old), ("--from tidak_ada x", None), ("--train a.csv lanjutkan", None),
+                                   ("--sample-only lanjutkan", new), ("buat model", None), ("", None)):
+                self.assertEqual(continued_run(text, runs), expected, text)
+
+    def test_runs_that_no_graph_has_are_added_with_the_runs_before_them(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            first = self.run_folder(root, "1_a", "buat model")
+            second = self.run_folder(root, "2_b", "tambah fitur", first)
+            store = GraphStore(root)
+            graph, parent = store.with_run(second, store.new())
+            self.assertEqual([p["text"] for p in graph.prompts], ["/code buat model", "/code tambah fitur"])
+            self.assertEqual(parent, graph.prompts[1]["id"])
+            self.assertIn((graph.prompts[0]["id"], parent), graph.edges)
+            store.save(graph)
+
+            third = self.run_folder(root, "3_c", "ulang", second)
+            (root / "artifacts" / "terminal_graphs" / "rusak.json").write_text("{", encoding="utf-8")
+            store = GraphStore(root)            # as after a restart
+            other = store.new()
+            other.add_prompt(1, "halo", "agent")
+            again, _ = store.with_run(third, other)
+            self.assertEqual((again.name, len(again.prompts), len(other.prompts)), (graph.name, 3, 1))
+
+    def test_a_full_graph_keeps_its_first_prompt_and_its_links(self):
+        graph = SessionGraph()
+        for i in range(40):
+            graph.add_prompt(i, "x", "chat", parent="prompt:0" if i == 39 else None)
+        self.assertEqual([graph.prompts[0]["id"], graph.prompts[-1]["id"]], ["prompt:0", "prompt:39"])
+        self.assertIn(("prompt:0", "prompt:39"), graph.edges)
+        self.assertNotIn(("prompt:38", "prompt:39"), graph.edges)
 
     def test_zoom_keeps_the_place_under_the_mouse(self):
         view = View()
@@ -236,7 +295,7 @@ class TestView(unittest.IsolatedAsyncioTestCase):
             turn = await self.send(pilot, "halo", wait=False)
             # The graph follows at once, before the answer is there.
             self.assertTrue(self.app.query_one(GraphPanel).display)
-            self.assertIn("prompt:1", self.app.graph.nodes)
+            self.assertIn(f"prompt:{turn.node}", self.app.graph.nodes)
             await self.until(pilot, lambda: self.app.turn is None)
             self.assertEqual(turn.messages[0]["text"], f"**{AGENT}** menjawab")
             self.assertEqual(self.server.loaded, {AGENT})
@@ -300,6 +359,40 @@ class TestView(unittest.IsolatedAsyncioTestCase):
             card = (await self.send(pilot, "/inspect data/hasil.csv")).query_one(Card)
             await pilot.press("escape")
             await self.until(pilot, lambda: card.state == "closed")
+
+    async def run_card(self, pilot, text):
+        turn = await self.send(pilot, text)
+        card = turn.query_one(Card)
+        card.shown_at -= 5
+        await pilot.press("enter")
+        await self.until(pilot, lambda: card.state == "done")
+        return turn
+
+    async def test_continued_code_goes_to_the_graph_of_the_first_run(self):
+        async with self.app.run_test(size=(140, 40)) as pilot:
+            first = await self.run_card(pilot, "/code --train data/hasil.csv buat model")
+            await self.send(pilot, "halo")
+            again = await self.run_card(pilot, "/code lanjutkan, tambah fitur")
+            graph = self.app.graph
+            self.assertIn((f"prompt:{first.node}", f"prompt:{again.node}"), graph.edges)
+            self.assertEqual([p["runs"] for p in graph.prompts], [["run_1"], [], ["run_2"]])
+            await self.send(pilot, "/clear")
+            self.assertEqual(self.app.graph.prompts, [])
+
+        self.app = AssistantApp(self.repo, worker_argv=self.app.worker_argv)
+        async with self.app.run_test(size=(140, 40)) as pilot:
+            await self.send(pilot, "obrolan lain")
+            other = self.app.graph
+            turn = await self.send(pilot, "/code lanjutkan, pakai mae")
+            self.assertEqual((self.app.graph.name, len(self.app.graph.prompts), len(other.prompts)), (graph.name, 4, 1))
+            self.assertIs(self.app.query_one(GraphPanel).graph, self.app.graph)
+            self.assertIn((f"prompt:{again.node}", f"prompt:{turn.node}"), self.app.graph.edges)
+
+        # The first prompt of a new start also finds its graph by a file it names.
+        self.app = AssistantApp(self.repo, worker_argv=self.app.worker_argv)
+        async with self.app.run_test(size=(140, 40)) as pilot:
+            await self.send(pilot, "/read data/hasil.csv")
+            self.assertEqual((self.app.graph.name, len(self.app.graph.prompts)), (graph.name, 5))
 
     async def test_a_running_command_can_be_stopped_and_does_not_block_the_chat(self):
         async with self.app.run_test(size=(140, 40)) as pilot:
@@ -384,10 +477,10 @@ class TestView(unittest.IsolatedAsyncioTestCase):
             await pilot.press("ctrl+home")
             self.assertEqual((panel.view.zoom, panel.view.x, panel.view.y), (1, 0, 0))
             panel.graph.settle(999)
-            x, y = panel.graph.cells(*panel._room())["prompt:1"]
+            x, y = panel.graph.cells(*panel._room())[f"prompt:{self.app.query(Turn).first().node}"]
             corner = panel.content_region.offset - panel.region.offset
             await pilot.click(GraphPanel, offset=(x + corner.x, y + 1 + corner.y))
-            self.assertEqual(panel.chosen, "prompt:1")
+            self.assertEqual(panel.chosen, f"prompt:{self.app.query(Turn).first().node}")
 
 
 if __name__ == "__main__":

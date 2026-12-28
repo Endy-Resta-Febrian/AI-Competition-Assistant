@@ -170,6 +170,7 @@ class Turn(Vertical):
         super().__init__(classes="turn")
         self.number, self.line, self.mode = number, line, mode
         self.raw, self.messages = "", []
+        self.graph, self.node = None, None      # where the prompt is in the graph
         self.began = time.monotonic()
 
     def compose(self) -> ComposeResult:
