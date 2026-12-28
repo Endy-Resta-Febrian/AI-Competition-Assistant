@@ -27,6 +27,7 @@ STOP_WORDS = frozenset("""
     yang untuk dengan dari pada adalah atau juga akan bisa dapat sudah belum tidak bukan jangan agar supaya karena
     kalau jika maka saja lalu kemudian setelah sebelum antara dalam seperti lebih paling sangat semua setiap beberapa
     apakah bagaimana mengapa kenapa kapan dimana mana siapa berapa tolong coba buat buatkan jelaskan berikan tampilkan
+    lanjutkan lanjutin lanjut continue tambah tambahkan
     lihat cari kasih saya kamu anda kita kami mereka itulah inilah tersebut tadi sekarang lagi masih hanya cara yaitu
     this that these those with from into have does what when where which while about there their then than them your
     will would could should please make show tell give explain create using used some more most only also just like
