@@ -43,8 +43,11 @@ MAX_CLASSES_GUESS = 20      # an integer target with more values than this is a 
 BINARY = ("accuracy", "f1", "macro_f1", "roc_auc", "average_precision", "log_loss")
 MULTICLASS = ("accuracy", "macro_f1", "micro_f1", "weighted_f1", "log_loss")
 REGRESSION = ("rmse", "mae", "mse", "r2", "mape")
+LOG_METRIC = "rmsle"        # RMSE of the logarithm: the models learn log(1 + target)
+LOG_NAMES = (LOG_METRIC, "rmse_log", "log_rmse", "root_mean_squared_log_error")
+MAX_LOG = 50.0              # a wild prediction of a linear model must stay a finite number
 
-_run = {"tables": {}, "target": None, "id_column": None, "output": None, "sample": None, "deadline": None}
+_run = {"tables": {}, "target": None, "id_column": None, "output": None, "sample": None, "deadline": None, "answers": None}
 SAMPLE_IMPROVE = (20, 3)    # seconds and trials of improve() on the sample: only to see that the script works
 
 
@@ -52,7 +55,7 @@ def configure(settings, output, sample=None, seconds=None):
     """Called by run_script before the script starts; not for the script itself. The script is stopped after ``seconds``."""
     _run.update(tables=dict(settings["tables"]), target=settings.get("target"),
                 id_column=settings.get("id_column"), output=Path(output), sample=sample,
-                deadline=time.monotonic() + seconds if seconds else None)
+                deadline=time.monotonic() + seconds if seconds else None, answers=None)
 
 
 # ---------------------------------------------------------------- reading
@@ -85,6 +88,8 @@ def load(name):
     if name not in _run["tables"]:
         raise ValueError(f"Tabel '{name}' tidak diberikan. Tabel yang ada: {sorted(_run['tables'])}")
     frame = read_table(_run["tables"][name])
+    if name == "train" and _run["target"] in frame.columns:
+        _run["answers"] = frame[_run["target"]].copy()      # as they are in the file, before the script changes them
     if _run["sample"] and name == "train":
         frame = _sample_rows(frame, _run["target"], _run["sample"])
     elif _run["sample"] and name == "test":
@@ -93,6 +98,32 @@ def load(name):
 
 
 # ---------------------------------------------------------------- features
+def _file_columns(name):
+    path = Path(_run["tables"][name])
+    if path.suffix.lower() == ".csv":
+        return list(pd.read_csv(path, encoding="utf-8-sig", nrows=0).columns)
+    return list(read_table(path).columns)
+
+
+def _answer_columns(train, target, keep):
+    """{column: reason} for columns that hold the answer, for example the price next to a new column with its log."""
+    found = {}
+    if {"train", "test"} <= set(_run["tables"]):
+        in_test = _file_columns("test")
+        found = {c: "tidak ada di data test" for c in _file_columns("train") if c not in in_test and c not in keep}
+    if _run["target"] is not None:
+        found[_run["target"]] = "ini kolom jawaban aslinya"
+    answers = train[target]
+    if pd.api.types.is_numeric_dtype(answers) and answers.nunique() > MAX_CLASSES_GUESS:
+        ranks = answers.rank()
+        for column in train.select_dtypes("number").columns:
+            if column not in found and column not in keep and train[column].nunique() > MAX_CLASSES_GUESS:
+                if abs(ranks.corr(train[column].rank())) > 0.999999:
+                    found[column] = "urutannya sama persis dengan target, jadi membocorkan jawaban"
+    found.pop(target, None)
+    return {column: reason for column, reason in found.items() if column in train.columns}
+
+
 class _Features:
     """Which columns are used and as what; learned from the training table, applied to every table."""
 
@@ -218,13 +249,17 @@ def _metric(name, task, n_classes):
         found = EvaluationMetricRegistry().resolve(name)
     except ValueError:
         found = name
+    if task == "regression" and found in LOG_NAMES:
+        return LOG_METRIC
+    if task == "regression":
+        allowed = (*allowed, LOG_METRIC)
     if found not in allowed:
         raise ValueError(f"Metrik '{name}' tidak bisa dipakai untuk data ini. Pilihan: {list(allowed)}")
     return found
 
 
 def _lower_is_better(metric):
-    return metric in ("rmse", "mae", "mse", "mape", "log_loss")
+    return metric in ("rmse", "mae", "mse", "mape", "log_loss", LOG_METRIC)
 
 
 def _measure(task, y, prediction, n_classes):
@@ -348,6 +383,7 @@ class FittedModel:
         """Predicted values or class labels, in the row order of ``frame``."""
         raw = self._raw(frame)
         if self._problem.task == "regression":
+            raw = self._problem.original_scale(raw)
             return pd.Series(raw, index=frame.index, name=self._problem.target)
         labels = np.asarray(self._problem.labels, dtype=object)[raw.argmax(axis=1)]
         return pd.Series(labels, index=frame.index, name=self._problem.target).infer_objects()
@@ -360,11 +396,15 @@ class FittedModel:
 
 
 class _Problem:
-    def __init__(self, train, target, task, ignore, keep):
+    def __init__(self, train, target, task, ignore, keep, log=False):
         if target not in train.columns:
             raise ValueError(f"Target '{target}' tidak ada di data. Kolom yang ada: {list(train.columns)}")
-        self.target = target
+        self.target, self.log = target, log
         self.notes = []
+        for column, reason in _answer_columns(train, target, keep).items():
+            if column not in ignore:
+                self.notes.append(f"Kolom '{column}' tidak dipakai: {reason}")
+                ignore = [*ignore, column]
         train = train.loc[train[target].notna()].reset_index(drop=True)
         self.task = task or self._guess_task(train[target])
         if self.task not in ("classification", "regression"):
@@ -378,6 +418,10 @@ class _Problem:
         else:
             self.labels = []
             y = pd.to_numeric(train[target]).astype(float)
+            if log:
+                if (y < 0).any():
+                    raise ValueError(f"Metrik {LOG_METRIC} butuh target yang tidak negatif. Pakai metric='rmse'.")
+                y = np.log1p(y)
         self.n_classes = len(self.labels)
         self.train = train
         self.features = _Features(train, target, ignore, keep)
@@ -480,7 +524,14 @@ class _Problem:
             splitter = KFold(folds, shuffle=True, random_state=SEED) if groups is None else GroupKFold(folds)
         return list(splitter.split(self.X, self.y, groups))
 
+    def original_scale(self, values):
+        return np.expm1(np.clip(values, 0, MAX_LOG)) if self.log else values
+
     def measure(self, fold, raw):
+        if self.log:
+            y = self.y.iloc[self.folds[fold][1]].to_numpy()
+            on_log = _measure(self.task, y, np.clip(raw, 0, MAX_LOG), 0)["rmse"]
+            return {LOG_METRIC: on_log, **_measure(self.task, np.expm1(y), self.original_scale(raw), 0)}
         return _measure(self.task, self.y.iloc[self.folds[fold][1]].to_numpy(), raw, self.n_classes)
 
     def run_folds(self, name, model, params=None, stop=None):
@@ -537,7 +588,8 @@ def cross_validate(train, target, models=None, metric=None, folds=5, task=None, 
         raise ValueError(f"Kolom waktu '{time_column}' tidak ada di data. Kolom yang ada: {list(train.columns)}")
     if time_column is not None and group_column is not None:
         raise ValueError("Pilih salah satu: group_column atau time_column.")
-    problem = _Problem(train, target, task, ignore, keep)
+    log = metric in LOG_NAMES
+    problem = _Problem(train, target, task or ("regression" if log else None), ignore, keep, log)
     metric = _metric(metric, problem.task, problem.n_classes)
     candidates = _models(problem.task, models, problem.n_classes)
     problem.tunable = set() if isinstance(models, dict) else set(candidates)     # own models are only blended
@@ -595,6 +647,19 @@ def save_table(frame, name):
     print(f"Tabel ditulis: {path.name} ({len(frame)} baris)")
 
 
+def _check_scale(numbers):
+    """A script that trained on the log of the target must turn its predictions back."""
+    answers = _run["answers"]
+    if answers is None or numbers.shape[1] != 1 or not pd.api.types.is_numeric_dtype(answers):
+        return
+    answers = answers.dropna()
+    middle, low, high = float(numbers.iloc[:, 0].median()), answers.min(), answers.max()
+    if answers.nunique() > MAX_CLASSES_GUESS and low >= 0 and middle < low and middle <= np.log1p(high) + 1:
+        raise ValueError(f"Prediksi (tengah {middle:.4g}) tampak masih dalam skala log, padahal target '{_run['target']}' "
+                         f"antara {low:.4g} dan {high:.4g}. Jangan mengubah target sendiri: pakai kit.cross_validate("
+                         f"train, target='{_run['target']}', metric='{LOG_METRIC}'), lalu predict() langsung.")
+
+
 def save_submission(predictions, id_column=None, prediction_column=None):
     """Write submission.csv from predictions in the row order of the test table.
 
@@ -626,6 +691,7 @@ def save_submission(predictions, id_column=None, prediction_column=None):
     numbers = values.select_dtypes("number")
     if not np.isfinite(numbers.to_numpy(dtype=float)).all():
         raise ValueError("Prediksi punya nilai tak hingga.")
+    _check_scale(numbers)
     submission = pd.concat([test[[id_column]].reset_index(drop=True), values], axis=1)
 
     if has_format:
