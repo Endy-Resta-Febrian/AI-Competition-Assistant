@@ -19,7 +19,9 @@ Perintah:
   /dataset-intelligence PATH --target COLUMN --task-type TYPE
                               TYPE: classification atau regression
 
-  /eda PATH --target COLUMN   Menjalankan EDA dengan target
+  /eda PATH --target COLUMN [--task-type TYPE]
+                              Menjalankan EDA dengan target; TYPE wajib
+                              untuk target berupa angka
 
   /regression PATH --target COLUMN
 
@@ -93,7 +95,7 @@ Contoh:
 
   /eda dataset.csv
 
-  /eda dataset.csv --target income
+  /eda dataset.csv --target income --task-type regression
      /dataset-intelligence dataset.csv
      /dataset-intelligence dataset.csv --target label --task-type classification
 

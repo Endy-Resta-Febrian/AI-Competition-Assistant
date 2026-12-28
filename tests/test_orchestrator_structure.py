@@ -30,7 +30,7 @@ class StructureTests(unittest.TestCase):
     def test_arguments_keep_quoted_windows_paths(self):
         self.assertEqual(parse_regression(r'"D:\a b\c.csv" --target y'),
                          (r"D:\a b\c.csv", "y"))
-        self.assertEqual(parse_eda("a.csv"), ("a.csv", None))
+        self.assertEqual(parse_eda("a.csv"), ("a.csv", None, None))
         self.assertEqual(
             parse_dataset_intelligence("a.csv --task-type Regression"),
             ("a.csv", None, "regression"))

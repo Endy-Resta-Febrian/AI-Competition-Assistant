@@ -6,12 +6,25 @@ import pandas as pd
 
 from src.cleaning.preprocessing import RegressionPreprocessor
 from src.competition.workflow import DACCompetitionWorkflow
+from src.dataset.csv_reader import read_dataset_csv, report_prefix
 from src.dataset.inspector import inspect_csv, inspect_directory
 from src.dataset.intelligence import DatasetIntelligencePipeline
 from src.eda.pipeline import EDAPipeline
 from src.evaluation.final_evaluation import RegressionFinalEvaluator
 from src.evaluation.model_selection import RegressionModelSelector
 from src.technical_evaluation.workflow import TechnicalEvaluationWorkflow
+
+
+def _read_for_analysis(path, target, task_type):
+    """The CSV, with a line on the screen for anything read differently."""
+    dataframe, delimiter, codes = read_dataset_csv(
+        path, numeric_columns=[target] if task_type == "regression" else []
+    )
+    if delimiter != ",":
+        print(f"Pemisah kolom : {delimiter!r}")
+    if codes:
+        print(f"Dibaca sebagai kode (berawalan nol): {', '.join(codes)}")
+    return dataframe
 
 
 class DataCommandsMixin:
@@ -30,7 +43,7 @@ class DataCommandsMixin:
         for key, value in result.items():
             print(f"{key}: {value}")
 
-    def run_eda(self, file_path, target=None):
+    def run_eda(self, file_path, target=None, task_type=None):
         path = Path(file_path).expanduser()
 
         if not path.is_file():
@@ -41,10 +54,7 @@ class DataCommandsMixin:
 
         print("\nMembaca dataset...")
 
-        dataframe = pd.read_csv(
-            path,
-            encoding="utf-8-sig"
-        )
+        dataframe = _read_for_analysis(path, target, task_type)
 
         if target is not None and target not in dataframe.columns:
             raise ValueError(
@@ -58,7 +68,8 @@ class DataCommandsMixin:
             dataframe=dataframe,
             target=target,
             output_dir="reports/eda",
-            prefix=path.stem
+            prefix=report_prefix(path),
+            task_type=task_type,
         )
 
         results = pipeline.run()
@@ -73,6 +84,22 @@ class DataCommandsMixin:
             f"{results['visualizations']['total_files']}"
         )
         print(f"Report        : {results['report_path']}")
+
+        analysis = results["target_analysis"]
+        if analysis is not None and not analysis["available"]:
+            print(f"\nPERINGATAN: target '{target}' belum dianalisis.")
+            if analysis["task_type"] is None:
+                print(
+                    "Jenis task tidak dapat ditentukan otomatis. "
+                    "Jalankan ulang dengan salah satu:"
+                )
+                for option in ("classification", "regression"):
+                    print(
+                        f'  /eda "{file_path}" --target {target} '
+                        f"--task-type {option}"
+                    )
+            else:
+                print(analysis["details"]["warning"])
 
     def run_dataset_intelligence(
         self,
@@ -92,10 +119,7 @@ class DataCommandsMixin:
 
         print("\nMembaca dataset untuk Dataset Intelligence...")
 
-        dataframe = pd.read_csv(
-            path,
-            encoding="utf-8-sig",
-        )
+        dataframe = _read_for_analysis(path, target, task_type)
 
         if target is not None and target not in dataframe.columns:
             raise ValueError(
@@ -110,7 +134,7 @@ class DataCommandsMixin:
             target=target,
             task_type=task_type,
             output_dir=Path("reports/dataset_intelligence"),
-            prefix=path.stem,
+            prefix=report_prefix(path),
         )
 
         results = pipeline.run()
