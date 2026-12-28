@@ -57,8 +57,14 @@ class Improved:
     seconds: float
 
 
+def model_of(name):
+    """"ridge" for "ridge+stepwise", the same model on chosen features."""
+    return name.partition("+")[0]
+
+
 def settings_for(name, metric, count, seed):
     """Up to ``count`` different random settings for a model of the project."""
+    name = model_of(name)
     space = dict(SPACES.get(name, {}))
     if not space:
         return []
@@ -113,7 +119,7 @@ def improve(problem, runs, metric, lower_is_better, seconds, max_trials=MAX_TRIA
     chooser = _Chooser(problem, metric, lower_is_better)
     folds = range(len(problem.folds))
     kept = {name: [run] for name, run in runs.items()}
-    plans = {name: settings_for(name, metric, max_trials, seed) if name in problem.tunable else [] for name in runs}
+    plans = {name: settings_for(name, metric, max_trials, seed) if model_of(name) in problem.tunable else [] for name in runs}
     # One setting per model in turn, so that a short time limit is shared fairly.
     queue = [(name, params) for turn in itertools.zip_longest(*([(n, p) for p in plan] for n, plan in plans.items()))
              for name, params in filter(None, turn)][:max_trials]
