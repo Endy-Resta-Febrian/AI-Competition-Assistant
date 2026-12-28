@@ -122,10 +122,10 @@ def run_script(folder, sample=None, timeout=SAMPLE_SECONDS, echo=None):
     return ScriptResult(True, output)
 
 
-def _attempt(folder, code, sample, sample_only, full_timeout, say):
+def _attempt(folder, code, tables, sample, sample_only, full_timeout, say):
     """Check and run one script; the first problem ends the attempt."""
     try:
-        guard.check(code)
+        guard.check(code, tables)
     except guard.GuardError as error:
         return ScriptResult(False, "", str(error))
     (folder / "script.py").write_text(code, encoding="utf-8")
@@ -140,12 +140,12 @@ def _attempt(folder, code, sample, sample_only, full_timeout, say):
     return run_script(folder, None, full_timeout, echo=say)
 
 
-def write_and_run(ask, request, data_text, folder, *, repairs=3, sample=SAMPLE_ROWS, sample_only=False,
+def write_and_run(ask, request, data_text, tables, folder, *, repairs=3, sample=SAMPLE_ROWS, sample_only=False,
                   full_timeout=1800, say=print, earlier=None):
     """``ask(messages)`` returns the text of the model; ``earlier`` is explained in ``prompt.first_messages``. Returns a CodeResult."""
     attempts_dir = folder / "percobaan"
     attempts_dir.mkdir()
-    messages = prompt.first_messages(request, data_text, earlier)
+    messages = prompt.first_messages(request, data_text, tables, earlier)
     code, causes, result = "", set(), None
     for number in range(1, repairs + 2):
         say("\nModel menulis kode..." if number == 1 else f"\nPerbaikan {number - 1} dari {repairs}: model memperbaiki kode...")
@@ -158,14 +158,14 @@ def write_and_run(ask, request, data_text, folder, *, repairs=3, sample=SAMPLE_R
         else:
             (attempts_dir / f"{number}.py").write_text(code, encoding="utf-8")
             say("\n" + "\n".join(f"  | {line}" for line in code.rstrip().split("\n")) + "\n")
-            result = _attempt(folder, code, sample, sample_only, full_timeout, say)
+            result = _attempt(folder, code, tables, sample, sample_only, full_timeout, say)
         if result.ok:
             (folder / "output.txt").write_text(result.output + "\n", encoding="utf-8")
             return CodeResult(folder, True, number, result.output)
         (attempts_dir / f"{number}_error.txt").write_text(result.error + "\n", encoding="utf-8")
         say("\nBelum berhasil:\n" + "\n".join(f"  {line}" for line in result.error[:1200].split("\n")))
         cause = result.error.strip().split("\n")[-1]
-        messages = prompt.repair_messages(request, data_text, code, result.error, repeated=cause in causes,
+        messages = prompt.repair_messages(request, data_text, tables, code, result.error, repeated=cause in causes,
                                           earlier=earlier)
         causes.add(cause)
     return CodeResult(folder, False, repairs + 1, result.output, result.error)

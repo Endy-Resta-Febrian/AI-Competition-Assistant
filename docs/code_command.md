@@ -17,7 +17,7 @@ Opsi ditulis **sebelum** permintaan. Path yang mengandung spasi diberi tanda kut
 | Opsi | Arti |
 |---|---|
 | `--train FILE` | Data latih, wajib kecuali saat melanjutkan. Format: csv, tsv, xlsx, xls, parquet |
-| `--test FILE` | Data test |
+| `--test FILE` | Data test. Wajib untuk submission; tanpa ini model hanya dibandingkan |
 | `--sample-submission FILE` | Contoh submission. Kolom, ID, dan urutannya diikuti |
 | `--target KOLOM` | Kolom jawaban. Sebaiknya selalu diisi |
 | `--id KOLOM` | Kolom ID. Kalau kosong, dipakai kolom pertama contoh submission |
