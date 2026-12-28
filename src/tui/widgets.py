@@ -175,16 +175,18 @@ class Turn(Vertical):
 
     def compose(self) -> ComposeResult:
         yield Static(Text(self.line), classes=f"asked {self.mode}", markup=False)
-        yield Static("", classes="printed", markup=False)
+        yield Static(Text(clean(self.raw)), classes="printed", markup=False)
         yield Static("", classes="state", markup=False)
 
     def add(self, text):
         """Something the program printed, such as which model is being loaded."""
         self.raw = (self.raw + text)[-MAX_OUTPUT:]
-        self.query_one(".printed", Static).update(Text(clean(self.raw)))
+        for printed in self.query(".printed").results(Static):      # none while this is still being mounted
+            printed.update(Text(clean(self.raw)))
 
     def draw_running(self, frame, note):
-        self.query_one(".state", Static).update(Text(f"{frame} {note} {duration(time.monotonic() - self.began)}"))
+        for state in self.query(".state").results(Static):
+            state.update(Text(f"{frame} {note} {duration(time.monotonic() - self.began)}"))
 
     async def finish(self, messages, note):
         self.messages = messages

@@ -163,8 +163,14 @@ class AssistantApp(App):
         if self.process:
             self.process.close()
 
+    def _ending(self):
+        """The widgets are gone while the worker and the timer still speak: the app is closing."""
+        return not self.query(GraphPanel)
+
     def _draw(self):
         """Everything around the conversation."""
+        if self._ending():
+            return
         chat, agent = self.info.get("chat_model"), self.info.get("agent_model")
         model = (chat if self.mode == "chat" else agent) or ("menyiapkan..." if not self.info else "tidak aktif")
         panel = self.query_one(GraphPanel)
@@ -209,7 +215,7 @@ class AssistantApp(App):
 
     @on(FromWorker)
     async def _heard(self, message):
-        if message.process is not self.process:
+        if message.process is not self.process or self._ending():
             return                      # the last words of a process that was replaced
         kind, value = message.kind, message.value
         if kind == "text":
@@ -296,6 +302,8 @@ class AssistantApp(App):
             self.query_one(GraphPanel).refresh()
 
     async def _tick(self):
+        if self._ending():
+            return
         for card in self.query(Card):
             card.tick()
         if not self.turn:
