@@ -138,7 +138,21 @@ Tanggal seperti `03/04/2024` dibaca hari dulu, kecuali data latih menunjukkan bu
 Teks pendek yang hampir selalu berbeda, misalnya nama orang, dilewati. Minta "pakai kolom judul" kalau perlu.
 Untuk lomba yang isinya hanya teks, model bahasa di `src.nlp.fold_finetune` layak dicoba juga.
 
+## Skor dari log target
+
+Untuk lomba yang menilai RMSE dari log harga, misalnya House Prices, minta "metrik rmsle":
+
+```
+/code --train train.csv --test test.csv --sample-submission sample_submission.csv --target SalePrice Buat submission dengan metrik rmsle
+```
+
+Model dilatih pada log(1 + target), dan prediksinya otomatis kembali ke skala asli.
+Submission yang masih dalam skala log ditolak.
+
 ## Kolom yang tidak dipakai
+
+Kolom yang tidak ada di data test, kolom jawaban asli, dan kolom angka yang urutannya sama
+persis dengan target juga dilewati, karena membocorkan jawaban.
 
 Kolom ID, kode yang hampir semua nilainya berbeda, kolom yang isinya satu nilai, dan kolom yang namanya
 mirip jawaban tidak dipakai sebagai fitur. Baris kembar, pencilan, dan kelas tidak

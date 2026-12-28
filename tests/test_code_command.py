@@ -309,6 +309,50 @@ class KitTests(Folder):
         kept = self.train(frame, target="label", models="lightgbm", keep=["future_price"])
         self.assertIn("future_price", kept._problem.features.columns)
 
+    def test_the_answer_never_becomes_a_feature(self):
+        """House Prices: a new log column was the target, and the price itself stayed in as a feature."""
+        frame = table().drop(columns="label")
+        test = table(40, seed=1, target=False).drop(columns="price")
+        self.configure(tables=self.write(train=frame, test=test, sample_submission=test[["id"]].assign(price=0.0)),
+                       target="price")
+        train = kit.load("train")
+        train["log_price"] = np.log1p(train["price"])
+        result = self.quiet(kit.cross_validate, train, "log_price", models="lightgbm", folds=3)
+        self.assertNotIn("price", result._problem.features.columns)
+        self.assertIn("'price' tidak dipakai: ini kolom jawaban", self.printed.getvalue())
+        logged = result.fit().predict(kit.load("test"))
+        with self.assertRaisesRegex(ValueError, "skala log.*rmsle"):
+            self.quiet(kit.save_submission, logged)
+        self.quiet(kit.save_submission, np.expm1(logged))
+        # Without --target and --test only the equal order gives it away.
+        bare = self.train(train, target="log_price", models="lightgbm")
+        self.assertNotIn("price", bare._problem.features.columns)
+        kept = self.train(train, target="log_price", models="lightgbm", keep=["price"])
+        self.assertIn("price", kept._problem.features.columns)
+
+    def test_a_column_that_is_only_in_train_is_left_out(self):
+        frame = table().assign(extra=lambda d: d["price"] % 7)
+        self.configure(tables=self.write(train=frame, test=table(40, seed=1, target=False)), target="label")
+        result = self.quiet(kit.cross_validate, kit.load("train"), "label", models="lightgbm", folds=3)
+        self.assertNotIn("extra", result._problem.features.columns)
+        self.assertIn("price", result._problem.features.columns)
+        self.assertEqual(len(result.fit().predict(kit.load("test"))), 40)
+
+    def test_log_metric_trains_on_the_log_and_answers_in_the_original_scale(self):
+        frame = table().drop(columns="label")
+        result = self.train(frame, target="price", metric="rmsle")
+        self.assertEqual((result.metric, result.score), ("rmsle", result.table["rmsle"].min()))
+        predicted = result.fit("lightgbm").predict(frame)
+        self.assertLess(abs(predicted.median() / frame["price"].median() - 1), 0.1)
+        problem, run = result._problem, result._runs["ridge"]
+        rows = problem.folds[0][1]
+        expected = np.sqrt(np.mean((np.log1p(frame["price"].iloc[rows]) - np.maximum(run.raw[0], 0)) ** 2))
+        self.assertAlmostEqual(run.measured[0]["rmsle"], expected)
+        self.quiet(result.improve, minutes=0.05)
+        self.assertGreater(result.fit().predict(frame).median(), 50)
+        with self.assertRaisesRegex(ValueError, "negatif"):
+            self.train(frame.assign(price=-frame["price"]), target="price", metric="rmsle")
+
     def test_indonesian_id_names_are_not_features(self):
         frame = table().rename(columns={"id": "id_nasabah"})
         self.assertNotIn("id_nasabah", self.train(frame, target="label", models="lightgbm")._problem.features.columns)
