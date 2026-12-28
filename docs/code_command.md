@@ -67,6 +67,7 @@ Semua ada di `src/code_assistant/kit.py`:
 |---|---|
 | `kit.load` | Membaca `train`, `test`, atau `sample_submission` |
 | `kit.cross_validate` | `src/dataset` (pemeriksaan kesiapan), `src/cleaning`, `src/training`, `src/evaluation` |
+| `selection=` | `src/code_assistant/selection.py`: memilih fitur selangkah demi selangkah |
 | `result.improve` | `src/code_assistant/improve.py`: menyetel dan menggabungkan model terbaik |
 | Tanggal, teks, urutan waktu | `src/code_assistant/columns.py` |
 | `kit.save_submission`, `kit.save_table` | `src/submission`, ditambah pemeriksaan ID, jumlah baris, dan nilai kosong |
@@ -137,6 +138,31 @@ Kalau tidak ada file test, sebutkan di permintaan: "validasi menurut waktu denga
 Tanggal seperti `03/04/2024` dibaca hari dulu, kecuali data latih menunjukkan bulan dulu.
 Teks pendek yang hampir selalu berbeda, misalnya nama orang, dilewati. Minta "pakai kolom judul" kalau perlu.
 Untuk lomba yang isinya hanya teks, model bahasa di `src.nlp.fold_finetune` layak dicoba juga.
+
+## Seleksi fitur (stepwise)
+
+Sebutkan di permintaan, misalnya "pakai stepwise", "forward selection", atau "bandingkan forward dan backward":
+
+```
+/code --train train.csv --test test.csv --sample-submission sample_submission.csv --target SalePrice Pakai stepwise, metrik rmsle, lalu buat submission
+```
+
+| Cara | Langkahnya |
+|---|---|
+| `forward` | Mulai dari satu fitur, lalu menambah fitur yang paling menurunkan error |
+| `backward` | Mulai dari semua fitur, lalu membuang fitur yang paling tidak berguna |
+| `stepwise` | Seperti forward, tetapi fitur yang sudah masuk boleh dibuang lagi |
+
+* Pemilihan diulang di dalam setiap fold dan hanya memakai data latih fold itu, jadi skornya tidak bocor.
+* Setiap model diuji dua kali: dengan semua fitur (`ridge`) dan dengan fitur terpilih (`ridge+stepwise`). Yang skornya
+  terbaik dipakai untuk submission, dan keluarannya menyebut apakah bedanya lebih dari kebetulan.
+* Daftar fitur dipilih dari semua data latih. Angka seperti `4/5` berarti fitur itu terpilih di 4 dari 5 fold; angka kecil
+  berarti pilihannya tidak stabil.
+* Satu kolom kategori dipilih atau dibuang utuh, bukan per nilai.
+* Fitur dinilai dengan regresi linear (ridge) karena cepat. Fitur yang hanya berguna lewat pola lengkung atau gabungan
+  dengan fitur lain bisa terbuang. Untuk model pohon seperti LightGBM, semua fitur sering lebih baik.
+* Tabel yang sangat lebar mulai dari 200 fitur terbaik, dan data besar memakai 50.000 baris untuk memilih.
+* Kalau permintaan menyebut seleksi fitur tetapi skrip model tidak memakainya, skrip ditolak dan model memperbaikinya.
 
 ## Skor dari log target
 

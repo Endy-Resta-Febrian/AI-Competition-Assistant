@@ -13,7 +13,7 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 
-from src.code_assistant import KIT_FUNCTIONS, columns, guard, history, improve, kit, loop, prompt
+from src.code_assistant import KIT_FUNCTIONS, columns, guard, history, improve, kit, loop, prompt, selection
 from src.orchestrator import code_commands as cc
 from src.router.conversation import ConversationManager
 from src.run_log import store
@@ -374,6 +374,134 @@ class KitTests(Folder):
         self.assertLess(counts.sum(), 520)
 
 
+class SelectionTests(Folder):
+    """Three useful columns among noise; the text of the request; the kit from the folds to the submission."""
+
+    @staticmethod
+    def wide(rows=300, noise=12, seed=0):
+        rng = np.random.default_rng(seed)
+        frame = pd.DataFrame({f"noise_{i}": rng.normal(size=rows) for i in range(noise)})
+        frame["area"], frame["age"] = rng.normal(size=rows), rng.normal(size=rows)
+        frame["city"] = rng.choice(["Bandung", "Medan", "Solo"], rows)
+        frame.loc[::13, "city"] = np.nan
+        frame["price"] = 100 + 9 * frame["area"] - 6 * frame["age"] + 8 * (frame["city"] == "Solo") + rng.normal(size=rows) * 3
+        return frame
+
+    def test_requests(self):
+        for text, expected in (
+                ("Pakai stepwise lalu buat submission", ["stepwise"]), ("stepwise forward dan backward", ["stepwise"]),
+                ("pakai stepwise forward", ["forward"]), ("Backward elimination dengan mae", ["backward"]),
+                ("bandingkan forward dan backward selection", ["forward", "backward"]),
+                ("lakukan seleksi fitur", ["stepwise"]), ("bandingkan forward selection saja", ["forward"]),
+                ("tanpa stepwise", []), ("jangan pakai seleksi fitur, metrik mae", []), ("tidak perlu ribet, pakai stepwise", ["stepwise"]),
+                ("Buat submission terbaik", []), ("tambah fitur rasio", [])):
+            with self.subTest(text):
+                self.assertEqual(selection.asked_for(text), expected)
+        self.assertEqual(selection.methods(["both", "Backward"]), ["stepwise", "backward"])
+        self.assertEqual((selection.methods(None), selection.methods(True)), ([], ["stepwise"]))
+
+    def test_every_method_finds_the_useful_columns(self):
+        frame = self.wide()
+        answers, blocks = frame.pop("price"), np.arange(len(frame)) % 5
+        for method in selection.METHODS:
+            with self.subTest(method):
+                chosen, late = selection.select(frame, answers, ["city"], blocks, method)
+                self.assertLessEqual({"area", "age", "city"}, set(chosen))
+                self.assertLess(len(chosen), 9)
+                self.assertFalse(late)
+
+    def test_the_short_formulas_equal_solving_again(self):
+        frame = self.wide()
+        answers = frame.pop("price").to_numpy()[:, None]
+        search = selection._Search(*selection._numbers(frame, {"city"}), answers, np.arange(len(frame)) % 5)
+        chosen = ["area", "city", "noise_1"]
+        self.assertAlmostEqual(search.added(chosen, ["age"])["age"], search.error([*chosen, "age"]), places=6)
+        self.assertAlmostEqual(search.added(["area", "age"], ["city"])["city"], search.error(["area", "age", "city"]), places=6)
+        for column, error in search.removed(chosen).items():
+            self.assertAlmostEqual(error, search.error([c for c in chosen if c != column]), places=6)
+
+    def test_noise_alone_and_no_time_still_give_a_feature(self):
+        frame = self.wide().filter(like="noise").assign(constant=1.0)
+        chosen, _ = selection.select(frame, np.random.default_rng(5).normal(size=300), [], np.arange(300) % 5, "stepwise")
+        self.assertTrue(1 <= len(chosen) < 6)
+        chosen, late = selection.select(frame, frame["noise_1"], [], np.arange(300) % 5, "forward", seconds=0)
+        self.assertEqual((chosen, late), (["noise_1"], True))
+
+    def test_the_kit_compares_with_all_features_and_predicts_with_the_chosen_ones(self):
+        frame = self.wide()
+        self.configure(target="price", tables={})
+        result = self.quiet(kit.cross_validate, frame, "price", models=["ridge", "lightgbm"], selection="stepwise")
+        self.assertEqual(set(result.table["model"]), {"ridge", "ridge+stepwise", "lightgbm", "lightgbm+stepwise"})
+        self.assertEqual(result.best_model, "ridge+stepwise")
+        self.assertIn("(5/5)", self.printed.getvalue())
+        self.assertIn("stepwise dibanding semua fitur (ridge)", self.printed.getvalue())
+        chosen = result.selected["stepwise"]
+        saved = json.loads((self.root / "out" / "validation_summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["selected_features"], {"stepwise": chosen})
+        changed = frame.assign(**{c: 1000.0 for c in frame.columns if c.startswith("noise") and c not in chosen})
+        model = result.fit()
+        np.testing.assert_allclose(model.predict(frame), model.predict(changed))
+        other = result.fit("ridge")
+        self.assertGreater(np.abs(other.predict(frame) - other.predict(changed)).max(), 1)
+        self.quiet(result.improve, minutes=0.05)
+        self.assertEqual(len(result.fit().predict(frame)), len(frame))
+
+    def test_a_fold_never_sees_its_own_answers_while_choosing(self):
+        frame = self.wide()
+        self.configure(target="price", tables={})
+        seen = []
+        real = selection.select
+
+        def spy(rows, *args, **kwargs):
+            seen.append(set(rows.index))
+            return real(rows, *args, **kwargs)
+        with mock.patch.object(selection, "select", spy):
+            result = self.quiet(kit.cross_validate, frame, "price", models=["ridge"], folds=4, selection=["forward", "backward"])
+        self.assertEqual(len(seen), 10)
+        for fold, (_, tested_on) in enumerate(result._problem.folds):
+            self.assertFalse(seen[fold] & set(tested_on))
+            self.assertFalse(seen[fold + 5] & set(tested_on))
+        self.assertEqual(seen[4], set(range(len(frame))))
+
+    def test_noise_does_not_look_useful(self):
+        """Choosing on all rows first would give a score well above chance here."""
+        rng = np.random.default_rng(3)
+        frame = pd.DataFrame({f"n{i}": rng.normal(size=100) for i in range(150)}).assign(y=rng.normal(size=100))
+        self.configure(target="y", tables={})
+        result = self.quiet(kit.cross_validate, frame, "y", models=["ridge"], metric="r2", selection="stepwise")
+        self.assertLess(result.table.set_index("model").loc["ridge+stepwise", "r2"], 0.1)
+
+    def test_classes_groups_and_time(self):
+        frame = self.wide()
+        frame["kind"] = pd.cut(frame.pop("price"), [-np.inf, 96, 106, np.inf], labels=["a", "b", "c"]).astype(str)
+        frame["store"] = [f"s{i % 9}" for i in range(len(frame))]
+        frame["day"] = pd.date_range("2024-01-01", periods=len(frame)).astype(str)
+        self.configure(target="kind", tables={})
+        for options in ({"group_column": "store"}, {"time_column": "day"}, {}):
+            with self.subTest(options):
+                result = self.quiet(kit.cross_validate, frame, "kind", models=["logistic_regression"], selection="backward",
+                                    **options)
+                self.assertLessEqual({"area", "age"}, set(result.selected["backward"]))
+                self.assertEqual(result.fit("logistic_regression+backward").predict_proba(frame).shape, (len(frame), 3))
+
+    def test_mistakes(self):
+        self.configure(target="price", tables={})
+        with self.assertRaisesRegex(ValueError, "Pilihan: .*stepwise"):
+            self.quiet(kit.cross_validate, self.wide(), "price", selection="lasso")
+        result = self.quiet(kit.cross_validate, self.wide()[["area", "price"]], "price", models=["ridge"], selection="stepwise")
+        self.assertEqual(result.table["model"].tolist(), ["ridge"])
+
+    def test_a_script_without_the_requested_selection_is_refused(self):
+        with self.assertRaisesRegex(guard.GuardError, 'selection="stepwise"'):
+            guard.check(GOOD, None, ["stepwise"])
+        with self.assertRaises(guard.GuardError):
+            guard.check(GOOD.replace("folds=3", "selection=None"), None, ["stepwise"])
+        guard.check(GOOD.replace("folds=3", 'selection="stepwise"'), None, ["stepwise"])
+        asked = prompt.first_messages("Pakai stepwise", "data", ["train"])[-1]["content"]
+        self.assertIn('selection="stepwise"', asked)
+        self.assertNotIn("selection=", prompt.first_messages("Pakai mae", "data", ["train"])[-1]["content"])
+
+
 class DateTests(unittest.TestCase):
     def test_formats(self):
         expected = [pd.Timestamp(2024, 2, 1), pd.Timestamp(2024, 12, 31)]
@@ -521,6 +649,13 @@ class LoopTests(Folder):
         self.assertIn("240 baris", result.output)               # the last run used every row
         self.assertIn("Terbaik", self.assistant.conversation.history[-1]["content"])
         self.assertEqual(self.original, {p: Path(p).read_bytes() for p in self.original})
+
+    def test_requested_selection_is_enforced_and_runs(self):
+        chosen = GOOD.replace("folds=3", 'folds=3, selection="stepwise"')
+        self.run_code([answer(GOOD), answer(chosen)], "--rounds 1 pakai stepwise,")
+        self.assertIn('selection="stepwise"', self.asked[1][-1]["content"])
+        self.assertIn("Seleksi stepwise:", self.printed.getvalue())
+        self.assertTrue(list((self.root / "runs").glob("*/submission.csv")))
 
     def test_refused_code_never_runs(self):
         with mock.patch.object(loop, "run_script") as started:

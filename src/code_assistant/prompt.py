@@ -1,10 +1,12 @@
 """What the model reads: the rules, the functions of ``kit``, the columns of the tables, and the last error."""
 
+import json
 import re
 
 import pandas as pd
 
 from src.code_assistant.columns import comes_after, is_date
+from src.code_assistant.selection import asked_for
 from src.router.conversation import strip_thinking
 
 MAX_COLUMNS = 60
@@ -18,7 +20,7 @@ code for that, and you call it through `kit`:
 
 from src.code_assistant import kit
 kit.load(name) -> DataFrame. {load_rule}
-kit.cross_validate(train, target, models=None, metric=None, folds=5, task=None, ignore=[], keep=[], group_column=None, time_column=None) -> result
+kit.cross_validate(train, target, models=None, metric=None, folds=5, task=None, ignore=[], keep=[], group_column=None, time_column=None, selection=None) -> result
     Fills missing values, encodes text columns, compares the models with K-fold and prints the scores.
     It has no leakage: everything is learned inside each fold. ID columns are skipped automatically.
     Date columns become month, day, weekday and so on, and free text becomes TF-IDF numbers, both automatically: leave
@@ -33,6 +35,9 @@ kit.cross_validate(train, target, models=None, metric=None, folds=5, task=None, 
       "rmsle" is the RMSE of the log of the target. It trains on the log, and predict() returns the original scale.
     ignore: columns to leave out. keep: columns to use although they were skipped (the printed notes say which). group_column: rows with the same value stay in the same fold.
     time_column: date column for forecasting; every fold trains on the past and is tested on the future.
+    selection: None, "stepwise", "forward", "backward", or a list of these. Use it only when the request asks for feature
+      selection. It chooses features inside each fold, prints them, and compares every model with all features and with the
+      chosen ones (the row "ridge+stepwise"). Never write feature selection yourself.
 result.table (DataFrame of scores), result.best_model (name), result.score (number)
 result.improve(minutes=5) tunes the best models within the time limit, blends them, and keeps that only if the score is
     clearly better. It updates result, so result.fit() then trains the improved model. Use it when the request asks for a
@@ -161,8 +166,17 @@ def describe_data(tables, target=None, id_column=None):
     return "\n\n".join(parts)
 
 
+def _with_hint(request):
+    """A small model forgets an option that is not in the example, so the request names it."""
+    methods = asked_for(request)
+    if not methods:
+        return request
+    return f"{request}\n(Use kit.cross_validate(..., selection={json.dumps(methods[0] if len(methods) == 1 else methods)}).)"
+
+
 def first_messages(request, data_text, tables, earlier=None):
     """``earlier`` is (request, code, output) of a finished script that has to be changed."""
+    request = _with_hint(request)
     system = {"role": "system", "content": system_prompt(tables)}
     if earlier is None:
         return [system, {"role": "user", "content": f"{data_text}\n\nRequest: {request}"}]

@@ -310,6 +310,23 @@ class TestView(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((turn.messages[0]["text"], self.server.loaded), (f"**{CODE}** menjawab", {CODE}))
             await self.until(pilot, lambda: self.app.connection is True)
 
+    async def test_the_clock_and_the_worker_may_come_before_or_after_the_widgets(self):
+        """The timer runs beside the messages, so it can find a prompt that is still being mounted, or an app that ends."""
+        async with self.app.run_test(size=(140, 40)) as pilot:
+            await self.until(pilot, lambda: self.app.connection is True)
+            turn = self.app.turn = Turn(1, "halo", "agent")
+            turn.add("memuat model")
+            await self.app._tick()
+            self.app.turn = None
+            await self.app.query_one("#turns").mount(turn)
+            self.assertIn("memuat model", str(turn.query_one(".printed").render()))
+
+            await self.app.screen.remove_children()
+            self.app.turn = turn
+            await self.app._tick()
+            await self.app._heard(self.app.FromWorker(self.app.process, "event", {"type": "connection", "ok": False}))
+            self.app.turn = None
+
     async def test_agent_reads_folders_and_pinned_context(self):
         async with self.app.run_test(size=(140, 40)) as pilot:
             turn = await self.send(pilot, "/konteks data/catatan.md")

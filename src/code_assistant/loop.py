@@ -17,6 +17,7 @@ from pathlib import Path
 
 from src.code_assistant import guard, prompt
 from src.code_assistant.run_script import ERROR_FILE, SAMPLE_FOLDER
+from src.code_assistant.selection import asked_for
 from src.run_log.errors import SECRET_NAME
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -122,10 +123,10 @@ def run_script(folder, sample=None, timeout=SAMPLE_SECONDS, echo=None):
     return ScriptResult(True, output)
 
 
-def _attempt(folder, code, tables, sample, sample_only, full_timeout, say):
+def _attempt(folder, code, tables, selection, sample, sample_only, full_timeout, say):
     """Check and run one script; the first problem ends the attempt."""
     try:
-        guard.check(code, tables)
+        guard.check(code, tables, selection)
     except guard.GuardError as error:
         return ScriptResult(False, "", str(error))
     (folder / "script.py").write_text(code, encoding="utf-8")
@@ -158,7 +159,7 @@ def write_and_run(ask, request, data_text, tables, folder, *, repairs=3, sample=
         else:
             (attempts_dir / f"{number}.py").write_text(code, encoding="utf-8")
             say("\n" + "\n".join(f"  | {line}" for line in code.rstrip().split("\n")) + "\n")
-            result = _attempt(folder, code, tables, sample, sample_only, full_timeout, say)
+            result = _attempt(folder, code, tables, asked_for(request), sample, sample_only, full_timeout, say)
         if result.ok:
             (folder / "output.txt").write_text(result.output + "\n", encoding="utf-8")
             return CodeResult(folder, True, number, result.output)

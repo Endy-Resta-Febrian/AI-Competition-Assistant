@@ -6,6 +6,7 @@ wants to get around it, so the script is also always shown and saved.
 """
 
 import ast
+import json
 
 from src.code_assistant import KIT_FUNCTIONS
 
@@ -55,6 +56,7 @@ def _forbidden_member(name):
 class _Checker(ast.NodeVisitor):
     def __init__(self, tables=None):
         self.tables = tables
+        self.selects = False
         self.problems = []
         self.uses_kit = False
 
@@ -94,6 +96,9 @@ class _Checker(ast.NodeVisitor):
 
     def visit_Call(self, node):
         called = node.func
+        if isinstance(called, ast.Attribute) and called.attr == "cross_validate":
+            self.selects |= any(k.arg == "selection" and not (isinstance(k.value, ast.Constant) and not k.value.value)
+                                for k in node.keywords)
         if self.tables and isinstance(called, ast.Attribute) and isinstance(called.value, ast.Name) and called.value.id == "kit":
             given = [a.value for a in [*node.args, *(k.value for k in node.keywords)] if isinstance(a, ast.Constant)]
             if called.attr == "load" and given and given[0] not in self.tables:
@@ -113,8 +118,11 @@ class _Checker(ast.NodeVisitor):
         self.generic_visit(node)
 
 
-def check(code, tables=None):
-    """Raise GuardError with every problem, or return None. ``tables`` are the names that ``kit.load`` knows."""
+def check(code, tables=None, selection=()):
+    """Raise GuardError with every problem, or return None.
+
+    ``tables`` are the names that ``kit.load`` knows, ``selection`` the feature selection that the request asks for.
+    """
     try:
         tree = ast.parse(code)
     except (SyntaxError, ValueError) as error:
@@ -125,5 +133,9 @@ def check(code, tables=None):
     checker.visit(tree)
     if not checker.uses_kit:
         checker.problems.insert(0, "Kode belum memakai modul proyek. Mulai dengan: from src.code_assistant import kit")
+    if selection and not checker.selects:
+        wanted = selection[0] if len(selection) == 1 else list(selection)
+        checker.problems.append("Permintaan meminta seleksi fitur, tetapi skrip tidak melakukannya. "
+                                f"Tambahkan selection={json.dumps(wanted)} di kit.cross_validate dan jangan menulis seleksi sendiri.")
     if checker.problems:
         raise GuardError("Kode ditolak sebelum dijalankan.\n" + "\n".join(dict.fromkeys(checker.problems)))

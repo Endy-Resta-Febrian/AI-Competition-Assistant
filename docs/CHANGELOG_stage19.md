@@ -60,4 +60,5 @@
 - `result.improve()`: penyetelan dan penggabungan model dengan batas waktu (PR 29).
 - Validasi menurut waktu, serta fitur dari kolom tanggal dan teks bebas (PR 29).
 - `/code lanjutkan ...`: mengubah skrip terakhir dan membandingkan skornya (PR 30).
+- Seleksi fitur stepwise, forward, dan backward di dalam tiap fold, dibandingkan dengan semua fitur (`selection=`).
 - Dokumen: docs/code_command.md.

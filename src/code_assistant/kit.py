@@ -22,7 +22,7 @@ from sklearn.model_selection import GroupKFold, KFold, StratifiedGroupKFold, Str
 
 from src.cleaning.classification_preprocessing import ClassificationPreprocessor
 from src.cleaning.preprocessing import RegressionPreprocessor
-from src.code_assistant import KIT_FUNCTIONS, columns
+from src.code_assistant import KIT_FUNCTIONS, columns, selection as feature_selection
 from src.code_assistant.improve import MAX_TRIALS, Run, clearly_better, improve
 from src.dataset.quality import DataQualityChecker
 from src.dataset.readiness_integration import create_readiness_certificate
@@ -49,6 +49,7 @@ MAX_LOG = 50.0              # a wild prediction of a linear model must stay a fi
 
 _run = {"tables": {}, "target": None, "id_column": None, "output": None, "sample": None, "deadline": None, "answers": None}
 SAMPLE_IMPROVE = (20, 3)    # seconds and trials of improve() on the sample: only to see that the script works
+SELECTION_SECONDS = 600     # for choosing features, over all folds and methods
 
 
 def configure(settings, output, sample=None, seconds=None):
@@ -297,6 +298,7 @@ class CrossValidation:
         self._recipes = {name: [(1.0, run)] for name, run in runs.items()}
         self._measured = {name: run.measured for name, run in runs.items()}
         self._details = None
+        self.selected = {}      # {method: features chosen on all rows}
 
     @property
     def score(self):
@@ -308,7 +310,7 @@ class CrossValidation:
             raise ValueError(f"Model '{name}' tidak ikut diuji. Pilihan: {list(self._recipes)}")
         problem = self._problem
         reader, words = problem.read_text(np.arange(len(problem.X)))
-        return FittedModel([(weight, _Trained(problem, run.model, problem.X, words, problem.y))
+        return FittedModel([(weight, _Trained(problem, run.model, problem.X, words, problem.y, problem.chosen(run.name)))
                             for weight, run in self._recipes[name]], problem, reader)
 
     def improve(self, minutes=5, top=3):
@@ -349,8 +351,8 @@ class CrossValidation:
 class _Trained:
     """The project's pipeline; the numbers from text columns are added just before the model."""
 
-    def __init__(self, problem, model, features, words, y):
-        self.problem, self.pipeline = problem, problem.pipeline(model)
+    def __init__(self, problem, model, features, words, y, chosen=None):
+        self.problem, self.pipeline = problem, problem.pipeline(model, chosen)
         if words is None:
             self.pipeline.fit(features, y)
         else:
@@ -429,6 +431,7 @@ class _Problem:
         self.X, self.y = self.features.apply(train), y
         self.texts = self.features.texts(train) if self.features.text else None
         self._words = {}
+        self.selections = {}        # {method: [features of every fold..., features of all rows]}
         self.frame = self.X.assign(**{target: y})
         self.certificate = self._certificate()
 
@@ -472,9 +475,48 @@ class _Problem:
                               "jangan menilai dari accuracy saja")
         return certificate
 
-    def pipeline(self, model):
+    def pipeline(self, model, chosen=None):
         builder = ClassificationPreprocessor() if self.task == "classification" else RegressionPreprocessor()
-        return builder.build_pipeline(self.frame, self.target, clone(model), readiness_certificate=self.certificate)
+        pipeline = builder.build_pipeline(self.frame, self.target, clone(model), readiness_certificate=self.certificate)
+        if chosen is not None:
+            parts = pipeline.named_steps["preprocessor"]
+            parts.transformers = [(name, step, [c for c in names if c in chosen]) for name, step, names in parts.transformers
+                                  if any(c in chosen for c in names)]
+        return pipeline
+
+    def chosen(self, name, fold=-1):
+        """The features of the run "model+method" in a fold (or for all rows); None means all of them."""
+        found = self.selections.get(name.rpartition("+")[2]) if "+" in name else None
+        return found[fold] if found else None
+
+    def _blocks(self, group_column, time_column):
+        """The part of every row that is held out while features are chosen; groups and periods stay together."""
+        if group_column is not None:
+            codes = pd.factorize(self.train[group_column].astype("string").fillna("(kosong)"))[0]
+            return np.random.default_rng(SEED).permutation(codes.max() + 1)[codes]
+        if time_column is not None:
+            return columns.time_order(self.train[time_column]).rank(method="dense").to_numpy()
+        return np.random.default_rng(SEED).permutation(len(self.X))
+
+    def select_features(self, method, group_column, time_column, seconds):
+        """Choose features for every fold from its training rows only, and once from all rows for the final model."""
+        answers = self.y.to_numpy(dtype=float) if self.task == "regression" else np.eye(self.n_classes)[self.y]
+        blocks = self._blocks(group_column, time_column)
+        found, late = [], False
+        parts = [fitted_on for fitted_on, _ in self.folds] + [np.arange(len(self.X))]
+        for rows in parts:
+            ranks = pd.Series(blocks[rows]).rank(method="dense")
+            held = np.ceil(ranks / ranks.max() * 5).to_numpy(dtype=int)       # five parts of about the same size
+            chosen, stopped = feature_selection.select(self.X.iloc[rows], answers[rows], self.features.categorical, held,
+                                                       method, seconds / len(parts), SEED)
+            found.append(chosen)
+            late = late or stopped
+        self.selections[method] = found
+        counts = [f"{c} ({sum(c in fold for fold in found[:-1])}/{len(self.folds)})" for c in found[-1]]
+        print(f"Seleksi {method}: {len(counts)} dari {len(self.X.columns)} fitur dipakai. Angka di kurung: terpilih di berapa fold.")
+        print("  " + ", ".join(counts))
+        if late:
+            print(f"[catatan] Seleksi {method} dihentikan karena waktunya habis, jadi pilihannya belum tentu yang terbaik")
 
     def read_text(self, rows):
         """(TextFeatures learned from these rows, their numbers), or (None, None) without text columns."""
@@ -540,7 +582,8 @@ class _Problem:
         for fold, (fitted_on, tested_on) in enumerate(self.folds):
             started = time.monotonic()
             words, tested_words = self.fold_words(fold)
-            trained = _Trained(self, model, self.X.iloc[fitted_on], words, self.y.iloc[fitted_on])
+            trained = _Trained(self, model, self.X.iloc[fitted_on], words, self.y.iloc[fitted_on],
+                               self.chosen(name, fold))
             raw = trained.raw(self.X.iloc[tested_on], tested_words)
             run.raw.append(raw)
             run.measured.append(self.measure(fold, raw))
@@ -568,14 +611,18 @@ def _future_test(train):
 
 
 def cross_validate(train, target, models=None, metric=None, folds=5, task=None, ignore=(), keep=(), group_column=None,
-                   time_column=None):
+                   time_column=None, selection=None):
     """Compare models with cross-validation; preprocessing is learned inside each fold.
 
     With ``time_column`` every fold trains on the past and is tested on what follows. That is also
     the default when the test table starts after the training table; ``False`` switches it off.
+
+    ``selection`` ("stepwise", "forward", "backward" or a list of them) also trains every model on
+    chosen features only. They are chosen inside each fold, and the rows "model+method" show the result.
     """
     ignore = [ignore] if isinstance(ignore, str) else list(ignore)
     keep = [keep] if isinstance(keep, str) else list(keep)
+    methods = feature_selection.methods(selection)
     if group_column is not None:
         ignore.append(group_column)
     if time_column in (None, True) and group_column is None:
@@ -599,8 +646,20 @@ def cross_validate(train, target, models=None, metric=None, folds=5, task=None, 
     print(f"{problem.task}: {len(problem.X)} baris, {len(problem.features.columns)} fitur, {len(splits)} fold"
           + (f" menurut waktu '{time_column}'" if time_column is not None else ""))
 
+    if methods and len(problem.X.columns) < 2:
+        print("[catatan] Seleksi fitur dilewati karena hanya ada satu fitur")
+        methods = []
+    seconds = SELECTION_SECONDS
+    if _run["deadline"] is not None:        # the models still have to be trained after this
+        seconds = min(seconds, max(0.0, _run["deadline"] - time.monotonic()) / 4)
+    for method in methods:
+        problem.select_features(method, group_column, time_column, seconds / len(methods))
+    if methods and problem.features.text:
+        print("[catatan] Angka TF-IDF dari kolom teks selalu dipakai, tidak ikut diseleksi")
+
     rows, runs, failed = [], {}, {}
-    for name, model in candidates.items():
+    plan = {**candidates, **{f"{name}+{method}": model for name, model in candidates.items() for method in methods}}
+    for name, model in plan.items():
         try:
             runs[name] = problem.run_folds(name, model)
         except Exception as error:      # one unusable model must not hide the others
@@ -614,8 +673,26 @@ def cross_validate(train, target, models=None, metric=None, folds=5, task=None, 
     print(table.round(4).to_string(index=False))
     result = CrossValidation(table, table["model"].iloc[0], metric, problem, runs)
     print(f"Terbaik: {result.best_model}, {metric} = {result.score:.4f} (rata-rata {len(splits)} fold)")
+    if methods:
+        result.selected = {method: list(problem.selections[method][-1]) for method in methods}
+        _compare_selection(result)
     _write_summary(result)
     return result
+
+
+def _compare_selection(result):
+    """Say for every method whether its best model beats the same model with all features by more than luck."""
+    lower, runs = _lower_is_better(result.metric), result._runs
+    for method in result.selected:
+        name = next((n for n in result.table["model"] if n.endswith(f"+{method}")), None)
+        base = name and name.removesuffix(f"+{method}")
+        if name is None or base not in runs:
+            continue
+        new, old = runs[name].measured, runs[base].measured
+        verdict = ("lebih baik" if clearly_better(new, old, result.metric, lower) else
+                   "lebih buruk" if clearly_better(old, new, result.metric, lower) else "bedanya terlalu kecil untuk disimpulkan")
+        scores = [np.mean([fold[result.metric] for fold in measured]) for measured in (new, old)]
+        print(f"{method} dibanding semua fitur ({base}): {result.metric} {scores[0]:.4f} dan {scores[1]:.4f}, {verdict}")
 
 
 def _write_summary(result):
@@ -624,6 +701,8 @@ def _write_summary(result):
     metrics = {m: float(best[m]) for m in result.table.columns if m != "model" and pd.notna(best[m])}
     summary = {"metrics": metrics, "primary": {"name": result.metric}, "model": result.best_model,
                "split": result._problem.split_name(), "folds": result._measured[result.best_model]}
+    if result.selected:
+        summary["selected_features"] = result.selected
     if result._details:
         summary["blend"] = result._details
     text = json.dumps(summary, indent=2)

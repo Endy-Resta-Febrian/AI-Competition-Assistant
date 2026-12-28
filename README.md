@@ -19,7 +19,7 @@ A modular, local-first assistant for machine learning and data science competiti
 | Area | Capabilities | Documentation |
 |---|---|---|
 | Tabular data | Inspection, EDA, data quality and readiness checks, classification and regression baselines, model comparison | [Phase 04 checkpoint](reports/checkpoints/PHASE_04_TABULAR_INTELLIGENCE.md) |
-| Scripts on request | `/code` writes a short script on the tested modules, runs it and repairs its errors. Tunes and blends models, validates by time, uses date and text columns, and continues earlier scripts | [Code command](docs/code_command.md) |
+| Scripts on request | `/code` writes a short script on the tested modules, runs it and repairs its errors. Tunes and blends models, chooses features stepwise, validates by time, uses date and text columns, and continues earlier scripts | [Code command](docs/code_command.md) |
 | Multi-table competitions | Finds tables, keys and relations, reads the task description, trains LightGBM and optional CatBoost or XGBoost, blends folds, and writes a self-contained inference notebook | [Task Intelligence](docs/task_intelligence/README.md) |
 | Images | Dataset and annotation checks, classification, detection, semantic and panoptic segmentation, K-fold fine-tuning of pretrained models, picture pairs without labels, label review with a local vision model | [Vision](docs/vision/README.md), [Pretrained features](docs/pretrained/README.md) |
 | Text, audio, video | Profiling, preprocessing, classical baselines, optional neural models, K-fold fine-tuning of IndoBERT and NusaBERT, validated submissions (classification) | [NLP](docs/nlp/README.md), [Audio](docs/audio/README.md), [Video](docs/video/README.md) |
