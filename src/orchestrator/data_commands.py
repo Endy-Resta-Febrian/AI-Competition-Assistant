@@ -27,6 +27,28 @@ def _read_for_analysis(path, target, task_type):
     return dataframe
 
 
+def _print_duplicates(duplicates):
+    exact = duplicates["exact"]
+    print(f"Duplikat      : {exact['count']} baris ({exact['percentage']}%)")
+    content = duplicates["ignoring_identifiers"]
+    if content is not None:
+        print(
+            f"                {content['count']} baris ({content['percentage']}%)"
+            f" tanpa kolom ID ({', '.join(duplicates['identifier_columns'])})"
+        )
+
+
+def _print_class_relationships(relationships, target, limit=5):
+    strongest = [
+        (name, item["strength"])
+        for name, item in (relationships or {}).items() if item["strength"]
+    ][:limit]
+    if strongest:
+        print(f"\nFitur yang paling membedakan '{target}' (0 sampai 1):")
+        for name, strength in strongest:
+            print(f"  {name}: {strength:.2f}")
+
+
 class DataCommandsMixin:
     def inspect(self, target):
         path = Path(target).expanduser()
@@ -84,6 +106,9 @@ class DataCommandsMixin:
             f"{results['visualizations']['total_files']}"
         )
         print(f"Report        : {results['report_path']}")
+
+        _print_duplicates(results["duplicates"])
+        _print_class_relationships(results["class_relationships"], target)
 
         analysis = results["target_analysis"]
         if analysis is not None and not analysis["available"]:

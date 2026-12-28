@@ -8,9 +8,14 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 import pandas as pd
 
+from src.eda.relationships import is_discrete, is_mostly_unique
+
 
 MAX_ANNOTATED_COLUMNS = 15
 MAX_BARS = 30
+MAX_CATEGORIES = 20
+MAX_CLASS_CHARTS = 12
+MAX_CLASSES = 10
 
 
 class EDAVisualizer:
@@ -257,18 +262,122 @@ class EDAVisualizer:
 
         return saved_files
 
+    def _save(self, fig, name):
+        fig.tight_layout()
+        output = self.output_dir / name
+        fig.savefig(output, dpi=150, bbox_inches="tight")
+        plt.close(fig)
+        return str(output)
+
+    def plot_categories(self, prefix="dataset", target=None):
+        """Row counts of each category column; IDs and free text are skipped."""
+        saved_files = []
+
+        for column in self.df.columns:
+            series = self.df[column].dropna()
+
+            if (
+                column == target
+                or column in self.numeric_columns
+                or series.nunique() <= 1
+                or is_mostly_unique(series)
+            ):
+                continue
+
+            counts = series.astype(str).value_counts()
+            title = f"Categories of {column}"
+            if len(counts) > MAX_CATEGORIES:
+                title += f" ({MAX_CATEGORIES} of {len(counts)}, most frequent)"
+                counts = counts.head(MAX_CATEGORIES)
+
+            fig, ax = plt.subplots(figsize=(8, 1.5 + 0.3 * len(counts)))
+            sns.barplot(x=counts.to_numpy(), y=counts.index.tolist(), ax=ax)
+            ax.set_title(title)
+            ax.set_xlabel("Rows")
+            ax.set_ylabel(str(column))
+            saved_files.append(self._save(
+                fig, f"{prefix}_{self._safe_filename(column)}_categories.png"
+            ))
+
+        return saved_files
+
+    def plot_class_relationships(
+        self, target, relationships, prefix="dataset"
+    ):
+        """One chart for each of the features that separate the classes best."""
+        by_name = {str(column): column for column in self.df.columns}
+        strongest = [
+            (by_name[name], item["strength"])
+            for name, item in relationships.items() if item["strength"]
+        ][:MAX_CLASS_CHARTS]
+        classes = self.df[target].value_counts().head(MAX_CLASSES).index
+        order = sorted(
+            classes,
+            key=str if self.df[target].dtype.kind not in "iuf" else None,
+        )
+        saved_files = []
+
+        for column, strength in strongest:
+            paired = self.df.loc[
+                self.df[target].isin(order), [column, target]
+            ].dropna()
+            if paired.empty:
+                continue
+
+            fig, ax = plt.subplots(figsize=(8, 5))
+            if is_discrete(paired[column]):
+                top = paired[column].value_counts().head(MAX_CATEGORIES).index
+                shares = pd.crosstab(
+                    paired[column], paired[target], normalize="index"
+                ).loc[lambda table: table.index.isin(top)]
+                shares[[c for c in order if c in shares]].plot.bar(
+                    stacked=True, ax=ax, width=0.8
+                )
+                ax.set_ylabel("Share of rows")
+                ax.legend(
+                    title=str(target), bbox_to_anchor=(1.01, 1),
+                    loc="upper left",
+                )
+            else:
+                present = [c for c in order if (paired[target] == c).any()]
+                names = [str(c) for c in present]
+                groups = [
+                    paired.loc[paired[target] == c, column] for c in present
+                ]
+                if all(g.quantile(0.25) == g.quantile(0.75) for g in groups):
+                    # Mostly one value, often zero: every box would be flat.
+                    ax.bar(names, [group.mean() for group in groups])
+                    ax.set_ylabel(f"Mean of {column}")
+                else:
+                    ax.boxplot(groups, tick_labels=names, showfliers=False)
+                    ax.set_ylabel(str(column))
+            ax.set_xlabel(
+                str(column) if is_discrete(paired[column]) else str(target)
+            )
+            ax.set_title(f"{column} and {target} (strength {strength:.2f})")
+            saved_files.append(self._save(
+                fig,
+                f"{prefix}_{self._safe_filename(target)}"
+                f"_by_{self._safe_filename(column)}.png",
+            ))
+
+        return saved_files
+
     def generate_all(
         self,
         target=None,
         prefix="dataset",
         target_task_type=None,
+        class_relationships=None,
     ):
         results = {
             "histograms": self.plot_histograms(prefix),
             "boxplots": self.plot_boxplots(prefix),
             "correlation_heatmap": self.plot_correlation_heatmap(prefix),
             "target_distribution": None,
-            "target_relationships": []
+            "target_relationships": [],
+            "categories": self.plot_categories(prefix, target),
+            "class_relationships": []
         }
 
         if target is not None:
@@ -283,12 +392,21 @@ class EDAVisualizer:
                     self.plot_target_relationships(target, prefix)
                 )
 
+            if class_relationships:
+                results["class_relationships"] = (
+                    self.plot_class_relationships(
+                        target, class_relationships, prefix
+                    )
+                )
+
         results["total_files"] = (
             len(results["histograms"])
             + len(results["boxplots"])
             + int(results["correlation_heatmap"] is not None)
             + int(results["target_distribution"] is not None)
             + len(results["target_relationships"])
+            + len(results["categories"])
+            + len(results["class_relationships"])
         )
 
         return results
