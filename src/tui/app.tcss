@@ -12,7 +12,22 @@ Screen { background: $background; }
 .asked.agent { border-left: outer $accent; }
 .printed { color: #b4b4b4; padding: 0 3; height: auto; }
 .tool { color: $text-muted; padding: 0 3; }
-.tool.bad { color: $error; }
+.title { color: $text-muted; padding: 0 3; }
+.notice { padding: 0 3; height: auto; }
+.bad { color: $error; }
+.file { height: auto; max-height: 24; margin: 0 3; padding: 0 1; background: $surface; scrollbar-size-vertical: 1; }
+.picture { padding: 1 3; width: auto; height: auto; }
+.entries { height: auto; max-height: 20; margin: 0 2; background: $background; border: none; scrollbar-size-vertical: 1; }
+
+.card { height: auto; background: $surface; border-left: outer $warning; padding: 1 2; margin-top: 1; }
+.card .title { padding: 0 0 1 0; }
+.card .body { height: auto; }
+.card.bad { border-left: outer $error; color: $foreground; }
+.choices { height: 1; margin-top: 1; }
+.choices Choice { width: auto; margin-right: 2; }
+.go { background: $warning; color: $background; }
+.no { background: $panel; }
+
 .answer { background: $background; padding: 0 3; margin: 1 0 0 0; }
 .state { color: $text-muted; padding: 0 3; margin-top: 1; }
 

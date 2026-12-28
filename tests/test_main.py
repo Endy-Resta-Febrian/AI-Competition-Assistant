@@ -16,6 +16,7 @@ class TestViewChoice(unittest.TestCase):
             stdin.isatty.return_value = tty
             out.isatty = lambda: tty
             code = start.main(list(argv))
+        self.terminal_options = terminal.call_args
         return code, terminal.call_count, web.call_args, classic.call_count
 
     def test_a_pipe_always_gets_the_plain_terminal(self):
@@ -29,7 +30,9 @@ class TestViewChoice(unittest.TestCase):
         self.assertEqual(self.run_main(tty=True, answers=[EOFError()]), (0, 0, None, 0))
 
     def test_named_view(self):
-        self.assertEqual(self.run_main(["terminal"])[1], 1)
+        self.assertEqual(self.run_main(["terminal", "--root", "D"])[1], 1)
+        self.assertEqual(self.terminal_options.args, (["--root", "D"],))
+        self.assertEqual(self.run_main(["klasik", "--root", "D"])[0], 2)
         self.assertEqual(self.run_main(["web", "--port", "9"])[2].args, (["--port", "9"],))
         self.assertEqual(self.run_main(["lain"]), (2, 0, None, 0))
 

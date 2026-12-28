@@ -56,18 +56,21 @@ class EventReader:
 class AssistantProcess:
     """One worker process. ``listener(process, kind, value)`` is called from a reader thread."""
 
-    def __init__(self, repo_root, listener, histories=None, argv=None):
+    def __init__(self, repo_root, listener, options=None, histories=None, argv=None):
         self.listener = listener
         self._lock = threading.Lock()
         nonce = secrets.token_hex(8)
-        options = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT,
-                   "cwd": repo_root, "env": dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")}
+        environment = dict(os.environ, PYTHONIOENCODING="utf-8")
+        environment.pop("PYTHONUNBUFFERED", None)       # the worker needs its buffer to write an event in one piece
+        settings = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT,
+                    "cwd": repo_root, "env": environment}
         if os.name == "nt":
-            options["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+            settings["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
         else:
-            options["start_new_session"] = True
-        self._process = subprocess.Popen(argv or [sys.executable, "-m", "src.tui.worker"], **options)
-        self._send({"type": "start", "nonce": nonce, "histories": histories or {}})
+            settings["start_new_session"] = True
+        self._process = subprocess.Popen(argv or [sys.executable, "-m", "src.tui.worker"], **settings)
+        self._send({"type": "start", "nonce": nonce, "histories": histories or {},
+                    "options": {**(options or {}), "repo_root": repo_root}})
         threading.Thread(target=self._read, args=(EventReader(nonce),), daemon=True).start()
 
     def _send(self, message):
@@ -87,15 +90,26 @@ class AssistantProcess:
             self.listener(self, kind, value)
         self.listener(self, "exit", self._process.wait())
 
-    def run(self, line):
-        self._send({"type": "run", "line": line})
-
-    def reply(self, text):
-        self._send({"type": "reply", "text": text})
+    def ask(self, text, mode):
+        self._send({"type": "ask", "text": text, "mode": mode})
 
     def stop(self):
-        """Ask the running command to stop, as Ctrl+C does."""
+        """Stop the answer in progress."""
         self._send({"type": "stop"})
+
+    def confirm(self, card):
+        self._send({"type": "confirm", "id": card})
+
+    def cancel(self, job):
+        self._send({"type": "cancel", "id": job})
+
+    def close(self, seconds=8):
+        """Let the worker stop its jobs and end; after ``seconds`` it is ended by force."""
+        try:
+            self._process.stdin.close()
+            self._process.wait(seconds)
+        except (OSError, subprocess.TimeoutExpired):
+            self.kill()
 
     def kill(self):
         """End the process and every program it started."""

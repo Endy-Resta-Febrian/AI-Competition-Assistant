@@ -17,7 +17,7 @@ from textual.widget import Widget
 
 COLORS = {"chat": "#6ea8fe", "agent": "#b692f6", "command": "#e8a87c", "file": "#7fd88f", "tool": "#f5c26b",
           "topic": "#d0d0d0"}
-LEGEND = (("chat", "chat"), ("agent", "agent"), ("command", "perintah"), ("file", "file"), ("tool", "tool"),
+LEGEND = (("agent", "agent"), ("chat", "kode"), ("command", "perintah"), ("file", "file"), ("tool", "tool"),
           ("topic", "topik"))
 MAX_PROMPTS = 25                # older prompts leave the graph
 MAX_OUTPUT_FILES = 5

@@ -1,14 +1,15 @@
 """Full-screen terminal view, in the style of OpenCode.
 
-``python -m src.main tui`` or ``python -m src.tui``
+``python -m src.main terminal`` or ``python -m src.tui``
 
-The assistant itself runs in ``src.tui.worker``; this file only draws. All
-commands of the plain terminal work here, because the same program runs them.
 The conversation is on the left. The graph on the right follows it by itself.
+Answers come from ``src.tui.engine`` in another process, which is the chat of
+the web page; this file only draws and passes the keys on.
 """
 
-import os
+import argparse
 import re
+import sys
 import time
 
 from rich.text import Text
@@ -18,14 +19,14 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.message import Message
 from textual.theme import Theme
-from textual.widgets import Markdown, OptionList, Static, TextArea
+from textual.widgets import OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
-from src.orchestrator.help_text import HELP_TEXT
 from src.tui.client import AssistantProcess
+from src.tui.engine import commands
 from src.tui.graph import GraphPanel, SessionGraph
-from src.tui.output import clean, split_answer
-from src.ui.chat import terminal_commands
+from src.tui.output import clean
+from src.tui.widgets import MODES, Card, Entries, Turn
 from src.ui.state import default_repo_root
 
 LOGO = """\
@@ -36,31 +37,11 @@ THEME = Theme(name="aica", dark=True, primary="#e8a87c", secondary="#6ea8fe", ac
               success="#7fd88f", warning="#f5c26b", error="#e06c75", foreground="#e6e6e6",
               background="#0b0b0c", surface="#141416", panel="#1d1d20")
 
-VIEW_COMMANDS = {
-    "/new": "Mulai sesi baru (riwayat chat dan agent dihapus)",
-    "/quit": "Perbarui vault lalu keluar",
-}
-MODES = {"chat": "Chat", "agent": "Agent"}
 GRAPH_WIDTH = 90                # narrower terminals hide the graph
-RUNNING_LINES = 200             # lines shown while a command is still printing
-MAX_OUTPUT = 200_000            # characters kept of one command
-STOP_SECONDS = 4                # time a command gets to stop by itself
+STOP_SECONDS = 4                # time an answer gets to stop by itself
+CARD_SECONDS = 0.6              # a card that has just appeared does not take Enter yet
+LEAVE_SECONDS = 4               # time for the second Ctrl+C while something runs
 _COMMAND = re.compile(r"/[a-z][a-z0-9_-]*")
-
-
-def duration(seconds):
-    minutes, rest = divmod(int(seconds), 60)
-    return f"{minutes} menit {rest} detik" if minutes else f"{rest} detik"
-
-
-def command_list(repo_root):
-    """{name: description} of the commands of the plain terminal, plus those of this view."""
-    commands = terminal_commands(repo_root)
-    commands.pop("/quit", None)         # comes back at the end of the list
-    for name, text in re.findall(r"^  (/[a-z-]+) {2,}(\S.*)$", HELP_TEXT, re.MULTILINE):
-        if name in commands:
-            commands[name] = text
-    return {**commands, **VIEW_COMMANDS}
 
 
 class Prompt(TextArea):
@@ -107,45 +88,6 @@ class Prompt(TextArea):
         event.prevent_default()
 
 
-class Turn(Vertical):
-    """One prompt and everything that came back for it."""
-
-    def __init__(self, number, line, mode):
-        super().__init__(classes="turn")
-        self.number, self.line, self.mode = number, line, mode
-        self.raw, self.began, self.changed = "", time.monotonic(), False
-
-    def compose(self) -> ComposeResult:
-        yield Static(Text(self.line), classes=f"asked {self.mode}")
-        yield Static("", classes="printed", markup=False)
-        yield Static("", classes="state", markup=False)
-
-    def add(self, text):
-        self.raw = (self.raw + text)[-MAX_OUTPUT:]
-        self.changed = True
-
-    def draw_running(self, frame, note):
-        if self.changed:
-            self.changed = False
-            shown = "\n".join(clean(self.raw).split("\n")[-RUNNING_LINES:])
-            self.query_one(".printed", Static).update(Text(shown))
-        self.query_one(".state", Static).update(Text(f"{frame} {note} {duration(time.monotonic() - self.began)}"))
-
-    async def finish(self, note):
-        parts = split_answer(self.raw)
-        self.query_one(".printed", Static).update(Text(parts.before))
-        state = self.query_one(".state", Static)
-        for name, status in parts.tools:
-            good = status == "success"
-            await self.mount(Static(Text(f"{'✓' if good else '✗'} {name}"), classes="tool" if good else "tool bad"),
-                             before=state)
-        if parts.answer:
-            await self.mount(Markdown(parts.answer, classes="answer", open_links=False), before=state)
-        speaker = self.line.split()[0] if self.line.startswith("/") else MODES[self.mode]
-        state.update(Text(f"▣ {parts.speaker or speaker} · {note}"))
-        return [name for name, _ in parts.tools]
-
-
 class AssistantApp(App):
     CSS_PATH = "app.tcss"
     TITLE = "AI Competition Assistant"
@@ -168,17 +110,16 @@ class AssistantApp(App):
             super().__init__()
             self.process, self.kind, self.value = process, kind, value
 
-    def __init__(self, repo_root=None, worker_argv=None):
+    def __init__(self, repo_root=None, options=None, worker_argv=None):
         super().__init__()
         self.repo_root = str(repo_root or default_repo_root())
-        self.worker_argv = worker_argv
-        self.commands = command_list(self.repo_root)
+        self.options, self.worker_argv = options or {}, worker_argv
+        self.commands = commands(self.repo_root)
         self.process = None
-        self.histories = {}
+        self.histories, self.pins = {}, []
         self.info, self.connection = {}, None
-        self.mode, self.turn = "chat", None
-        self.question = None            # the prompt of a command that waits for an answer
-        self.stop_at, self.leaving = None, False
+        self.mode, self.turn = "agent", None        # agent is what the web page answers with
+        self.stop_at, self.leave_until, self.leaving = None, 0, False
         self.graph, self.graph_wanted, self.number = SessionGraph(self.repo_root), True, 0
         self.frame = 0
         self.last_words = ""
@@ -215,7 +156,7 @@ class AssistantApp(App):
 
     def on_unmount(self):
         if self.process:
-            self.process.kill()
+            self.process.close()
 
     def _draw(self):
         """Everything around the conversation."""
@@ -224,22 +165,24 @@ class AssistantApp(App):
         panel = self.query_one(GraphPanel)
         self.prompt_box = self.query_one("#ask")
         self.prompt_box.set_class(self.mode == "agent", "agent")
-        self.prompt_box.set_class(self.question is not None, "question")
+        self.prompt_box.set_class(self._card() is not None, "question")
         started = bool(self.query(Turn))
         self.query_one("#welcome").display = not started
         self.query_one("#turns").display = started
         panel.display = started and self.graph_wanted and self.size.width >= GRAPH_WIDTH
 
-        line = Text()
-        if self.question is not None:
-            line.append("Dijawab untuk perintah: ", "bold #f5c26b").append(clean(self.question) or "masukan")
-        else:
-            line.append(MODES[self.mode], "bold #6ea8fe" if self.mode == "chat" else "bold #b692f6")
-            line.append(f"  {model}")
-            line.append("  ").append_text(self._connection_text())
+        line = Text(no_wrap=True, overflow="ellipsis")
+        line.append(MODES[self.mode], "bold #6ea8fe" if self.mode == "chat" else "bold #b692f6")
+        line.append(f"  {model}  ").append_text(self._connection_text())
+        if self.pins:
+            line.append("  konteks: " + ", ".join(re.split(r"[\\/]", pin)[-1] for pin in self.pins), "#808080")
         self.query_one("#mode", Static).update(line)
 
-        keys = [("esc", "hentikan")] if self.turn and self.question is None else [("tab", "ganti mode")]
+        if self._card():
+            keys = [("enter", "jalankan"), ("esc", "batal")]
+        else:
+            keys = [("esc", "hentikan")] if self.turn or self._working_cards() else []
+            keys.append(("tab", "ganti mode"))
         keys += [("ctrl+j", "baris baru"), ("ctrl+g", "graph"), ("ctrl+c", "keluar")]
         hint = Text(justify="right", no_wrap=True, overflow="ellipsis")
         for key, action in keys:
@@ -257,7 +200,7 @@ class AssistantApp(App):
         self.info, self.connection = {}, None
         self.process = AssistantProcess(
             self.repo_root, lambda *message: self.post_message(self.FromWorker(*message)),
-            self.histories, self.worker_argv)
+            self.options, self.histories, self.worker_argv)
 
     @on(FromWorker)
     async def _heard(self, message):
@@ -275,16 +218,16 @@ class AssistantApp(App):
             return
         what = value["type"]
         if what == "ready":
-            self.info = value
+            self.info, self.pins = value, value["pins"]
         elif what == "connection":
             self.connection = value["ok"]
         elif what == "failed":
             self.last_words += value["error"]
-        elif what == "input":
-            self.question = value["prompt"]
+        elif what in ("job", "refused"):
+            self._job(value)
         elif what == "done":
-            self.histories = value["histories"]
-            await self._finish("dihentikan" if value["stopped"] else "")
+            self.histories, self.pins = value["histories"], value["pins"]
+            await self._finish("dihentikan" if value["stopped"] else "", value["messages"])
         self._draw()
 
     async def _lost(self, code):
@@ -293,41 +236,94 @@ class AssistantApp(App):
         words = clean(self.last_words)
         self.last_words = ""
         ready, turn = bool(self.info), self.turn
+        for card in self.query(Card):
+            if card.state in ("asking", "starting", "running"):
+                card.close("Program asisten berhenti sebelum ini selesai.")
         if turn:
-            turn.add(f"\n{words}\nProgram asisten berhenti (kode {code}).")
-            await self._finish("gagal")
+            await self._finish("gagal", [{"kind": "error", "text": f"{words}\nProgram asisten berhenti (kode {code}).".strip()}])
         else:
             self.notify(words[-600:] or f"kode {code}", title="Program asisten berhenti", severity="error", timeout=20, markup=False)
         if ready and not self.leaving:  # one that never got ready would fail again
             self._start_worker()
         self._draw()
 
-    async def _finish(self, note):
-        turn, self.turn = self.turn, None
-        self.question, self.stop_at = None, None
-        if turn:
-            took = duration(time.monotonic() - turn.began)
-            tools = await turn.finish(f"{note} · {took}" if note else took)
-            self.graph.add_result(turn.number, clean(turn.raw), tools)
-            self.query_one(GraphPanel).refresh()
-            self._to_end()
+    async def _finish(self, note, messages=()):
+        turn, self.turn, self.stop_at = self.turn, None, None
+        if turn is None:
+            return
         if self.leaving:
-            self.exit(clean(turn.raw) if turn else "")
+            self.exit(clean(turn.raw))
+            return
+        if any(m.get("clear") for m in messages):
+            for old in self.query(Turn):
+                if old is not turn and not any(card.state == "running" for card in old.query(Card)):
+                    await old.remove()
+            self.graph.clear()
+            self.query_one(GraphPanel).reset_view()
+        await turn.finish(list(messages), note)
+        found = [m.get("title") or "" for m in messages] + [m["text"] for m in messages if m["kind"] == "assistant"]
+        self.graph.add_result(turn.number, "\n".join(found), [t for m in messages for t in m.get("tools") or []])
+        self.query_one(GraphPanel).refresh()
+        self._draw()
+        self.call_after_refresh(self._to_end)
 
     async def _tick(self):
+        for card in self.query(Card):
+            card.tick()
         if not self.turn:
             return
         self.frame += 1
-        note = "menghentikan" if self.stop_at else "menunggu jawaban Anda" if self.question is not None else (
-            "berjalan" if self.info else "menyiapkan asisten")
+        note = "menghentikan" if self.stop_at else "menunggu jawaban" if self.info else "menyiapkan asisten"
         self.turn.draw_running("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[self.frame % 10], note)
         self._to_end(force=False)
         if self.stop_at and time.monotonic() > self.stop_at:
-            # It did not react, for example inside a library or while the model is thinking.
+            if self._working_cards():         # ending the program would end that work too
+                self.stop_at = None
+                self.notify("Jawaban ini belum bisa dihentikan tanpa ikut mematikan pekerjaan yang berjalan.", severity="warning")
+                return
             self.process.kill()
             self._start_worker()
             await self._finish("dihentikan paksa")
-            self._draw()
+
+    # ------------------------------------------------------------ cards
+    def _card(self):
+        """The newest card that still asks."""
+        return next((card for card in reversed(self.query(Card)) if card.state == "asking"), None)
+
+    def _working_cards(self):
+        return [card for card in self.query(Card) if card.state in ("starting", "running")]
+
+    @on(Card.Decided)
+    def _decided(self, event):
+        card = event.card
+        if card.state == "running":
+            self.process.cancel(card.job["id"])
+        elif card.state == "asking" and event.go:
+            card.start()
+            self.process.confirm(card.key)
+        elif card.state == "asking":
+            card.close("Dibatalkan, tidak dijalankan.")
+        self.prompt.focus()
+        self._draw()
+
+    def _job(self, event):
+        card = next((c for c in self.query(Card) if c.key == event["card"]), None)
+        if card is None:
+            return
+        if event["type"] == "refused":
+            card.close(f"Tidak dijalankan: {event['error']}")
+            return
+        status = event["status"]
+        card.show(status)
+        if status["state"] != "running":
+            turn = next(a for a in card.ancestors if isinstance(a, Turn))
+            self.graph.add_result(turn.number, clean(status.get("text") or ""))
+            self.query_one(GraphPanel).refresh()
+        self._to_end(force=False)
+
+    @on(Entries.Opened)
+    async def _entry_opened(self, event):
+        await self._sent(Prompt.Sent(event.command))
 
     def _to_end(self, force=True):
         turns = self.query_one("#turns", VerticalScroll)
@@ -338,29 +334,28 @@ class AssistantApp(App):
     @on(Prompt.Sent)
     async def _sent(self, message):
         text = message.text.strip()
-        if self.question is not None:
-            self.turn.add(f"{message.text}\n")
-            self.process.reply(message.text)
-            self.question = None
-            self.prompt.fill("")
-            self._draw()
-            return
+        card = self._card()
         if not text:
+            if card and time.monotonic() - card.shown_at > CARD_SECONDS:
+                card.post_message(Card.Decided(card, True))
             return
         if self.turn:
-            self.notify("Masih ada yang berjalan. Tekan Esc untuk menghentikannya.", severity="warning")
+            self.notify("Masih menunggu jawaban. Tekan Esc untuk menghentikannya.", severity="warning")
             return
         name = text.split()[0]
-        if text in ("/ask", "/agent"):  # the prompt itself has several lines, so these only switch
-            self.mode = "agent" if text == "/agent" else "chat"
-            self.prompt.fill("")
-            self._draw()
-            return
+        if name in ("/ask", "/agent"):
+            self.mode = "agent" if name == "/agent" else "chat"
+            text = text[len(name):].strip()
+            if not text:                # the prompt itself has several lines, so these only switch
+                self.prompt.fill("")
+                self._draw()
+                return
+            name = text.split()[0]
         if _COMMAND.fullmatch(name) and name not in self.commands:
             self.notify(f"{name} tidak dikenal. Ketik / untuk melihat daftarnya.", severity="warning", markup=False)
             return
-        if text == "/new":
-            await self.action_new()
+        if text == "/quit" and self._working_cards():
+            self.notify("Masih ada pekerjaan yang berjalan. Hentikan dulu dengan Esc.", severity="warning")
             return
         if self.process is None:
             self._start_worker()        # the last start failed; the user may have repaired the cause
@@ -368,14 +363,13 @@ class AssistantApp(App):
         self.prompt.old.append(text)
         self.prompt.place = len(self.prompt.old)
         self.prompt.fill("")
-        agent = self.mode == "agent" and not text.startswith("/")
         self.number += 1
-        self.turn = Turn(self.number, text, "agent" if agent else "chat")
-        kind = "command" if _COMMAND.fullmatch(name) else "agent" if agent else "chat"
+        self.turn = Turn(self.number, text, self.mode)
+        kind = "command" if _COMMAND.fullmatch(name) else self.mode
         self.graph.add_prompt(self.number, text, kind)
         self.query_one(GraphPanel).show()       # the newest prompt is the marked one again
         await self.query_one("#turns").mount(self.turn)
-        self.process.run(f"/agent {text}" if agent else text)
+        self.process.ask(text, self.mode)
         self._draw()
         self.call_after_refresh(self._to_end)
 
@@ -388,9 +382,11 @@ class AssistantApp(App):
             names += [n for n in self.commands if text[1:] in n and n not in names]
             width = max(map(len, self.commands)) + 2
             for name in names:
+                usage, about, where = self.commands[name]
                 row = Text(no_wrap=True, overflow="ellipsis").append(name.ljust(width), "bold")
-                self.menu.add_option(Option(row.append(self.commands[name], "dim"), id=name))
-        self.menu.display = self.menu.option_count > 0 and self.question is None
+                row.append(about + ("" if where == "chat" else "  (minta konfirmasi)"), "dim")
+                self.menu.add_option(Option(row, id=name))
+        self.menu.display = self.menu.option_count > 0
         if self.menu.display:
             self.menu.highlighted = 0
 
@@ -415,8 +411,7 @@ class AssistantApp(App):
         self._draw()
 
     def action_commands(self):
-        if self.question is None:
-            self.prompt.fill("/")
+        self.prompt.fill("/")
 
     def action_graph(self):
         self.graph_wanted = not self.graph_wanted
@@ -443,23 +438,15 @@ class AssistantApp(App):
     def action_stop(self):
         if self.menu.display:
             self.menu.display = False
-        elif self.turn and self.stop_at is None:
-            self.stop_at = time.monotonic() + STOP_SECONDS
-            self.process.stop()
+        elif self.turn:
+            if self.stop_at is None:
+                self.stop_at = time.monotonic() + STOP_SECONDS
+                self.process.stop()
+        elif card := self._card() or next(iter(reversed(self._working_cards())), None):
+            card.post_message(Card.Decided(card, False))
 
     async def action_new(self):
-        if self.turn:
-            self.notify("Hentikan dulu yang sedang berjalan (Esc).", severity="warning")
-            return
-        self.prompt.fill("")
-        await self.query(Turn).remove()
-        self.graph.clear()
-        self.query_one(GraphPanel).reset_view()
-        if any(self.histories.values()):
-            self.histories = {}
-            self.process.kill()
-            self._start_worker()
-        self._draw()
+        await self._sent(Prompt.Sent("/clear"))
 
     def action_leave(self):
         selected = self.screen.get_selected_text()
@@ -470,13 +457,27 @@ class AssistantApp(App):
         elif self.prompt.text:
             self.prompt.fill("")
         elif self.turn and not self.leaving:
-            self.action_stop()          # never throw a running training away by leaving
+            self.action_stop()
+        elif self._working_cards() and time.monotonic() > self.leave_until:
+            self.leave_until = time.monotonic() + LEAVE_SECONDS
+            self.notify("Masih ada pekerjaan yang berjalan. Tekan Ctrl+C sekali lagi untuk menghentikannya dan keluar.",
+                        severity="warning", timeout=LEAVE_SECONDS)
         else:
             self.exit("")
 
 
-def main(repo_root=None):
-    words = AssistantApp(repo_root).run()
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="python -m src.main terminal", description="Tampilan terminal; opsinya sama dengan halaman web.")
+    parser.add_argument("--root", action="append", default=[], help="folder tambahan yang boleh dibaca (boleh berulang)")
+    for name in ("data", "models", "runs", "registry", "graph", "vault"):
+        parser.add_argument("--" + name)
+    parser.add_argument("--no-agent", action="store_true", help="hanya perintah /, tanpa agent")
+    parser.add_argument("--no-run", action="store_true", help="jangan tawarkan menjalankan perintah")
+    args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
+    options = {"extra_roots": args.root, "agent": not args.no_agent, "run": not args.no_run,
+               "data_dir": args.data, "models_dir": args.models, "runs_dir": args.runs,
+               "registry_dir": args.registry, "graph_dir": args.graph, "vault_dir": args.vault}
+    words = AssistantApp(options=options).run()
     if words:
         print(words)
     return 0

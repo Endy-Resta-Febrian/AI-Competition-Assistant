@@ -1,39 +1,64 @@
 # Tampilan terminal
 
-Tampilan satu layar penuh bergaya OpenCode: chat di kiri, graph di kanan. Halaman web tidak berubah dan tetap bisa dipakai.
+Tampilan satu layar penuh bergaya OpenCode: chat di kiri, graph di kanan. Chat di sini memakai mesin yang sama dengan [halaman chat web](CHAT.md), jadi jawaban, perintah, dan konfirmasinya sama. Halaman web tidak berubah dan tetap bisa dipakai.
 
 ## Memilih tampilan
 
 ```powershell
 .\.venv\Scripts\python.exe -m src.main                          # menu pilihan
 .\.venv\Scripts\python.exe -m src.main terminal                 # tampilan ini
+.\.venv\Scripts\python.exe -m src.main terminal --root "D:\data" # boleh membaca folder lain juga
 .\.venv\Scripts\python.exe -m src.main web --root "D:\data"     # halaman chat di browser
 .\.venv\Scripts\python.exe -m src.main klasik                   # terminal baris biasa
 ```
 
+Pilihannya sama dengan web: `--root`, `--data`, `--models`, `--runs`, `--registry`, `--graph`, `--vault`, `--no-agent`, dan `--no-run`.
+
 Paket yang dibutuhkan adalah `textual` (sudah ada di `requirements.txt`).
 Kalau masukan program berasal dari pipe, misalnya saat halaman web menjalankan perintah, yang dipakai selalu terminal klasik.
+
+## Model berganti sendiri
+
+Model dimuat di LM Studio sesuai isi pesan, dan model sebelumnya dibongkar. Nama modelnya diatur di `config/models.json`.
+
+| Pesan | Model |
+|---|---|
+| Teks biasa dalam mode Agent (awal, sama seperti web) | Profil `agent` (Gemma), bisa membaca folder yang diizinkan |
+| Teks biasa dalam mode Kode (Tab) | Profil `code` (OmniCoder), untuk menulis kode, tanpa membaca folder |
+| Pesan yang berisi jalur gambar, dan `/classify` | Profil `vision` (Qwen3-VL) |
+
+Mode Kode hanya ada di terminal. Baris `[model]` muncul di percakapan ketika model berganti.
+Pergantian otomatis mengikuti `auto_switch` di `config/models.json`.
+
+## Perintah dan konfirmasi
+
+Ketik `/` untuk melihat semua perintah, termasuk `/konteks`, `/catatan`, `/classify`, `/relabel`, `/sortir`, `/notebook`, `/jupyter`, `/pip`, dan `/aktivitas`.
+
+* Perintah yang menulis file atau berjalan lama menampilkan kartu dulu. Tekan Enter saat kotak pesan kosong untuk menjalankan, atau Esc untuk membatalkan. Tombolnya juga bisa diklik.
+* Perintah itu berjalan di latar belakang dengan keluaran langsung di kartunya, jadi chat tetap bisa dipakai. Esc menghentikan yang terbaru.
+* Klik baris hasil `/ls` dan `/find` untuk membuka folder atau file.
+* Gambar tampil sebagai pratinjau kotak-kotak warna. Model tetap menerima gambar aslinya.
+* Konteks tersemat dan catatan aktivitas dipakai bersama dengan web. Riwayat percakapan tidak: masing-masing punya sendiri.
 
 ## Tombol
 
 | Tombol | Fungsi |
 |---|---|
-| Enter | Kirim |
+| Enter | Kirim; saat kosong, jalankan kartu yang menunggu |
 | Ctrl+J | Baris baru |
-| Tab | Ganti mode Chat (model utama) atau Agent (dengan tool) |
+| Tab | Ganti mode Agent (membaca folder) atau Kode (OmniCoder) |
 | `/` atau Ctrl+P | Daftar perintah; panah untuk memilih, Tab atau Enter untuk mengisi |
-| Esc | Hentikan yang sedang berjalan |
+| Esc | Batalkan kartu, hentikan jawaban, atau hentikan perintah yang berjalan |
 | Panah atas dan bawah | Pesan sebelumnya |
 | PageUp, PageDown | Gulir percakapan |
 | Ctrl+G | Tampilkan atau sembunyikan graph |
 | Ctrl+panah atas, Ctrl+panah bawah | Perbesar atau perkecil graph |
 | Ctrl+Home | Kembalikan graph ke ukuran semula |
-| Ctrl+N atau `/new` | Sesi baru |
-| Ctrl+C | Salin teks yang diblok; kalau tidak ada, kosongkan pesan, hentikan yang berjalan, lalu keluar |
+| Ctrl+N atau `/clear` | Percakapan baru; konteks tersemat tetap dipakai |
+| Ctrl+C | Salin teks yang diblok; kalau tidak ada, kosongkan pesan, hentikan jawaban, lalu keluar (dua kali bila masih ada perintah berjalan) |
 | `/quit` | Perbarui vault, lalu keluar |
 
-Semua perintah terminal klasik berlaku, karena program yang sama menjalankannya.
-`/ask` dan `/agent` tanpa teks hanya mengganti mode. Perintah khusus halaman web, seperti `/konteks` dan `/classify`, tetap hanya ada di web.
+`/ask` dan `/agent` tanpa teks hanya mengganti mode.
 
 ## Graph
 
@@ -41,7 +66,7 @@ Graph terisi sendiri setiap kali Anda mengirim pesan. Tidak perlu perintah apa p
 
 | Titik | Muncul ketika |
 |---|---|
-| Chat, agent, perintah | Anda mengirim pesan. Pesan dihubungkan ke pesan sebelumnya |
+| Agent, kode, perintah | Anda mengirim pesan. Pesan dihubungkan ke pesan sebelumnya |
 | File | Jalur file ditulis di pesan, atau file yang benar-benar ada disebut di hasilnya (paling banyak 5 per hasil) |
 | Tool | Agent memakai tool itu |
 | Topik | Kata yang sama muncul di dua pesan atau lebih |
@@ -60,5 +85,5 @@ Batasnya:
 
 ## Cara kerja
 
-`src/tui/app.py` menggambar layar. Asisten berjalan di proses lain (`src/tui/worker.py`), jadi perintah yang lama bisa dihentikan dan keluaran pustaka tidak merusak layar.
-Esc meminta perintah berhenti; kalau dalam 4 detik belum berhenti, prosesnya dimatikan dan dimulai ulang dengan riwayat chat yang sama.
+`src/tui/app.py` menggambar layar. Mesin chat web (`src/ui/chat.py`) berjalan di proses lain (`src/tui/worker.py` dan `engine.py`), jadi pekerjaan lama bisa dihentikan dan keluaran pustaka tidak merusak layar.
+Esc memutus permintaan ke LM Studio; kalau dalam 4 detik belum berhenti, prosesnya dimatikan dan dimulai ulang dengan riwayat chat yang sama. Keluar dari program juga menghentikan perintah yang masih berjalan.
