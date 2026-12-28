@@ -330,7 +330,10 @@ class EDAVisualizer:
                 shares = pd.crosstab(
                     paired[column], paired[target], normalize="index"
                 ).loc[lambda table: table.index.isin(top)]
-                shares[[c for c in order if c in shares]].plot.bar(
+                # Not shares[[...]]: a list of True/False selects rows.
+                shares.reindex(
+                    columns=[c for c in order if c in shares.columns]
+                ).plot.bar(
                     stacked=True, ax=ax, width=0.8
                 )
                 ax.set_ylabel("Share of rows")

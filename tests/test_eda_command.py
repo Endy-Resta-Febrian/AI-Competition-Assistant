@@ -259,6 +259,35 @@ class TestClassRelationships(TemporaryFolder):
         for path in categories + charts:
             self.assertTrue(Path(path).is_file())
 
+    def test_true_false_target_and_features(self):
+        target = self.frame["y"] == 1
+        frame = pd.DataFrame({
+            "planet": np.where(target, "Mars", "Earth"),
+            "asleep": target.astype(object),
+            "deck": np.where(target, "A", np.where(self.frame["noise"] > 0, "B", "C")),
+            "Transported": target,
+        })
+        frame.loc[:9, "asleep"] = None
+        found = analyze_class_relationships(frame, "Transported")
+        drawn = {}
+
+        def keep(fig, name):
+            drawn[name] = [
+                [bar.get_height() for bar in group]
+                for group in fig.axes[0].containers
+            ]
+            return name
+
+        engine = EDAVisualizer(frame, "out")
+        with patch.object(engine, "_save", side_effect=keep):
+            engine.plot_class_relationships("Transported", found)
+        self.assertEqual(drawn, {
+            # One list per class (False, True), one height per category.
+            "dataset_Transported_by_planet.png": [[1, 0], [0, 1]],
+            "dataset_Transported_by_asleep.png": [[1, 0], [0, 1]],
+            "dataset_Transported_by_deck.png": [[0, 1, 1], [1, 0, 0]],
+        })
+
     def test_mostly_zero_counts_show_the_mean_per_class(self):
         y = np.arange(600) % 2
         frame = pd.DataFrame({"y": y, "count": 0})
