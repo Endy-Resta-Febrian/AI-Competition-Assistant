@@ -109,7 +109,8 @@ class GuardTests(unittest.TestCase):
         guard.check(GOOD)
         guard.check(IMPORT + "import numpy as np\nfrom sklearn.ensemble import HistGradientBoostingClassifier\n"
                              "for _ in range(2):\n    print(np.log1p(kit.load('train')['a']).to_numpy())\n")
-        guard.check(prompt.extract_code(prompt.SYSTEM_PROMPT))
+        for tables in (["train"], ["train", "test"]):
+            guard.check(prompt.extract_code(prompt.system_prompt(tables)), tables)
 
     def test_files_programs_and_tricks_are_refused(self):
         for line in ("import os", "import subprocess", "import joblib", "from pathlib import Path", "open('a.csv')",
@@ -144,8 +145,15 @@ class PromptTests(unittest.TestCase):
 
     def test_every_kit_function_is_explained_and_exists(self):
         for name in KIT_FUNCTIONS:
-            self.assertIn(f"kit.{name}(", prompt.SYSTEM_PROMPT)
+            self.assertIn(f"kit.{name}(", prompt.system_prompt(["train", "test"]))
             self.assertTrue(callable(getattr(kit, name)))
+
+    def test_without_test_data_the_prompt_never_shows_it(self):
+        text = prompt.system_prompt(["train"])
+        self.assertNotIn('"test"', text)
+        self.assertNotIn("save_submission", text)
+        for tables in (["train"], ["train", "test"]):
+            self.assertNotRegex(prompt.system_prompt(tables), r"\{(load_rule|predict_rule|both|example_\w+)\}")
 
     def test_wide_tables_stay_small(self):
         wide = pd.DataFrame({f"column_{i}": ["x" * 500] for i in range(3000)})
@@ -527,6 +535,22 @@ class LoopTests(Folder):
             with self.subTest(expected):
                 self.assertIn(expected, history.compare(old, new))
         self.assertIsNone(history.compare(old, self.root))
+
+    def test_without_test_file_the_model_is_told_to_leave_it_out(self):
+        """The first real run: only --train, and all four attempts still loaded "test"."""
+        only_train = GOOD.replace('test = add_features(kit.load("test"))\n', "").replace(
+            "kit.save_submission(result.fit().predict(test))", "print(result.score)")
+        answers = iter([answer(GOOD), answer(only_train)])
+
+        def ask(messages):
+            self.asked.append(messages)
+            return next(answers)
+        result = self.quiet(cc.run_code, self.assistant, f'--train "{self.paths["train"]}" --target label Buat submission',
+                            ask=ask, runs_dir=self.root / "runs")
+        self.assertTrue(result.ok, self.printed.getvalue())
+        self.assertIn("Yang ada hanya: train", self.asked[1][-1]["content"])
+        self.assertIn("Hapus kit.save_submission", self.asked[1][-1]["content"])
+        self.assertIn(f'--test "{Path(self.paths["test"]).resolve()}"', self.printed.getvalue())
 
     def test_answer_without_code_is_asked_again(self):
         result = self.run_code(["Maaf", answer(IMPORT + "print(kit.load('train')['price'].mean())\n")])

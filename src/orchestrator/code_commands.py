@@ -24,7 +24,7 @@ CODE_HELP = """Perintah /code: model menulis skrip pendek dari modul proyek yang
   /code lanjutkan PERUBAHAN    Ubah skrip terakhir yang berhasil; data dan target sama, skornya dibandingkan
 Opsi (ditulis sebelum permintaan):
   --train FILE               Data latih (csv, tsv, xlsx, xls, parquet), wajib kecuali saat melanjutkan
-  --test FILE                Data test
+  --test FILE                Data test, wajib kalau mau submission
   --sample-submission FILE   Contoh format submission
   --target KOLOM             Kolom jawaban
   --id KOLOM                 Kolom ID
@@ -129,6 +129,14 @@ def read_tables(options):
     return frames
 
 
+def _explain_missing_test(train):
+    """Say before the model starts that there will be no submission, and how to get one."""
+    print("Tanpa --test: model hanya dibandingkan, submission tidak dibuat.")
+    beside = Path(train).with_name("test.csv")
+    if beside.is_file() and beside != Path(train):
+        print(f'Ada test.csv di folder yang sama. Untuk submission tambahkan: --test "{beside}"')
+
+
 def _client(assistant):
     config = dict(assistant.config["llm"])
     config["timeout_seconds"] = max(float(config.get("timeout_seconds", 0)), ANSWER_SECONDS)
@@ -181,6 +189,8 @@ def run_code(assistant, arguments, ask=None, runs_dir=None):
         return None
     data_text = prompt.describe_data(frames, options["target"], options["id_column"])
     sample = loop.SAMPLE_ROWS if options["sample_only"] or len(frames["train"]) > loop.SAMPLE_ROWS else None
+    if "test" not in frames:
+        _explain_missing_test(options["tables"]["train"])
     del frames                      # the script loads its own copy; both together may not fit in memory
 
     switch = ensure_task_model(assistant, "code")
@@ -196,7 +206,7 @@ def run_code(assistant, arguments, ask=None, runs_dir=None):
         settings = {"output": str(folder), "target": options["target"], "model": assistant.config["llm"]["model"]}
         with tracker.Track("/code", [arguments], settings) as track:
             result = loop.write_and_run(
-                ask, request, data_text, folder, repairs=options["rounds"], sample=sample,
+                ask, request, data_text, list(options["tables"]), folder, repairs=options["rounds"], sample=sample,
                 sample_only=options["sample_only"], full_timeout=options["timeout"] * 60,
                 earlier=(earlier.settings.get("request", ""), earlier.code, earlier.output) if earlier else None)
             if not result.ok:

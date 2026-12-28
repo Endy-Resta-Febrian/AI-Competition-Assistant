@@ -53,7 +53,8 @@ def _forbidden_member(name):
 
 
 class _Checker(ast.NodeVisitor):
-    def __init__(self):
+    def __init__(self, tables=None):
+        self.tables = tables
         self.problems = []
         self.uses_kit = False
 
@@ -91,6 +92,18 @@ class _Checker(ast.NodeVisitor):
         if node.id in FORBIDDEN_NAMES or (node.id.startswith("__") and node.id != "__name__"):
             self.add(node, f"'{node.id}' tidak diizinkan. {_advice(node.id)}")
 
+    def visit_Call(self, node):
+        called = node.func
+        if self.tables and isinstance(called, ast.Attribute) and isinstance(called.value, ast.Name) and called.value.id == "kit":
+            given = [a.value for a in [*node.args, *(k.value for k in node.keywords)] if isinstance(a, ast.Constant)]
+            if called.attr == "load" and given and given[0] not in self.tables:
+                self.add(node, f"tabel '{given[0]}' tidak ada. Yang ada hanya: {', '.join(self.tables)}. "
+                               f"Hapus baris ini dan semua kode yang memakai '{given[0]}'.")
+            elif called.attr == "save_submission" and "test" not in self.tables:
+                self.add(node, "tidak ada data test, jadi submission tidak bisa dibuat. Hapus kit.save_submission dan "
+                               "model.predict; cukup kit.cross_validate lalu print hasilnya.")
+        self.generic_visit(node)
+
     def visit_Attribute(self, node):
         if isinstance(node.value, ast.Name) and node.value.id == "kit":
             if node.attr not in KIT_FUNCTIONS:
@@ -100,15 +113,15 @@ class _Checker(ast.NodeVisitor):
         self.generic_visit(node)
 
 
-def check(code):
-    """Raise GuardError with every problem, or return None."""
+def check(code, tables=None):
+    """Raise GuardError with every problem, or return None. ``tables`` are the names that ``kit.load`` knows."""
     try:
         tree = ast.parse(code)
     except (SyntaxError, ValueError) as error:
         line = getattr(error, "text", None)
         where = f" di baris {error.lineno}: {line.strip()}" if line else ""
         raise GuardError(f"SyntaxError: {getattr(error, 'msg', error)}{where}") from None
-    checker = _Checker()
+    checker = _Checker(tables)
     checker.visit(tree)
     if not checker.uses_kit:
         checker.problems.insert(0, "Kode belum memakai modul proyek. Mulai dengan: from src.code_assistant import kit")
