@@ -276,3 +276,64 @@ def test_an_unknown_backbone_is_refused():
     model.config = SimpleNamespace(model_type="resnet", hidden_size=2)
     with pytest.raises(ValueError, match="not supported"):
         ff.build_model(model, 3, 1)
+
+
+# ------------------------------------------------------------- label changes
+
+def noisy_run(path):
+    """Ten images per class; Aman_0 and Lainnya_0 surely look like Rusak, Aman_1 only a little."""
+    path.mkdir()
+    lines = []
+    for c, name in enumerate(["Aman", "Lainnya", "Rusak"]):
+        for i in range(10):
+            p = [0.05] * 3
+            p[c] = 0.9
+            if i == 0 and name != "Rusak":
+                p = [0.02, 0.02, 0.96]
+            if i == 1 and name == "Aman":
+                p = [0.45, 0.0, 0.55]
+            lines.append([f"{name}_{i}.png", name, "?", *p])
+    ff._write_csv(path / "out_of_fold.csv",
+                  ["file", "label", "predicted", "prob_Aman", "prob_Lainnya", "prob_Rusak"], lines)
+    return path
+
+
+def test_clean_lists_sure_suspects_and_protects_a_class(tmp_path):
+    run = noisy_run(tmp_path / "run")
+    ff.run_clean(run, tmp_path / "all.csv")
+    assert [r["file"] for r in rows(tmp_path / "all.csv")] == ["Aman_0.png", "Lainnya_0.png"]
+    ff.run_clean(run, tmp_path / "keep.csv", keep=["Lainnya"])
+    found = rows(tmp_path / "keep.csv")
+    assert [(r["file"], r["old_label"], r["new_label"]) for r in found] == [("Aman_0.png", "Aman", "")]
+    assert "Rusak" in found[0]["reason"]
+    assert ff.run_clean(run, tmp_path / "few.csv", max_share=0.05) == []
+
+
+def test_training_labels_leave_out_relabel_and_refuse(tmp_path):
+    path = tmp_path / "changes.csv"
+    ff._write_csv(path, ["file", "old_label", "new_label"], [["a", "Aman", ""], ["b", "Aman", "Rusak"]])
+    files, classes = ["a", "b", "c"], ["Aman", "Rusak"]
+    assert ff.training_labels(files, ["Aman", "Aman", "Rusak"], classes, path) == [None, "Rusak", "Rusak"]
+    with pytest.raises(ValueError, match="does not fit"):
+        ff.training_labels(files, ["Rusak", "Aman", "Rusak"], classes, path)
+
+
+def test_label_changes_touch_training_only(folder, tmp_path, monkeypatch):
+    settings = ff.FoldConfig(**{**CONFIG.__dict__, "epochs": 1})
+    ff.run_train(folder / "train", tmp_path / "a", settings, backbone_loader=tiny, device="cpu")
+    first = rows(tmp_path / "a" / "folds.csv")
+    changes = tmp_path / "changes.csv"
+    ff._write_csv(changes, ["file", "old_label", "new_label"], [[first[0]["file"], first[0]["label"], ""]])
+    trained = []
+    original = ff.train_fold
+
+    def spy(model, train_set, *args, **kwargs):
+        trained.append(train_set.files)
+        return original(model, train_set, *args, **kwargs)
+    monkeypatch.setattr(ff, "train_fold", spy)
+    report = ff.run_train(folder / "train", tmp_path / "b", settings, backbone_loader=tiny, device="cpu",
+                          same_folds_as=tmp_path / "a", label_changes=changes)
+    assert not any(first[0]["file"] in files for files in trained)
+    assert report["images"] == 30 and rows(tmp_path / "b" / "folds.csv") == first
+    with pytest.raises(ValueError, match="other label changes"):
+        ff.run_train(folder / "train", tmp_path / "b", settings, backbone_loader=tiny, device="cpu")

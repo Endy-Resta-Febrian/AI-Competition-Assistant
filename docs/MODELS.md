@@ -27,8 +27,10 @@ Optional: a command uses one only when you select it.
 | Model | Used for | Where | License |
 |---|---|---|---|
 | [facebook/dinov2-base](https://huggingface.co/facebook/dinov2-base) | Image and video features, image fine-tuning | [`src.pretrained`](pretrained/README.md), [`src.vision.fold_finetune`](vision/README.md) | Apache 2.0 |
+| [facebook/dinov2-large](https://huggingface.co/facebook/dinov2-large) | Image fine-tuning in later rounds | [`src.vision.submission_rounds`](vision/README.md) | Apache 2.0 |
 | [facebook/dinov3-vits16-pretrain-lvd1689m](https://huggingface.co/facebook/dinov3-vits16-pretrain-lvd1689m) | Image and video features | [`src.pretrained`](pretrained/README.md) | DINOv3 license; access must be requested |
 | [facebook/dinov3-vitb16-pretrain-lvd1689m](https://huggingface.co/facebook/dinov3-vitb16-pretrain-lvd1689m) | Image and video features, image fine-tuning | [`src.pretrained`](pretrained/README.md), [`src.vision.fold_finetune`](vision/README.md) | DINOv3 license; access must be requested |
+| [google/siglip2-base-patch16-384](https://huggingface.co/google/siglip2-base-patch16-384) | Image fine-tuning at 384 pixels | [`src.vision.submission_rounds`](vision/README.md) | Apache 2.0 |
 | [google/siglip2-base-patch16-224](https://huggingface.co/google/siglip2-base-patch16-224) | Image and video features, image fine-tuning | [`src.pretrained`](pretrained/README.md), [`src.vision.fold_finetune`](vision/README.md) | Apache 2.0 |
 | [google/siglip2-so400m-patch14-384](https://huggingface.co/google/siglip2-so400m-patch14-384) | Images without labels | [`src.vision.zero_shot_pairs`](vision/zero_shot_pairs.md), generated notebooks | Apache 2.0 |
 | [BiliSakura/Remote-CLIP-ViT-L-14](https://huggingface.co/BiliSakura/Remote-CLIP-ViT-L-14) | Aerial images without labels | [generated notebooks](vision/zero_shot_pairs.md) | Apache 2.0 |
