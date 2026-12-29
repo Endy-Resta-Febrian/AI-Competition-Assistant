@@ -706,6 +706,10 @@ class FeatureInteractionAnalyzer:
             "statistic_name": "likelihood_ratio_chi_square",
             "p_value": self._number(p_value),
             "degrees_of_freedom": int(df_num),
+            "effect_size": self._number(
+                max(0.0, improvement / -reduced_ll) if reduced_ll < 0 else 0.0
+            ),
+            "effect_size_name": "partial_mcfadden_r_squared",
             "reduced_log_likelihood": self._number(reduced_ll),
             "full_log_likelihood": self._number(full_ll),
             "log_likelihood_improvement": self._number(improvement),

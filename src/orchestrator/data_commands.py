@@ -66,6 +66,25 @@ def _print_class_relationships(relationships, target, limit=5):
             print(f"  {name}: {strength:.2f}")
 
 
+def _print_feature_insights(insights, target, show_strength, limit=5):
+    """What the feature analyses found; nothing found prints nothing."""
+    related = [item for item in insights["relationships"] if item["significant"]][:limit] if show_strength else []
+    if related:
+        print(f"\nFitur yang paling berhubungan dengan '{target}' (0 sampai 1):")
+        for item in related:
+            print(f"  {item['feature']}: {item['strength']:.2f}")
+    if insights["repeated_information"]:
+        print("\nFitur yang isinya hampir sama (cukup simpan salah satu untuk model linear):")
+        for item in insights["repeated_information"][:limit]:
+            print(f"  {' dan '.join(map(str, item['features']))}: {item['strength'] or 0:.2f}")
+    if insights["interactions"]:
+        print("\nPasangan yang bersama-sama memberi informasi tambahan (coba jadikan fitur baru):")
+        for item in insights["interactions"][:limit]:
+            print(f"  {' x '.join(map(str, item['features']))}: {item['effect_size']:.2f}")
+    for note in insights["notes"]:
+        print(f"Catatan fitur : {note}")
+
+
 class DataCommandsMixin:
     def inspect(self, target):
         path = Path(target).expanduser()
@@ -126,6 +145,10 @@ class DataCommandsMixin:
 
         _print_duplicates(results["duplicates"])
         _print_class_relationships(results["class_relationships"], target)
+        _print_feature_insights(
+            results["feature_insights"], target,
+            show_strength=results["class_relationships"] is None,
+        )
 
         analysis = results["target_analysis"]
         if analysis is not None and not analysis["available"]:
