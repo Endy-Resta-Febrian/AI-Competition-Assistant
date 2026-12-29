@@ -11,6 +11,31 @@ from sklearn.linear_model import LogisticRegression
 from src.dataset.readiness_guard import UniversalReadinessGuard
 
 
+def numeric_column(values):
+    """A column as numbers; ordered categories become their rank.
+
+    Text that is not a number is refused: turning it into missing values
+    would silently remove the column from the model.
+    """
+    if isinstance(values.dtype, pd.CategoricalDtype):
+        if not values.dtype.ordered:
+            raise ValueError(
+                f"Kolom '{values.name}' kategorikal tanpa urutan; "
+                "deklarasikan sebagai categorical."
+            )
+        codes = values.cat.codes.astype(float)
+        return codes.where(codes >= 0)
+
+    numbers = pd.to_numeric(values, errors="coerce")
+    lost = values.notna() & numbers.isna()
+    if lost.any():
+        raise ValueError(
+            f"Kolom '{values.name}' berisi teks yang bukan angka: "
+            f"{values[lost].unique()[:5].tolist()}"
+        )
+    return numbers.replace([np.inf, -np.inf], np.nan)
+
+
 @dataclass
 class ClassificationTrainingResult:
     models: dict
@@ -52,6 +77,7 @@ class ClassificationTrainer:
                 num_leaves=31,
                 min_child_samples=30,
                 subsample=0.8,
+                subsample_freq=1,       # without it LightGBM ignores subsample
                 colsample_bytree=0.8,
                 reg_lambda=1.0,
                 random_state=self.random_state,
@@ -105,14 +131,7 @@ class ClassificationTrainer:
 
         for column in result.columns:
             if column not in categorical_features:
-                result[column] = pd.to_numeric(
-                    result[column],
-                    errors="coerce",
-                )
-                result[column] = result[column].replace(
-                    [np.inf, -np.inf],
-                    np.nan,
-                )
+                result[column] = numeric_column(result[column])
 
         return result
 

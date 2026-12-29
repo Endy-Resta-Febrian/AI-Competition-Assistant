@@ -51,6 +51,16 @@ def uses_multiclass(spec, registry=None):
     )
 
 
+def writes_labels(spec):
+    """The submission holds the predicted class, for two classes or more."""
+    if getattr(spec, "task_type", None) != "classification":
+        return False
+    metric = _metric_name(spec)
+    return metric in LABEL_METRICS or (
+        metric == "f1" and not uses_multiclass(spec)
+    )
+
+
 def writes_probability_columns(spec):
     return uses_multiclass(spec) and _metric_name(spec) == "log_loss"
 

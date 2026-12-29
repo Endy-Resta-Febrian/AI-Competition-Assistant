@@ -257,11 +257,13 @@ class TestUniversalWorkflowIntegration(unittest.TestCase):
         )
         self._assert_submission_created(result)
 
-    def test_duplicates_without_review_stay_blocked(self):
+    def test_duplicates_without_review_are_reported(self):
         result = self._run_reviewed_claims({})
 
-        self.assertNotEqual(result.status, WorkflowStatus.COMPLETED)
-        self.assertIn("duplicate_rows", " ".join(result.errors))
+        self.assertEqual(
+            result.status, WorkflowStatus.COMPLETED, msg=str(result.errors)
+        )
+        self.assertIn("duplicate_rows: 20 baris", " ".join(result.warnings))
 
     def test_binary_classification_runs_end_to_end(self):
         result = self._run_workflow("classification")

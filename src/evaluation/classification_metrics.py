@@ -1,8 +1,10 @@
 import numpy as np
 
 from sklearn.metrics import (
+    accuracy_score,
     average_precision_score,
     brier_score_loss,
+    f1_score,
     log_loss,
     roc_auc_score,
 )
@@ -86,7 +88,20 @@ class ClassificationMetrics:
             average_precision_score(y_binary, y_prob)
         )
 
+        # The class with the highest probability; a tie goes to the negative class.
+        chosen = (y_prob > 0.5).astype(int)
+
+        def f1(average):
+            return float(f1_score(
+                y_binary, chosen, average=average, zero_division=0
+            ))
+
         return {
+            "accuracy": float(accuracy_score(y_binary, chosen)),
+            "f1": f1("binary"),
+            "macro_f1": f1("macro"),
+            "micro_f1": f1("micro"),
+            "weighted_f1": f1("weighted"),
             "normalized_recall_at_k": float(normalized_recall),
             "precision_at_k": float(precision_at_k),
             "recall_at_k": float(recall_at_k),

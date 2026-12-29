@@ -109,6 +109,13 @@ class MetricDetector:
                 task_variant=task_variant,
             )
 
+        if task_variant is None and definition.prediction_type == "class_label":
+            # Accuracy and F1 are read as multiclass unless binary is declared.
+            candidates = [
+                item for item in candidates
+                if item.task_variant == "multiclass"
+            ] or candidates
+
         if len(candidates) > 1:
             variants = sorted({
                 item.task_variant or "unspecified"

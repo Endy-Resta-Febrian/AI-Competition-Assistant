@@ -12,6 +12,7 @@ import pandas as pd
 from src.competition.multiclass import (
     probability_columns,
     uses_multiclass,
+    writes_labels,
     writes_probability_columns,
 )
 
@@ -204,7 +205,7 @@ class SubmissionEngine:
         """Predicted classes; text labels are allowed."""
         if not isinstance(predictions, pd.Series):
             raise TypeError(
-                "Multiclass label predictions must be a pandas Series."
+                "Label predictions must be a pandas Series."
             )
 
         if not predictions.index.equals(test_dataframe.index):
@@ -287,7 +288,7 @@ class SubmissionEngine:
                 "from sample submission schema."
             )
 
-        elif uses_multiclass(spec):
+        elif writes_labels(spec):
             values = self._extract_labels(predictions, test_dataframe)
 
         else:
@@ -297,7 +298,11 @@ class SubmissionEngine:
                 prediction_column,
             )
 
-        if task_type == "classification" and not uses_multiclass(spec):
+        if (
+            task_type == "classification"
+            and not uses_multiclass(spec)
+            and not writes_labels(spec)
+        ):
             if (
                 (values < 0).any()
                 or (values > 1).any()
@@ -423,7 +428,7 @@ class SubmissionEngine:
         try:
             with tempfile.NamedTemporaryFile(
                 mode="w",
-                encoding="utf-8-sig",
+                encoding="utf-8",
                 newline="",
                 suffix=".tmp",
                 prefix=".submission_",

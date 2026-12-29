@@ -47,6 +47,7 @@ class TestDatasetIntelligencePipeline(unittest.TestCase):
     def test_analysis_report_survives_blocked_readiness(self):
         dataframe = self.df.copy()
         dataframe.loc[1] = dataframe.loc[0]
+        dataframe["feature_b"] = 1
 
         result = DatasetIntelligencePipeline(
             dataframe,

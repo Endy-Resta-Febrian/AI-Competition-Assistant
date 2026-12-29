@@ -120,7 +120,7 @@ class TestUniversalDatasetReadinessGate(unittest.TestCase):
         )
         self.assertEqual(result.status, "READY")
 
-    def test_duplicate_rows_block_without_review(self):
+    def test_duplicate_rows_are_a_warning(self):
         df = self.make_regression_data()
         df.loc[1] = df.loc[0]
 
@@ -130,10 +130,10 @@ class TestUniversalDatasetReadinessGate(unittest.TestCase):
             task_type="regression",
         )
 
-        self.assertEqual(result.status, "BLOCKED")
+        self.assertEqual(result.status, "READY")
         self.assertEqual(
             result.checks["duplicate_rows"]["status"],
-            "BLOCKED",
+            "WARNING",
         )
 
     def test_duplicate_rows_require_recorded_review(self):
@@ -165,7 +165,7 @@ class TestUniversalDatasetReadinessGate(unittest.TestCase):
             "Repeated observations were checked and confirmed valid.",
         )
 
-    def test_outliers_block_without_review(self):
+    def test_outliers_are_a_warning(self):
         df = self.make_regression_data()
         df.loc[0, "age"] = 10000
 
@@ -175,13 +175,13 @@ class TestUniversalDatasetReadinessGate(unittest.TestCase):
             task_type="regression",
         )
 
-        self.assertEqual(result.status, "BLOCKED")
+        self.assertEqual(result.status, "READY")
         self.assertEqual(
             result.checks["outliers"]["status"],
-            "BLOCKED",
+            "WARNING",
         )
 
-    def test_leakage_suspicion_blocks_without_review(self):
+    def test_a_suspicious_name_is_a_warning(self):
         df = self.make_regression_data()
         df["future_result"] = ["A", "B", "C"] * 10
 
@@ -192,10 +192,10 @@ class TestUniversalDatasetReadinessGate(unittest.TestCase):
             declared_roles={"future_result": "categorical"},
         )
 
-        self.assertEqual(result.status, "BLOCKED")
+        self.assertEqual(result.status, "READY")
         self.assertEqual(
             result.checks["potential_leakage"]["status"],
-            "BLOCKED",
+            "WARNING",
         )
 
     def test_class_with_too_few_samples_is_blocked(self):

@@ -2,6 +2,8 @@
 
 import pandas as pd
 
+from src.dataset.leakage import find_target_copies
+
 
 @dataclass
 class LeakageDetectionResult:
@@ -126,6 +128,20 @@ class LeakageDetector:
 
                 if len(feature) == len(target) and feature.equals(target):
                     target_derived.append(column)
+
+            compared = [
+                column for column in dict.fromkeys(feature_columns)
+                if column != target_column
+                and column in train_df.columns
+                and column not in target_derived
+            ]
+            target_derived += [
+                item["column"]
+                for item in find_target_copies(
+                    train_df[compared + [target_column]], target_column
+                )
+                if item["level"] == "proven"
+            ]
 
         checks["target_identical_features"] = target_derived
 

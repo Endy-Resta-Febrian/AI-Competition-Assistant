@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 
 from src.dataset.ml_readiness import MLReadinessEngine
+from src.dataset.leakage import find_target_copies
 from src.dataset.quality import DataQualityChecker
 from src.dataset.schema_profiler import UniversalSchemaProfiler
 
@@ -30,8 +31,9 @@ class UniversalDatasetReadinessGate:
     Read-only readiness gate shared by regression and classification.
 
     Training is allowed only when all applicable checks pass.
-    Findings that require human review remain blocking until a
-    non-empty rationale is recorded in reviewed_findings.
+    Outliers, duplicate rows and suspicious column names are warnings:
+    ordinary data has them. A column whose values repeat the target blocks
+    training until a rationale is recorded in reviewed_findings.
     """
 
     SUPPORTED_FEATURE_ROLES = {
@@ -652,12 +654,12 @@ class UniversalDatasetReadinessGate:
         elif duplicate_count:
             record(
                 "duplicate_rows",
-                "BLOCKED",
+                "WARNING",
                 {
                     "count": duplicate_count,
-                    "resolution_required": (
-                        "Periksa duplikasi dan catat alasan jika baris "
-                        "memang harus dipertahankan."
+                    "message": (
+                        "Baris duplikat dipertahankan; skor bisa terlalu "
+                        "tinggi jika kembarannya jatuh di partisi lain."
                     ),
                 },
             )
@@ -712,12 +714,12 @@ class UniversalDatasetReadinessGate:
         elif outlier_columns:
             record(
                 "outliers",
-                "BLOCKED",
+                "WARNING",
                 {
                     "findings": outlier_columns,
-                    "resolution_required": (
-                        "Tinjau outlier. Catat alasan jika observasi "
-                        "ekstrem memang valid dan dipertahankan."
+                    "message": (
+                        "Outlier dipertahankan; periksa apakah nilainya "
+                        "memang valid."
                     ),
                 },
             )
@@ -731,7 +733,11 @@ class UniversalDatasetReadinessGate:
                 },
             )
 
-        leakage = quality.check_potential_leakage(target_column)
+        copies = find_target_copies(
+            quality_df, target_column, detected_task
+        )
+        proven = [item for item in copies if item["level"] == "proven"]
+        leakage = copies + quality.check_potential_leakage(target_column)
         leakage_reason = reviewed_reason("potential_leakage")
 
         if leakage and leakage_reason:
@@ -743,15 +749,27 @@ class UniversalDatasetReadinessGate:
                     "review_rationale": leakage_reason,
                 },
             )
-        elif leakage:
+        elif proven:
             record(
                 "potential_leakage",
                 "BLOCKED",
                 {
                     "findings": leakage,
                     "resolution_required": (
-                        "Periksa fitur yang namanya mengindikasikan "
-                        "target atau informasi masa depan."
+                        "Keluarkan kolom yang isinya menyalin target: "
+                        f"{[item['column'] for item in proven]}"
+                    ),
+                },
+            )
+        elif leakage:
+            record(
+                "potential_leakage",
+                "WARNING",
+                {
+                    "findings": leakage,
+                    "message": (
+                        "Periksa apakah fitur ini sudah diketahui sebelum "
+                        "target terjadi."
                     ),
                 },
             )
