@@ -33,7 +33,7 @@ class FakeAgent:
 
 
 def build_repo():
-    root = tempfile.mkdtemp(prefix="aica_chat_")
+    root = os.path.realpath(tempfile.mkdtemp(prefix="aica_chat_"))
     repo = os.path.join(root, "repo")
     outside = os.path.join(root, "outside")
     for d in (os.path.join(repo, "data"), os.path.join(repo, "src", "orchestrator"), os.path.join(repo, ".git"), outside):
@@ -1566,7 +1566,7 @@ class PdfLibraryTests(unittest.TestCase):
     """Missing and present libraries (the real ones only when installed)."""
 
     def test_missing_pypdf_gives_the_install_hint(self):
-        tmp = tempfile.mkdtemp(prefix="aica_pdf_")
+        tmp = os.path.realpath(tempfile.mkdtemp(prefix="aica_pdf_"))
         self.addCleanup(shutil.rmtree, tmp, True)
         path = os.path.join(tmp, "a.pdf")
         with open(path, "wb") as fh:
@@ -1583,7 +1583,7 @@ class PdfLibraryTests(unittest.TestCase):
             import fitz
         except ImportError:
             self.skipTest("pypdf and PyMuPDF are not installed")
-        tmp = tempfile.mkdtemp(prefix="aica_pdf_")
+        tmp = os.path.realpath(tempfile.mkdtemp(prefix="aica_pdf_"))
         self.addCleanup(shutil.rmtree, tmp, True)
         doc = fitz.open()
         page = doc.new_page()
@@ -1607,7 +1607,7 @@ class PdfLibraryTests(unittest.TestCase):
 
 class FolderTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="aica_folders_")
+        self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="aica_folders_"))
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.root = os.path.join(self.tmp, "repo")
         self.other = os.path.join(self.tmp, "elsewhere")
