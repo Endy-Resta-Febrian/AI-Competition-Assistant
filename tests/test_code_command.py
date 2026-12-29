@@ -13,7 +13,7 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 
-from src.code_assistant import KIT_FUNCTIONS, columns, guard, history, improve, kit, loop, prompt, selection
+from src.code_assistant import KIT_FUNCTIONS, columns, guard, history, improve, kit, loop, notebook, prompt, selection
 from src.orchestrator import code_commands as cc
 from src.router.conversation import ConversationManager
 from src.run_log import store
@@ -618,6 +618,9 @@ class LoopTests(Folder):
         self.paths = self.write(train=table(), test=test, sample_submission=test[["id"]].assign(label="turun"))
         self.original = {p: Path(p).read_bytes() for p in self.paths.values()}
         self.asked = []
+        self.no_notebook = mock.patch.object(loop, "write_notebook", return_value=(None, ""))
+        self.no_notebook.start()            # it takes seconds; two tests make a real one
+        self.addCleanup(self.no_notebook.stop)
         self.assistant = SimpleNamespace(
             config={"llm": {"model": "omnicoder-9b"}}, model_switcher=None,
             conversation=ConversationManager(SimpleNamespace(chat_messages=lambda messages: "")))
@@ -633,6 +636,7 @@ class LoopTests(Folder):
         return self.quiet(cc.run_code, self.assistant, arguments, ask=ask, runs_dir=self.root / "runs")
 
     def test_error_is_sent_back_and_repaired(self):
+        self.no_notebook.stop()
         with mock.patch.object(loop, "SAMPLE_ROWS", 150):
             tuned = GOOD.replace("kit.save_submission(", "result.improve(minutes=0.05)\nkit.save_submission(")
             result = self.run_code([answer(BROKEN), answer(tuned)])
@@ -649,6 +653,39 @@ class LoopTests(Folder):
         self.assertIn("240 baris", result.output)               # the last run used every row
         self.assertIn("Terbaik", self.assistant.conversation.history[-1]["content"])
         self.assertEqual(self.original, {p: Path(p).read_bytes() for p in self.original})
+        self.assertIn(f"Notebook   : {result.folder / 'notebook.ipynb'}", self.printed.getvalue())
+        self.check_notebook(result)
+
+    def check_notebook(self, result):
+        """Filled without a second training; Run All works and leaves the files of the run alone."""
+        import nbformat
+        from nbclient import NotebookClient
+        path = result.folder / "notebook.ipynb"
+        self.assertNotIn("[catatan] Sebagian", self.printed.getvalue())
+        opened = nbformat.read(path, as_version=4)
+        nbformat.validate(opened)
+        code = [c for c in opened.cells if c.cell_type == "code"]
+        self.assertEqual([c.execution_count for c in code], list(range(1, len(code) + 1)))
+        script = [c for c in code if "script" in c.metadata.get("tags", [])]
+        self.assertEqual(script[-1].outputs[0].text.strip(), result.output)
+        text = path.read_text(encoding="utf-8")
+        self.assertGreaterEqual(text.count("image/png"), 4)         # target, features, strongest numbers, models
+        self.assertFalse((result.folder / "hasil_notebook").exists())
+        before = {p.name: p.read_bytes() for p in result.folder.iterdir() if p.is_file()}
+        with mock.patch.dict(os.environ, {"PYTHONPATH": str(loop.PROJECT_ROOT)}):
+            NotebookClient(opened, timeout=300, kernel_name="python3",
+                           resources={"metadata": {"path": str(result.folder)}}).execute()
+        self.assertEqual(before, {p.name: p.read_bytes() for p in result.folder.iterdir() if p.is_file()})
+        again = pd.read_csv(result.folder / "hasil_notebook" / "submission.csv")
+        self.assertEqual(again["id"].tolist(), pd.read_csv(result.folder / "submission.csv")["id"].tolist())
+
+    def test_notebook_problems_do_not_spoil_the_result(self):
+        self.no_notebook.stop()
+        with mock.patch.object(loop, "NOTEBOOK_SECONDS", 0.01):
+            result = self.run_code([answer(GOOD)])
+        self.assertTrue(result.ok)
+        self.assertTrue((result.folder / "submission.csv").is_file())
+        self.assertIn("[catatan]", self.printed.getvalue())
 
     def test_requested_selection_is_enforced_and_runs(self):
         chosen = GOOD.replace("folds=3", 'folds=3, selection="stepwise"')
@@ -730,6 +767,27 @@ class LoopTests(Folder):
         self.assertIn("Yang ada hanya: train", self.asked[1][-1]["content"])
         self.assertIn("Hapus kit.save_submission", self.asked[1][-1]["content"])
         self.assertIn(f'--test "{Path(self.paths["test"]).resolve()}"', self.printed.getvalue())
+
+    def test_notebook_of_an_older_or_unusual_run(self):
+        folder = loop.create_folder("rata-rata", {"tables": {"train": self.paths["train"]}}, self.root / "runs")
+        self.assertEqual(self.quiet(notebook.main, [str(folder)]), 2)
+        self.assertIn("script.py", self.printed.getvalue())
+        (folder / "script.py").write_text(IMPORT + "print(kit.load('train')['price'].mean())\n", encoding="utf-8")
+        (folder / "output.txt").write_text("300\n", encoding="utf-8")
+        self.assertEqual(self.quiet(notebook.main, [str(folder)]), 0)
+        text = (folder / "notebook.ipynb").read_text(encoding="utf-8")
+        self.assertNotIn("TARGET =", text)
+        self.assertNotIn("[catatan]", self.printed.getvalue())
+        self.assertIn("240 baris", text)
+
+    def test_the_script_is_split_before_the_training(self):
+        before, training = notebook.split_script(GOOD.replace("result = kit", "# latih\nresult = kit"))
+        self.assertTrue(before.startswith("from src.code_assistant import kit") and before.endswith('kit.load("test"))'))
+        self.assertTrue(training.startswith("# latih\nresult = kit.cross_validate"))
+        for whole in (GOOD.replace("train = add", "print(1)\ntrain = add"), IMPORT + "print(1)\n",
+                      IMPORT + "def main():\n    kit.cross_validate(kit.load('train'), 'label')\nmain()\n"):
+            self.assertEqual(notebook.split_script(whole), (None, whole))
+        self.assertEqual(notebook._target({"target": None}, IMPORT + "kit.cross_validate(t, 'label')"), "label")
 
     def test_answer_without_code_is_asked_again(self):
         result = self.run_code(["Maaf", answer(IMPORT + "print(kit.load('train')['price'].mean())\n")])

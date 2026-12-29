@@ -33,7 +33,7 @@ Opsi (ditulis sebelum permintaan):
 Contoh:
   /code --train train.csv --target harga Bandingkan semua model dengan metrik mae
   /code --train train.csv --test test.csv --sample-submission contoh.csv --target label Buat submission dengan macro_f1
-Hasil ada di artifacts\\code\\TANGGAL_NAMA: script.py, output.txt, submission.csv. Data asli hanya dibaca."""
+Hasil ada di artifacts\\code\\TANGGAL_NAMA: notebook.ipynb, script.py, output.txt, submission.csv. Data asli hanya dibaca."""
 
 
 class CodeCommandError(ValueError):
@@ -152,7 +152,7 @@ def _remember(assistant, request, result):
     del history[:-2 * getattr(assistant.conversation, "max_turns", 10)]
 
 
-def _report(result, sample_only):
+def _report(result, sample_only, notebook=None, note=""):
     folder = result.folder
     if result.ok:
         if sample_only:
@@ -162,6 +162,10 @@ def _report(result, sample_only):
         if (place / "submission.csv").is_file():
             print(f"Submission : {place / 'submission.csv'}")
         print(f"Skrip      : {folder / 'script.py'}")
+        if notebook:
+            print(f"Notebook   : {notebook}")
+        if note:
+            print(note)
         print("Skrip ditulis model kecil: baca dulu sebelum memakai hasilnya.")
         print("Mau mengubahnya? /code lanjutkan, lalu tulis perubahannya.")
         return
@@ -219,7 +223,16 @@ def run_code(assistant, arguments, ask=None, runs_dir=None):
     except Exception as error:      # the model or LM Studio failed; keep the assistant alive
         print(f"\nCode error: {error}")
         return None
-    _report(result, options["sample_only"])
+    notebook, note = None, ""
+    if result.ok and not options["sample_only"]:
+        print("\nMembuat notebook...")
+        try:
+            notebook, note = loop.write_notebook(result.folder)
+        except KeyboardInterrupt:
+            note = "[catatan] Pembuatan notebook dihentikan; hasil lain sudah tersimpan."
+        except OSError as error:
+            note = f"[catatan] Notebook tidak bisa dibuat: {error}"
+    _report(result, options["sample_only"], notebook, note)
     if result.ok and earlier and not options["sample_only"]:
         difference = history.compare(earlier.folder, result.folder)
         if difference:

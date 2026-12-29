@@ -44,6 +44,7 @@ Setiap permintaan mendapat folder baru `artifacts\code\TANGGAL_NAMA`:
 
 | File | Isi |
 |---|---|
+| `notebook.ipynb` | Notebook berisi data, grafik, skrip, skor tiap model, dan submission |
 | `script.py` | Skrip terakhir |
 | `output.txt` | Keluaran saat berhasil |
 | `submission.csv` | Submission, kalau diminta |
@@ -58,6 +59,36 @@ langkah 3, dan hasil lama di folder itu ditimpa):
 ```powershell
 .\.venv\Scripts\python.exe -m src.code_assistant.run_script artifacts\code\NAMA_FOLDER
 ```
+
+## Notebook
+
+Setiap permintaan yang berhasil di semua data juga menghasilkan `notebook.ipynb`:
+
+1. Ringkasan data latih: tipe, nilai kosong, dan contoh tiap kolom.
+2. Sebaran target dan fitur yang paling berhubungan dengannya.
+3. Skrip `/code` beserta keluarannya.
+4. Skor validasi setiap model dan setiap fold.
+5. Submission dan sebaran prediksinya dibanding data latih.
+
+Grafiknya sudah terisi saat dibuka. Model tidak dilatih dua kali: keluaran di bagian skrip berasal dari
+pelatihan yang membuat `submission.csv`. **Run All** melatih ulang dan menulis hasilnya ke `hasil_notebook`,
+jadi file asli tidak ditimpa. Kalau ada `--timeout` di permintaan, batas itu tidak berlaku di notebook.
+
+```powershell
+.\.venv\Scripts\python.exe -m jupyterlab artifacts\code\NAMA_FOLDER\notebook.ipynb
+```
+
+Untuk hasil lama yang belum punya notebook, atau setelah kamu mengubah `script.py` dan menjalankannya ulang:
+
+```powershell
+.\.venv\Scripts\python.exe -m src.code_assistant.notebook artifacts\code\NAMA_FOLDER
+```
+
+* Notebook membutuhkan repo ini dan file data di tempat aslinya. Kalau hanya file `.ipynb` yang dipindahkan, misalnya
+  ke Kaggle, notebook tidak bisa dijalankan ulang.
+* Contoh nilai dari data ikut tersimpan di dalamnya. Cek aturan lomba sebelum membagikannya.
+* Notebook yang sudah ada akan ditimpa kalau dibuat lagi. Simpan dengan nama lain kalau sudah kamu ubah.
+* `--sample-only` tidak menghasilkan notebook.
 
 ## Fungsi yang dipakai skrip
 

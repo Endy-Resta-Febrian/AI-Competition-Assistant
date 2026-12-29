@@ -516,18 +516,18 @@ class FeatureInteractionAnalyzer:
             return (
                 left["main"][:, :, None]
                 * right["main"][:, None, :]
-            ).reshape(len(left["valid"]), -1)
+            ).reshape(len(left["main"]), -1)
 
         if left["kind"] == "categorical" and right["kind"] == "numeric":
             return (
                 left["main"][:, :, None]
                 * right["main"][:, None, :]
-            ).reshape(len(left["valid"]), -1)
+            ).reshape(len(left["main"]), -1)
 
         return (
             left["main"][:, :, None]
             * right["main"][:, None, :]
-        ).reshape(len(left["valid"]), -1)
+        ).reshape(len(left["main"]), -1)
 
     def _fit_ols(self, design, y):
         coefficients, _, _, _ = np.linalg.lstsq(

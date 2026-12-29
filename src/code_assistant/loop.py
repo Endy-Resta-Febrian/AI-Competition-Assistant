@@ -25,6 +25,7 @@ RUNS_DIR = PROJECT_ROOT / "artifacts" / "code"
 SAMPLE_ROWS = 2000
 SAMPLE_SECONDS = 300
 MAX_OUTPUT = 20000
+NOTEBOOK_SECONDS = 300
 
 
 @dataclass
@@ -121,6 +122,26 @@ def run_script(folder, sample=None, timeout=SAMPLE_SECONDS, echo=None):
     if not output:
         return ScriptResult(False, output, "ValueError: skrip tidak menampilkan apa pun. Pakai print() untuk hasilnya.")
     return ScriptResult(True, output)
+
+
+def write_notebook(folder):
+    """Make notebook.ipynb in its own process, so a problem there cannot spoil the result. Returns (path or None, note)."""
+    process = subprocess.Popen([sys.executable, "-m", "src.code_assistant.notebook", str(folder)], cwd=PROJECT_ROOT,
+                               env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONWARNINGS": "ignore"},
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    note = ""
+    try:
+        printed = process.communicate(timeout=NOTEBOOK_SECONDS)[0].decode("utf-8", errors="replace")
+        note = next((line for line in printed.splitlines() if line.startswith("[catatan]")), "")
+    except subprocess.TimeoutExpired:
+        note = "[catatan] Grafik notebook belum terisi karena terlalu lama. Buka notebook lalu pilih Run All."
+        _stop(process)
+        process.stdout.close()
+    except BaseException:
+        _stop(process)
+        raise
+    path = Path(folder) / "notebook.ipynb"
+    return (path, note) if path.is_file() else (None, "[catatan] Notebook tidak bisa dibuat untuk skrip ini.")
 
 
 def _attempt(folder, code, tables, selection, sample, sample_only, full_timeout, say):
