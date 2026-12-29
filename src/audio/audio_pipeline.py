@@ -33,13 +33,23 @@ import argparse
 import json
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from src.media_common.cross_validation import (
+    HINT,
+    check_folds,
+    cross_validate,
+    fold_cautions,
+    fold_note,
+    fold_report,
+    fold_split,
+    use_fold_scores,
+)
 from src.media_common.selection import (  # noqa: F401  (earlier names stay importable)
     DISCLAIMER,
     METRIC_ALIASES,
@@ -149,6 +159,7 @@ class AudioPipelineConfig:
     min_improvement: float = 0.01
     refit: str = "train_valid"
     valid_size: float = 0.2
+    folds: int = 0
     preprocess_config: AudioPreprocessingConfig | None = None
     feature_config: AudioFeatureConfig | None = None
     feature_cache: bool = True
@@ -159,6 +170,7 @@ class AudioPipelineConfig:
         object.__setattr__(self, "metrics",
                            tuple(_resolve_metric_list(self.metrics, self.primary_metric)))
         object.__setattr__(self, "primary_metric", self.metrics[0])
+        object.__setattr__(self, "folds", check_folds(self.folds))
         if self.level not in LEVELS:
             raise ValueError(f"level must be one of {LEVELS}.")
         if isinstance(self.seed, bool) or not isinstance(self.seed, (int, np.integer)) \
@@ -222,6 +234,7 @@ class AudioPipelineConfig:
             "min_improvement": float(self.min_improvement),
             "refit": self.refit,
             "valid_size": float(self.valid_size),
+            "folds": self.folds,
             "preprocess_config": _config_dict(self.preprocess_config),
             "feature_config": _config_dict(self.feature_config),
             "feature_cache": self.feature_cache,
@@ -463,18 +476,58 @@ def run_audio_pipeline(source, output_dir, config=None, sample_submission=None,
 
     # 4. selection ---------------------------------------------------------------
     valid_files = int(sources[0].report["rows"]["valid"])
+    reference_metrics = reference.report["validation"]["metrics"] if reference else None
+    validated = None
+    if config.folds:
+        labelled = pd.concat([train, valid])
+
+        def run_fold(held):
+            results, _ = run_audio_baselines(
+                fold_split(table, labelled.index, held, split_column), feature_names,
+                models=models or [REFERENCE_MODEL], metrics=metrics, primary_metric=primary,
+                seed=int(config.seed), class_weight=config.class_weight, include_reference=True,
+                level=config.level, feature_state=feature_state)
+            found = {r.report["model"]: r.valid_predictions for r in results}
+            if neural_result is not None:
+                fold_data = replace(neural_data, table=fold_split(
+                    neural_data.table, labelled.index, held, split_column))
+                try:
+                    found[NEURAL_MODEL_NAME] = run_audio_neural(
+                        fold_data, config.resolved_neural_config, metrics=metrics, level=config.level,
+                        target_column=target_column, split_column=split_column).valid_predictions
+                except (RuntimeError, MemoryError, ValueError) as exc:
+                    if config.neural == "on":
+                        raise
+                    report_warnings.append(f"Neural model failed in a fold ({type(exc).__name__}: {exc}).")
+            return found
+
+        validated = steps.run(
+            "cross_validation", cross_validate, labelled[target_column].map(_text),
+            [_file_keys(labelled, "row")]
+            + [labelled[c].map(_text) for c in ("group", "sha256") if c in labelled.columns],
+            config.folds, int(config.seed), run_fold,
+            lambda true, predicted: evaluate_audio_predictions(true, predicted, metrics=metrics)["metrics"],
+            target_column=target_column)
+        report_warnings += validated["warnings"]
+        sources = [s for s, c in zip(sources, candidates) if c["name"] in validated["scores"]]
+        candidates = use_fold_scores(candidates, validated)
+        reference_metrics = validated["scores"][REFERENCE_MODEL]["metrics"]
+        valid_files = len(validated["predictions"][REFERENCE_MODEL])
     selection = steps.run(
         "select_model", select_audio_model, candidates, primary,
-        min_improvement=config.min_improvement,
-        reference=reference.report["validation"]["metrics"] if reference else None,
+        min_improvement=config.min_improvement, reference=reference_metrics,
         valid_rows=valid_files)
+    if validated:
+        selection["selection_split"] = "out_of_fold"
+        selection["cautions"] += fold_cautions(validated, selection["ranking"], primary)
     chosen_index = selection["chosen"]["index"]
     chosen = sources[chosen_index]
     chosen_family = selection["chosen"]["family"]
     chosen_name = selection["chosen"]["name"]
 
-    # 5. evaluation of the chosen model (valid) -------------------------------
-    valid_predictions = chosen.valid_predictions.copy()
+    # 5. evaluation of the chosen model (valid, or every fold) ------------------
+    valid_predictions = (validated["predictions"][chosen_name] if validated
+                         else chosen.valid_predictions).copy()
     labels = list(chosen.report["validation"]["confusion_matrix"]["labels"])
     full_evaluation = evaluate_audio_predictions(
         valid_predictions[target_column], valid_predictions[PREDICTION_COLUMN],
@@ -484,9 +537,9 @@ def run_audio_pipeline(source, output_dir, config=None, sample_submission=None,
         "phase": PHASE,
         "model": chosen_name,
         "family": chosen_family,
-        "split": "valid",
+        "split": "out_of_fold" if validated else "valid",
         "evaluation_level": config.level,
-        "fitted_on": "train",
+        "fitted_on": "the other folds" if validated else "train",
         "primary_metric": {"name": primary, "value": full_evaluation["metrics"][primary]},
         "metrics": full_evaluation["metrics"],
         "per_class": full_evaluation["per_class"],
@@ -494,7 +547,7 @@ def run_audio_pipeline(source, output_dir, config=None, sample_submission=None,
         "top_confusions": _top_confusions(valid_predictions, target_column),
         "misclassified": int(len(errors)),
         "rows": int(len(valid_predictions)),
-        "reference_metrics": reference.report["validation"]["metrics"] if reference else None,
+        "reference_metrics": reference_metrics,
         "disclaimer": DISCLAIMER,
     }
     paths["evaluation"] = _write_json(output / "evaluation.json", evaluation)
@@ -570,7 +623,8 @@ def run_audio_pipeline(source, output_dir, config=None, sample_submission=None,
             "fit_on": "train + valid" if config.refit == "train_valid" else "train",
             "fit_segments": fit_segments,
             "classes": final_classes,
-            "validation_metrics_refer_to": "the model fitted on train only (before refit)",
+            "validation_metrics_refer_to": ("models fitted on the other folds (before refit)" if validated
+                                            else "the model fitted on train only (before refit)"),
             "test_labels_used": False,
         })
         submission, submission_report = steps.run(
@@ -611,6 +665,7 @@ def run_audio_pipeline(source, output_dir, config=None, sample_submission=None,
         "baseline_ranking": baseline_comparison["ranking"],
         "neural": neural_status,
         "selection": selection,
+        "cross_validation": fold_report(validated) if validated else None,
         "evaluation": {"model": chosen_name, "metrics": full_evaluation["metrics"],
                        "misclassified": evaluation["misclassified"],
                        "rows": evaluation["rows"]},
@@ -624,7 +679,7 @@ def run_audio_pipeline(source, output_dir, config=None, sample_submission=None,
         "leakage_guards": {
             "preprocessing_fit_on": "train" if source_kind == "raw" else "see Phase 7.2 state",
             "models_fit_on": "train",
-            "model_selection_on": "valid",
+            "model_selection_on": "out-of-fold predictions" if validated else "valid",
             "final_fit_on": final.get("fit_on"),
             "test_labels_used": False,
         },
@@ -659,7 +714,9 @@ def format_audio_pipeline_summary(report):
     ]
     for entry in selection["ranking"]:
         lines.append(f"  {entry['rank']}. {entry['name']} ({entry['family']}): "
-                     f"{entry['score']:.4f}")
+                     f"{entry['score']:.4f}{fold_note(report, entry['name'], primary)}")
+    if not report.get("cross_validation"):
+        lines.append(f"  {HINT}")
     reference = selection.get("reference") or {}
     if primary in reference:
         lines.append(f"  majority reference: {float(reference[primary]):.4f}")
@@ -716,6 +773,9 @@ def build_parser():
     parser.add_argument("--refit", choices=REFIT_MODES, default="train_valid")
     parser.add_argument("--valid-size", type=float, default=0.2,
                         help="Valid fraction when Phase 7.2 has to split (raw source only).")
+    parser.add_argument("--folds", type=int, default=0,
+                        help="Score every model with this many folds over all labelled files "
+                             "instead of one split (e.g. 5; takes that many times the training).")
     parser.add_argument("--save-model", action="store_true",
                         help="Also write final_model/ (baseline: joblib file).")
     return parser
@@ -743,7 +803,7 @@ def main(argv=None):
             class_weight=None if args.class_weight == "none" else args.class_weight,
             neural=args.neural, neural_config=neural_config,
             min_improvement=args.min_improvement, refit=args.refit,
-            valid_size=args.valid_size,
+            valid_size=args.valid_size, folds=args.folds,
             submission=AudioSubmissionConfig(
                 id_column=args.id_column, target_column=args.target_column,
                 id_source=args.id_source, label_mapping=_label_mapping(args.label_mapping)),

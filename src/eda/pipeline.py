@@ -12,6 +12,7 @@ from src.eda.relationships import (
     analyze_duplicates,
 )
 from src.eda.visualization import EDAVisualizer
+from src.features.insights import summarize_features
 
 
 class EDAPipeline:
@@ -132,6 +133,14 @@ class EDAPipeline:
             "regression_target_analysis": regression_target_analysis,
             "classification_target_analysis": classification_target_analysis,
             "class_relationships": class_relationships,
+            "feature_insights": summarize_features(
+                self.df,
+                target=self.target,
+                task_type=(
+                    target_task_detection["task_type"]
+                    if target_task_detection is not None else None
+                ),
+            ),
             "visualizations": visualizer.generate_all(
                 target=self.target,
                 prefix=self.prefix,

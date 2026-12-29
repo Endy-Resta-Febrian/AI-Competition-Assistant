@@ -8,7 +8,7 @@ import pandas as pd
 from src.cleaning.preprocessing import RegressionPreprocessor
 from src.competition.loader import load_competition_spec
 from src.competition.universal_workflow import UniversalCompetitionWorkflow
-from src.competition.workflow import DACCompetitionWorkflow
+from src.competition.workflow import AuditPriorityWorkflow
 from src.competition.workflow_contracts import WorkflowStatus
 from src.dataset.automatic_features import choose_features
 from src.dataset.csv_reader import read_dataset_csv, report_prefix
@@ -33,8 +33,8 @@ def _read_for_analysis(path, target, task_type):
     return dataframe
 
 
-def _is_dac(spec):
-    """The DAC flow has its own fixed rules; every other metric is general."""
+def _is_audit_priority(spec):
+    """The audit priority flow has its own fixed rules; every other metric is general."""
     metric = "".join(
         letter for letter in str(spec.evaluation_metric or "").lower()
         if letter.isalnum()
@@ -64,6 +64,25 @@ def _print_class_relationships(relationships, target, limit=5):
         print(f"\nFitur yang paling membedakan '{target}' (0 sampai 1):")
         for name, strength in strongest:
             print(f"  {name}: {strength:.2f}")
+
+
+def _print_feature_insights(insights, target, show_strength, limit=5):
+    """What the feature analyses found; nothing found prints nothing."""
+    related = [item for item in insights["relationships"] if item["significant"]][:limit] if show_strength else []
+    if related:
+        print(f"\nFitur yang paling berhubungan dengan '{target}' (0 sampai 1):")
+        for item in related:
+            print(f"  {item['feature']}: {item['strength']:.2f}")
+    if insights["repeated_information"]:
+        print("\nFitur yang isinya hampir sama (cukup simpan salah satu untuk model linear):")
+        for item in insights["repeated_information"][:limit]:
+            print(f"  {' dan '.join(map(str, item['features']))}: {item['strength'] or 0:.2f}")
+    if insights["interactions"]:
+        print("\nPasangan yang bersama-sama memberi informasi tambahan (coba jadikan fitur baru):")
+        for item in insights["interactions"][:limit]:
+            print(f"  {' x '.join(map(str, item['features']))}: {item['effect_size']:.2f}")
+    for note in insights["notes"]:
+        print(f"Catatan fitur : {note}")
 
 
 class DataCommandsMixin:
@@ -126,6 +145,10 @@ class DataCommandsMixin:
 
         _print_duplicates(results["duplicates"])
         _print_class_relationships(results["class_relationships"], target)
+        _print_feature_insights(
+            results["feature_insights"], target,
+            show_strength=results["class_relationships"] is None,
+        )
 
         analysis = results["target_analysis"]
         if analysis is not None and not analysis["available"]:
@@ -326,14 +349,14 @@ class DataCommandsMixin:
                 "Competition specification must be a JSON file."
             )
 
-        if not _is_dac(load_competition_spec(path)):
+        if not _is_audit_priority(load_competition_spec(path)):
             return self._run_general_competition(path)
 
-        print("\nStarting DAC competition workflow...")
-        result = DACCompetitionWorkflow(path).run()
+        print("\nStarting audit priority workflow...")
+        result = AuditPriorityWorkflow(path).run()
         final_result = result.final_evaluation_result
 
-        print("\n=== DAC WORKFLOW COMPLETED ===")
+        print("\n=== AUDIT PRIORITY WORKFLOW COMPLETED ===")
         print(f"Competition      : {result.spec.name}")
         print(f"Selected model   : {final_result.selected_model_name}")
         print(f"Training samples : {final_result.training_samples}")

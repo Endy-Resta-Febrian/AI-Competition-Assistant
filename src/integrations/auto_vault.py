@@ -26,7 +26,7 @@ DEFAULT = {
     "graph_root": "artifacts/knowledge/auto",
     "artifact_scan": True,                      # Phase 20.2: also keep a vault of your own artifacts folders
     "artifact_vault_dir": "",                   # empty = <vault_dir's parent>/aica-artifacts
-    "artifact_roots": ["artifacts/vision", "artifacts/arkavidia11", "artifacts/submissions"],
+    "artifact_roots": ["artifacts/vision", "artifacts/shipment_status", "artifacts/*/task*", "artifacts/submissions"],
 }
 STATE_FILE = "state.json"
 LOG_FILE = "auto_vault.log"

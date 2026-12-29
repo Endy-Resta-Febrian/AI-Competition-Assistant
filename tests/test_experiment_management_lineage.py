@@ -145,7 +145,7 @@ class QueryTests(World):
         tag_item(self.reg, self.run_id, ["good", "v1"])
         tag_item(self.reg, self.pred_id, ["good"])
         tag_item(self.reg, self.sub_id, ["v1", "final"])
-        note_item(self.reg, self.pred_id, "the Titanic baseline")
+        note_item(self.reg, self.pred_id, "the Passenger baseline")
 
         def ids(**kw):
             found, problems = query_items(self.reg, **kw)
@@ -157,7 +157,7 @@ class QueryTests(World):
         self.assertEqual(ids(kind="submission"), {self.sub_id})
         self.assertEqual(ids(status="COMPLETED", kind="run"), {self.run_id})
         self.assertEqual(ids(status="READY"), {self.sub_id})
-        self.assertEqual(ids(text="titanic"), {self.pred_id})
+        self.assertEqual(ids(text="passenger"), {self.pred_id})
         self.assertEqual(ids(descends_from=self.run_id), {self.pred_id, self.sub_id})
         self.assertEqual(ids(descends_from=self.run_id, tags_all=["v1"]), {self.sub_id})
         self.assertEqual(ids(tags_all=["nothing"]), set())

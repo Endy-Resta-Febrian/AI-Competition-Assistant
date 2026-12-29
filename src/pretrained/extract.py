@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from src.dataslayer.videos import EXTENSIONS as VIDEO_SUFFIXES
+from src.exam_cheating.videos import EXTENSIONS as VIDEO_SUFFIXES
 from src.pretrained.models import MODELS, features, load
 from src.vision.fold_finetune import IMAGE_SUFFIXES, _device, list_images
 

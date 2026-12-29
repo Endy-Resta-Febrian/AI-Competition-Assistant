@@ -57,4 +57,4 @@ menjelaskan teks yang kamu berikan lewat `--file`, dan periksa angkanya. Catatan
 * `/model auto off` membuat `/reason` tidak mengganti model; muat dulu dengan
   `/model use reasoning`.
 
-Jangan pakai saat training GPU (Task 1) berjalan.
+Jangan pakai saat training GPU berjalan.

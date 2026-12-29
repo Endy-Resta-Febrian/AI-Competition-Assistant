@@ -1,32 +1,44 @@
-"""Command line: python -m src.dataslayer {frames,pose,clip,train,predict}"""
+"""Command line: python -m src.exam_cheating {frames,pose,clip,train,predict}"""
 import argparse
 import sys
 from pathlib import Path
 
-from src.dataslayer.videos import SEQUENCE, default_workers
+from src.exam_cheating.videos import SEQUENCE, default_workers
 
 WORK = "data/processed"
 UNLIKE_TRAIN = 0.10     # warn above this share of test values outside the training range
 
 
+STEPS = {"frames": "frames", "pose": "pose_rapat", "clip": "clip"}
+
+
+def _prefix(work):
+    """"exam", or the name of the only set that was extracted under another name."""
+    work = Path(work)
+    if any((work / f"exam_{end}{split}").is_dir() for end in STEPS.values() for split in ("", "_test")):
+        return "exam"
+    older = {p.name.split("_pose_rapat")[0] for end in ("", "_test") for p in work.glob(f"*_pose_rapat{end}") if p.is_dir()}
+    return older.pop() if len(older) == 1 else "exam"
+
+
 def folder(work, step, split):
-    name = {"frames": "dataslayer_frames", "pose": "dataslayer_pose_rapat", "clip": "dataslayer_clip"}[step]
+    name = f"{_prefix(work)}_{STEPS[step]}"
     return Path(work) / (name if split == "train" else f"{name}_{split}")
 
 
 def _extract(args):
     out = folder(args.work, args.step, args.split)
     if args.step == "clip":
-        from src.dataslayer import clip
+        from src.exam_cheating import clip
         count = clip.extract(folder(args.work, "frames", args.split), out)
         print(f"Embeddings of {count} videos: {out}")
         return 0
     options = {"workers": args.workers or default_workers()}
     if args.step == "pose":
-        from src.dataslayer import pose as step
+        from src.exam_cheating import pose as step
         options["frames_dir"] = folder(args.work, "frames", args.split)
     else:
-        from src.dataslayer import frames as step
+        from src.exam_cheating import frames as step
     rows = step.extract(args.root, out, args.split, args.limit, **options)
     failed = sum(r["status"] != "ok" for r in rows)
     print(f"{len(rows) - failed} of {len(rows)} videos ready, {failed} failed: {out}")
@@ -34,14 +46,14 @@ def _extract(args):
 
 
 def _tables(args, split, blocks, by_clip):
-    from src.dataslayer.features import load_table
+    from src.exam_cheating.features import load_table
     steps = {"motion": "frames", "pose": "pose", "clip": "clip"}
     chosen = {f"{steps[b]}_dir": folder(args.work, steps[b], split) for b in blocks}
     return load_table(**chosen, by_clip=by_clip)
 
 
 def _train(args):
-    from src.dataslayer import clip, frames, model, pose
+    from src.exam_cheating import clip, frames, model, pose
     index = {"motion": ("frames", frames.INDEX), "pose": ("pose", pose.INDEX), "clip": ("clip", clip.INDEX)}
     blocks = [b for b, (step, name) in index.items() if (folder(args.work, step, "train") / name).is_file()]
     if not blocks:
@@ -55,7 +67,7 @@ def _train(args):
 
 
 def _predict(args):
-    from src.dataslayer import model, submission
+    from src.exam_cheating import model, submission
     if Path(args.output).exists():
         raise FileExistsError(f"{args.output} exists; choose a new name")
     labels_map = submission.parse_labels(args.labels) if args.labels else None
@@ -87,7 +99,7 @@ def _predict(args):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="python -m src.dataslayer", description=__doc__)
+    parser = argparse.ArgumentParser(prog="python -m src.exam_cheating", description=__doc__)
     parser.add_argument("--work", default=WORK, help=f"folder of the extracted data (default {WORK})")
     steps = parser.add_subparsers(dest="step", required=True)
     for name, text in (("frames", "16 frames per video"), ("pose", "body pose, run it with .venv_pose"),
@@ -122,4 +134,4 @@ def main(argv=None):
 
 if __name__ == "__main__":
     from src.run_log import tracker
-    sys.exit(tracker.run("src.dataslayer", main))
+    sys.exit(tracker.run("src.exam_cheating", main))

@@ -119,7 +119,7 @@ Cara pakai (dua cara, hasilnya sama):
 
 Jawaban tampil dengan gambar kecil di atasnya. Format: jpg, jpeg, png, webp, bmp, gif (maks. 25 MB). Dengan Pillow, gambar diperkecil di memori (sisi terpanjang 1024 px) sebelum dikirim; tanpa Pillow, gambar sampai 4 MB dikirim apa adanya.
 
-Gambar harus ada di folder yang diizinkan (`allowed_roots` di `config/chat.json` atau `--root`), karena aturan baca file yang sama berlaku. Contoh: `python -m src.ui.chat --root "D:\bebasajakatanya\DATASCAPE"`. Gambar tidak ditulis ke mana pun dan hanya dikirim ke alamat lokal; `vision.base_url` selain localhost ditolak.
+Gambar harus ada di folder yang diizinkan (`allowed_roots` di `config/chat.json` atau `--root`), karena aturan baca file yang sama berlaku. Contoh: `python -m src.ui.chat --root "D:\kompetisi\gambar"`. Gambar tidak ditulis ke mana pun dan hanya dikirim ke alamat lokal; `vision.base_url` selain localhost ditolak.
 
 Pengaturan opsional di `config/chat.json`:
 
@@ -156,7 +156,7 @@ Server chat kini selalu membaca isi permintaan POST sebelum menolaknya (token sa
 
 Satu pesan boleh memuat beberapa file sekaligus, misalnya dokumen konteks dan gambar:
 
-`"D:\folder\DATASCAPE 2026.md" baca konteks ini dulu, lalu tentukan gambar ini termasuk kategori apa? "D:\folder\Semua_Gambar\Aman_00037.jpg"`
+`"D:\folder\aturan kompetisi.md" baca konteks ini dulu, lalu tentukan gambar ini termasuk kategori apa? "D:\folder\Semua_Gambar\Aman_00037.jpg"`
 
 * Dokumen teks (`.md .txt .csv .tsv .json .yaml .yml .log .py`) dibaca dengan aturan baca file yang sama (folder yang diizinkan, daftar tolak) lalu diberikan ke model vision sebagai konteks tertulis. Isinya diperlakukan sebagai data, bukan perintah. Batas: 3 dokumen, 12.000 karakter per dokumen dan 20.000 karakter seluruhnya; bila terpotong, judul jawaban memberi tanda "(dipotong)".
 * Gambar (`.jpg .jpeg .png .webp .bmp .gif`): sampai 4 gambar per pertanyaan, semuanya dikirim bersama sehingga bisa dibandingkan. Semua gambar tampil kecil di atas jawaban.
@@ -170,7 +170,7 @@ Batas: model vision hanya melihat teks konteks yang dilampirkan di pesan itu. Do
 
 ### /classify (18.13)
 
-`/classify "D:\...\DATASCAPE 2026.md" "D:\...\Semua_Gambar" --output "D:\...\hasil.csv" [--classes A1,B2,C3] [--limit N] [--resume]`
+`/classify "D:\...\aturan kompetisi.md" "D:\...\Semua_Gambar" --output "D:\...\hasil.csv" [--classes A1,B2,C3] [--limit N] [--resume]`
 
 Memberi file konteks dan folder gambar, hasilnya CSV. Gambar tidak perlu berlabel di dalamnya; kode kelas dibaca dari file konteks.
 
@@ -214,7 +214,7 @@ Untuk memeriksa apakah label di data TRAIN sudah sesuai dengan isi gambarnya. Mo
 * Kolom CSV: `image,original_label,label,confidence,reason,status,match`. Gambar yang patut ditinjau adalah yang `match=berbeda` dengan `confidence` tinggi.
 * Kartu kemajuan menampilkan jumlah per `match`, persentase kecocokan, dan pasangan beda terbanyak (misalnya `Rusak -> Aman: 12`).
 * Folder yang jalurnya mengandung kata `test`, `tes`, `testing` atau `uji` ditolak sebelum satu gambar pun dibaca. Bila folder itu memang data train, tambahkan `--allow-test-folder`.
-* Kartu konfirmasi mengingatkan agar aturan kompetisi dicek. Banyak kompetisi (termasuk DATASCAPE 2026) melarang VLM untuk inference atau prediksi pada data test dan mewajibkan AI Declaration untuk pemakaian sebagai alat bantu. Memakai hasil audit sebagai bahan tinjauan manual di data train tidak sama dengan memprediksi data test, tetapi keputusan akhirnya ada pada Anda dan panitia.
+* Kartu konfirmasi mengingatkan agar aturan kompetisi dicek. Banyak kompetisi melarang VLM untuk inference atau prediksi pada data test dan mewajibkan AI Declaration untuk pemakaian sebagai alat bantu. Memakai hasil audit sebagai bahan tinjauan manual di data train tidak sama dengan memprediksi data test, tetapi keputusan akhirnya ada pada Anda dan panitia.
 
 Batas: hasil audit hanya sebaik model visionnya. Model 8B bisa keliru pada gambar yang halus atau berderau. Jadikan hasilnya daftar kandidat untuk dilihat sendiri, jangan hapus atau ubah label otomatis. Coba dulu dengan `--limit 50` dan lihat apakah baris `berbeda` memang masuk akal.
 
@@ -253,7 +253,7 @@ Catatan tentang ingatan: percakapan yang tampil di layar hanya ada di tab itu. I
 
 Agent (Gemma) tidak lagi harus menebak isi file konteks.
 
-1. `/konteks "D:\...\DATASCAPE 2026.md"` membaca file itu (hanya di folder yang diizinkan, file rahasia tetap ditolak) dan menyematkannya: sampai 5000 karakter pertama masuk ke riwayat agent, dan setiap pesan berikutnya membawa pengingat berisi jalur lengkap file, sehingga agent bisa membacanya dengan `read_text_file` bila perlu.
+1. `/konteks "D:\...\aturan kompetisi.md"` membaca file itu (hanya di folder yang diizinkan, file rahasia tetap ditolak) dan menyematkannya: sampai 5000 karakter pertama masuk ke riwayat agent, dan setiap pesan berikutnya membawa pengingat berisi jalur lengkap file, sehingga agent bisa membacanya dengan `read_text_file` bila perlu.
 2. `/konteks` tanpa argumen menampilkan file yang sedang tersemat dan awal isinya, agar Anda bisa memeriksanya.
 3. `/konteks hapus` atau `/clear` melepas konteks tersemat.
 4. Jawaban gambar (`/image`, pesan berisi gambar dan file konteks) kini mengingat jalur lengkap file konteks, bukan hanya namanya.
@@ -305,7 +305,7 @@ Halaman Datasets, Models, Runs, Experiments dan Knowledge membaca folder masing-
 
 1. Opsi server: `--data`, `--models`, `--runs`, `--registry`, `--graph`, `--vault`.
 2. `config\chat.json`, bagian `"folders"` (jalur absolut, atau relatif terhadap folder repo; tanda `/` boleh dipakai di Windows):
-   `{ "folders": { "data": "D:/bebasajakatanya/DATASCAPE", "registry": "D:/folder/registry", "graph": "D:/folder/graph", "vault": "D:/folder/vault" } }`
+   `{ "folders": { "data": "D:/kompetisi/gambar", "registry": "D:/folder/registry", "graph": "D:/folder/graph", "vault": "D:/folder/vault" } }`
 3. Otomatis, bila di dalam repo ada folder bernama biasa: `registry` (juga `data/registry`, `experiments`), `graph` (juga `data/graph`, `knowledge`), `vault` (juga `obsidian`). Folder `data`, `models` dan `runs/ui` memakai nama bawaannya.
 
 Nilai di config yang foldernya tidak ada tidak membuat server gagal mulai; Beranda dan `/folder` menyebutkan masalahnya. Folder vault yang diatur ikut menjadi folder yang boleh dibaca chat (hanya baca). Perubahan config berlaku setelah server dimulai ulang.
@@ -325,7 +325,7 @@ Setiap kali server chat dimulai, ia membuat kunci acak baru yang dipakai halaman
 
 ## Phase 18.27 - Aktivitas
 
-Halaman baru **Aktivitas** (`/aktivitas`, juga ada di menu atas) menggambar graph pekerjaan penting yang sudah dilakukan di chat, dikelompokkan per kompetisi atau proyek (misalnya ARKAVIDIA, DATASCAPE). Nama proyek diambil dari folder pertama di bawah folder induk yang diizinkan.
+Halaman baru **Aktivitas** (`/aktivitas`, juga ada di menu atas) menggambar graph pekerjaan penting yang sudah dilakukan di chat, dikelompokkan per kompetisi atau proyek (misalnya Pengiriman, Kerusakan). Nama proyek diambil dari folder pertama di bawah folder induk yang diizinkan.
 
 Yang dicatat: konteks yang disematkan (`/konteks`), PDF yang dibaca model gambar, klasifikasi dan audit, file review dan label akhir (`/relabel`), Jupyter, dan perintah terminal yang Anda setujui lewat kartu konfirmasi. Alurnya terlihat: konteks dan folder data masuk ke pekerjaan, pekerjaan menghasilkan file CSV, dan file itu bisa dipakai pekerjaan berikutnya.
 
@@ -335,7 +335,7 @@ Hanya jalur, nama, dan angka yang disimpan, bukan isi file, di `config\chat_acti
 
 ## Phase 18.28 - Pencarian vault otomatis
 
-Setiap kali Anda bertanya ke agen, chat kini mencari sendiri di folder Obsidian (folder vault dari config, dan folder bernama `Obsidian` di dalam folder yang diizinkan, misalnya `D:\bebasajakatanya\Obsidian`) catatan `.md`, `.txt`, atau `.canvas` yang nama file, nama folder, atau isinya memuat kata dari pertanyaan. Sampai lima catatan terbaik dikirim ke agen sebagai petunjuk jalur, dan agen diminta membacanya sebelum menjawab. Ini berjalan walaupun tidak ada konteks yang disematkan dengan `/konteks`, misalnya untuk pertanyaan "apakah kamu masih ingat konteks datascape?".
+Setiap kali Anda bertanya ke agen, chat kini mencari sendiri di folder Obsidian (folder vault dari config, dan folder bernama `Obsidian` di dalam folder yang diizinkan, misalnya `D:\bebasajakatanya\Obsidian`) catatan `.md`, `.txt`, atau `.canvas` yang nama file, nama folder, atau isinya memuat kata dari pertanyaan. Sampai lima catatan terbaik dikirim ke agen sebagai petunjuk jalur, dan agen diminta membacanya sebelum menjawab. Ini berjalan walaupun tidak ada konteks yang disematkan dengan `/konteks`, misalnya untuk pertanyaan "apakah kamu masih ingat konteks lomba gambar?".
 
 Pencarian hanya membaca, memakai aturan folder dan daftar tolak yang sama dengan `/find`, dan kata umum seperti "konteks" atau "apakah" diabaikan. Bila tidak ada yang cocok, tidak ada yang ditambahkan.
 
@@ -355,7 +355,7 @@ Aturan keamanan: gambar hanya DISALIN (yang asli tidak dipindah atau diubah); `-
 
 ## Phase 18.32 - Catatan konteks
 
-Perintah `/catatan "teks" [--ke NOMOR_ATAU_NAMA]`, atau kalimat biasa seperti `hei, tambahkan teks ini ke dalam konteks DATASCAPE "..."`, menambahkan catatan ke konteks yang tersemat. Catatan disimpan di file baru di samping konteks, bernama `<nama konteks>.catatan.md`; file konteks aslinya tidak pernah diubah. Sebelum menulis ada kartu konfirmasi yang menunjukkan file dan teksnya.
+Perintah `/catatan "teks" [--ke NOMOR_ATAU_NAMA]`, atau kalimat biasa seperti `hei, tambahkan teks ini ke dalam konteks gambar "..."`, menambahkan catatan ke konteks yang tersemat. Catatan disimpan di file baru di samping konteks, bernama `<nama konteks>.catatan.md`; file konteks aslinya tidak pernah diubah. Sebelum menulis ada kartu konfirmasi yang menunjukkan file dan teksnya.
 
 Agen dan `/classify` membaca catatan lebih dulu, baru isi file konteks, sehingga catatan tidak terpotong oleh batas karakter. Satu catatan paling panjang 2000 karakter dan seluruh catatan satu konteks 12000 karakter. Untuk menghapus catatan, hapus file `.catatan.md` dengan tangan; chat tidak pernah menghapus. Catatan untuk PDF belum didukung.
 
@@ -373,7 +373,7 @@ Notebook adalah kerangka tetap, bukan karangan model: memuat tabel, ringkasan uk
 
 ## Phase 18.35 - Folder notebook tetap
 
-Folder tujuan `/notebook` bisa ditetapkan dengan `"notebook_dir": "D:/bebasajakatanya/ARKAVIDIA/notebooks"` di `config\chat.json`. Tanpa `--ke`, notebook dibuat di folder itu dengan nama `notebook_<nama folder data>.ipynb`; folder harus sudah ada dan berada di folder yang diizinkan. `--ke` tetap mengalahkan config, dan file yang sudah ada tidak pernah ditimpa.
+Folder tujuan `/notebook` bisa ditetapkan dengan `"notebook_dir": "D:/kompetisi/notebooks"` di `config\chat.json`. Tanpa `--ke`, notebook dibuat di folder itu dengan nama `notebook_<nama folder data>.ipynb`; folder harus sudah ada dan berada di folder yang diizinkan. `--ke` tetap mengalahkan config, dan file yang sudah ada tidak pernah ditimpa.
 
 ## Phase 18.36 - Pasang paket (pip)
 
@@ -404,8 +404,8 @@ Halaman `/aktivitas` kini menampilkan graph yang bisa digerakkan: geser titik at
 `/notebook` juga menerima folder gambar yang semuanya data uji: satu gambar per Id, atau satu folder per Id berisi gambar sebelum dan sesudah (misalnya `pre.jpg` dan `post.jpg`), dengan contoh submission di folder yang sama atau di atasnya.
 
 ```
-/konteks D:\ARKAVIDIA\task2.md
-/notebook D:\ARKAVIDIA\Fenomena --ke D:\ARKAVIDIA\task2.ipynb
+/konteks D:\kompetisi\task2.md
+/notebook D:\kompetisi\bencana --ke D:\kompetisi\task2.ipynb
 ```
 
 AI lokal (model `vision` di `config\chat.json`) membaca daftar kelas dari konteks yang disematkan dan menulis beberapa kalimat bahasa Inggris tentang ciri yang terlihat pada tiap kelas. AI tidak diberi gambar dan tidak memberi label. Kartu konfirmasi menampilkan semua kalimat itu; periksa dulu, karena kalimat menentukan hasil. Setelah notebook dibuat, kalimat bisa diubah di sel `PROMPTS`.

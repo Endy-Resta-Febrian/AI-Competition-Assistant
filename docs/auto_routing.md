@@ -55,4 +55,4 @@ pesanmu dikirim.
 Setelan hanya berlaku selama sesi berjalan; saat asisten dimulai ulang semuanya
 aktif lagi.
 
-Jangan dipakai saat training GPU (Task 1) berjalan, karena memuat model memakai VRAM.
+Jangan dipakai saat training GPU berjalan, karena memuat model memakai VRAM.

@@ -38,7 +38,7 @@ def extract(frames_dir, out_dir, say=print):
     import torch
     from transformers import CLIPModel
 
-    from src.dataslayer import frames as frames_step
+    from src.exam_cheating import frames as frames_step
 
     frames_dir, out_dir = Path(frames_dir), Path(out_dir)
     target = out_dir / EMBEDDINGS

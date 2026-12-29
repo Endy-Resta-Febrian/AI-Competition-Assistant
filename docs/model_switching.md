@@ -76,5 +76,5 @@ Lihat `docs/vision_chat.md`.
 
 ## Jangan saat training
 
-Memuat model memakai VRAM. Jangan ganti model saat training GPU (Task 1)
+Memuat model memakai VRAM. Jangan ganti model saat training GPU
 sedang berjalan; pakai `/model auto off` atau tunggu training selesai.

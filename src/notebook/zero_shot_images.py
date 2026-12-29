@@ -1,6 +1,6 @@
 """Write a notebook that classifies pictures without any labelled training data.
 
-    python -m src.notebook images --images D:\\ARKAVIDIA\\Fenomena --context task.md --output task2.ipynb
+    python -m src.notebook images --images D:\\data\\pictures --context task.md --output task2.ipynb
 
 The notebook is a fixed, tested template (``templates/zero_shot_images.ipynb``).
 Only the folder, the columns and the descriptions of the classes differ. The

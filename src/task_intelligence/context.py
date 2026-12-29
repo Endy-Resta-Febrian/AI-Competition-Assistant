@@ -30,7 +30,7 @@ from src.task_intelligence.textclean import norm, respace
 TEXT_SUFFIXES = {".txt", ".md", ".markdown", ".rst"}
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 MIN_PAGE_CHARS = 20
-OCR_SCALE = 4              # scale 2-3 dropped lines and spaces on the Task 1 screenshots
+OCR_SCALE = 4              # scale 2-3 dropped lines and spaces on real screenshots
 
 # canonical metric -> (task type, direction, regex on lower-case text without spaces)
 METRICS = [

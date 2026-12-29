@@ -354,7 +354,7 @@ class CommandTests(Case):
         for name in ("vision/fold_finetune", "vision/panoptic_finetune", "vision/classification_baseline",
                      "vision/zero_shot_pairs", "nlp/fold_finetune", "nlp/few_shot_cipher", "nlp/text_pipeline",
                      "audio/audio_pipeline", "video/video_pipeline", "multimodal/multimodal_pipeline",
-                     "pretrained/__main__", "dataslayer/__main__", "task_intelligence/__main__",
+                     "pretrained/__main__", "exam_cheating/__main__", "task_intelligence/__main__",
                      "shared_training/__main__"):
             self.assertIn("tracker.run(", (ROOT / "src" / f"{name}.py").read_text(encoding="utf-8"), name)
 

@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.dataslayer.features import BLOCKS
+from src.exam_cheating.features import BLOCKS
 
 POSITIVE, NEGATIVE = "cheat", "normal"
 METRICS = ("f1", "macro_f1")

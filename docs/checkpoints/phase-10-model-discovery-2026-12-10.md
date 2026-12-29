@@ -310,7 +310,7 @@ NOT changed by this delivery.
 - Changed: `src/model_discovery/__main__.py` (`policy` command)
 - Changed: `docs/model_discovery/README.md` (Phase 10.4 section appended)
 - Changed: this checkpoint (Phase 10.4 section appended)
-- No policy file is created for DAC 2026: the rules must be filled in by
+- No policy file is created for the claim audit competition: the rules must be filled in by
   the user (`policy template` writes an all-UNKNOWN file).
 
 ### Scope delivered
@@ -334,7 +334,7 @@ NOT changed by this delivery.
 
 ### What was verified
 - Only with synthetic policies and mocked model records in unit tests.
-  No real competition's rules were encoded or checked. The DAC 2026
+  No real competition's rules were encoded or checked. The claim audit
   spec has no model or external-data rule in its constraints, so its
   model policy is UNKNOWN until the user fills one in.
 

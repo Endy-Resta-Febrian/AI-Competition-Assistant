@@ -408,6 +408,8 @@ sampled frames (no end-to-end pixel model).
 
 ## Phase 8.6 - End-to-End Pipeline and Submission
 
+`--folds 5` scores every labelled file instead of one split: see [K-fold scores](../pipeline_folds.md).
+
 Module: `src/video/video_pipeline.py`. One command goes from data to a
 submission file; every artifact is written to a NEW or empty folder and
 the inputs are only read.

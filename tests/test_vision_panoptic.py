@@ -10,7 +10,7 @@ from src.vision import panoptic as pn
 
 
 def slow_rle(mask):
-    """The function printed in the task description of ARKAVIDIA task 4."""
+    """The function printed in the task description of the competition."""
     pixels = (mask > 0).astype(np.uint8).T.reshape(-1)
     counts, previous, run_length = [], 0, 0
     for pixel in pixels:

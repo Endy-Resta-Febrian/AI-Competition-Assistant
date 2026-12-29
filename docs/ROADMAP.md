@@ -71,22 +71,22 @@ These phases extend the finished stages. They are not official stages, so they d
 | Images (PR 7, 10 to 12, 14, 17, 18, 20) | Baseline that is compared with the largest class, [K-fold fine-tuning and blending](vision/README.md), picture pairs without labels, panoptic segmentation | Merged; no leaderboard score recorded here |
 | Pretrained features (PR 13, 15) | [Frozen Hugging Face models](pretrained/README.md) for images and video, with fixed versions and offline use | Merged |
 | Text (PR 16, 19) | [K-fold text classification](nlp/README.md) with IndoBERT, NusaBERT and TF-IDF; a few-shot cipher model | Merged |
-| Competitions (PR 8, 9, 21, 22, 24) | [DATASLAYER](dataslayer/README.md) pipeline, multiclass targets in the [general workflow](competition/README.md), DAC 2026 notebook | Merged |
+| Competitions (PR 8, 9, 21, 22, 24) | [Exam cheating detection](exam_cheating/README.md) pipeline, multiclass targets in the [general workflow](competition/README.md), claim audit notebook | Merged |
 | Run log (PR 26) | [Automatic table of runs and one error report](run_log/README.md) | Merged; tested on Windows |
 | Terminal view (PR 28) | [Full-screen terminal](ui/TERMINAL.md) with a live graph | Merged; tested on Windows |
-| `/code` (PR 27, 29, 30) | [Scripts written on the tested modules](code_command.md): repair loop, tuning and blending, validation by time, date and text columns, continuing earlier scripts | Merged; tested on Windows with scripted answers, not yet with OmniCoder on a real competition |
+| `/code` (PR 27, 29, 30) | [Scripts written on the tested modules](code_command.md): repair loop, tuning and blending, validation by time, date and text columns, continuing earlier scripts | Merged; used with OmniCoder on three Kaggle practice competitions ([scores](real_data_tests/SIMULASI.md)) |
 
 ## Next Development Priority
 
 The next work is testing on real competition data and fixing what it shows. The tests of Stages 17 and 18 use small synthetic data, so a system that passes them can still fail on a real dataset.
 
-1. Use `/code` with OmniCoder on the project machine and on one real competition table, and record the leaderboard score next to the validation score.
-2. Record a full-data `cv` score for ARKAVIDIA 11 Task 1. Only a 40,000-row sample has been measured. See the [Task 1 results](task_intelligence/ARKAVIDIA11_TASK1_HASIL.md).
+1. Record leaderboard scores for claim audits, damage images, exam cheating, disaster images, cipher machines and panoptic segmentation. Add them to the [simulation log](real_data_tests/SIMULASI.md).
+2. Record a full-data `cv` score for shipment status prediction. Only a 40,000-row sample has been measured. See the [shipment status results](task_intelligence/STATUS_PENGIRIMAN_HASIL.md).
 3. Try the assistant on more real tasks and data types, and enter the scores in the [run log](run_log/README.md). See [real data tests](real_data_tests/README.md).
 4. Use the per-subject video split (`--group-from-folder` or `--group-column`) on real video data. See [Video](video/README.md).
 5. Run the full regression on the project machine (Windows). GitHub runs the full suite on Linux only, and the last recorded full run on Windows is from 2026-12-18.
 
-Finished from the earlier list: continuous integration (PR 6).
+Finished from the earlier list: continuous integration (PR 6), and `/code` with OmniCoder on real competition tables.
 
 ## Competition Compliance
 

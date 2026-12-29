@@ -64,7 +64,7 @@ consistency checks were also verified.
 
 ## 5. Provisional Real-Data Baseline
 
-Dataset: DATASCAPE. Model: MobileNetV3-Small. Initialization: scratch. Device: CUDA.
+Dataset: damage classification images. Model: MobileNetV3-Small. Initialization: scratch. Device: CUDA.
 
 | Metric | Validation |
 |---|---:|
@@ -93,7 +93,7 @@ This baseline is weak and provisional. Labels are filename-derived and have not 
 6. Pretrained model loading is disabled in the current factory.
 7. The recommender does not download, install, or load models.
 8. Synthetic E2E does not establish real-data accuracy or production throughput.
-9. DATASCAPE classification baseline quality remains weak.
+9. Damage classification baseline quality remains weak.
 10. Real-data detection and segmentation quality have not been established.
 
 ## 7. Dependencies
@@ -124,7 +124,7 @@ Phase 05 - Computer Vision Intelligence is designated READY as of 2026-11-15, ba
 
 This READY status confirms the documented engineering scope and tested execution contracts. It does not claim that every model achieves competition-level accuracy or that all known limitations are resolved.
 
-The provisional DATASCAPE MobileNet baseline remains an experimental reference and is not a competition-quality model.
+The provisional damage classification MobileNet baseline remains an experimental reference and is not a competition-quality model.
 
 Hugging Face Model Discovery remains Stage 10 in the official roadmap. Competition pretrained-model policy remains a cross-stage requirement for future discovery, recommendation, installation, and training.
 

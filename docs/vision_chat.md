@@ -70,4 +70,4 @@ D:\data\foto.jpg Ada berapa orang di foto ini?
 ## Jangan saat training
 
 Memuat model vision memakai VRAM. Jangan pakai `/vision` saat training GPU
-(Task 1) sedang berjalan.
+sedang berjalan.

@@ -33,7 +33,7 @@ class FakeAgent:
 
 
 def build_repo():
-    root = tempfile.mkdtemp(prefix="aica_chat_")
+    root = os.path.realpath(tempfile.mkdtemp(prefix="aica_chat_"))
     repo = os.path.join(root, "repo")
     outside = os.path.join(root, "outside")
     for d in (os.path.join(repo, "data"), os.path.join(repo, "src", "orchestrator"), os.path.join(repo, ".git"), outside):
@@ -1566,7 +1566,7 @@ class PdfLibraryTests(unittest.TestCase):
     """Missing and present libraries (the real ones only when installed)."""
 
     def test_missing_pypdf_gives_the_install_hint(self):
-        tmp = tempfile.mkdtemp(prefix="aica_pdf_")
+        tmp = os.path.realpath(tempfile.mkdtemp(prefix="aica_pdf_"))
         self.addCleanup(shutil.rmtree, tmp, True)
         path = os.path.join(tmp, "a.pdf")
         with open(path, "wb") as fh:
@@ -1583,7 +1583,7 @@ class PdfLibraryTests(unittest.TestCase):
             import fitz
         except ImportError:
             self.skipTest("pypdf and PyMuPDF are not installed")
-        tmp = tempfile.mkdtemp(prefix="aica_pdf_")
+        tmp = os.path.realpath(tempfile.mkdtemp(prefix="aica_pdf_"))
         self.addCleanup(shutil.rmtree, tmp, True)
         doc = fitz.open()
         page = doc.new_page()
@@ -1607,7 +1607,7 @@ class PdfLibraryTests(unittest.TestCase):
 
 class FolderTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="aica_folders_")
+        self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="aica_folders_"))
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.root = os.path.join(self.tmp, "repo")
         self.other = os.path.join(self.tmp, "elsewhere")
@@ -1673,8 +1673,8 @@ class VaultHintTests(unittest.TestCase):
         cls.tmp, cls.repo, cls.outside = build_repo()
         cls.vaults = os.path.join(cls.repo, "Obsidian", "Vaults", "aica-x")
         os.makedirs(cls.vaults)
-        with open(os.path.join(cls.vaults, "DATASCAPE aturan.md"), "w", encoding="utf-8") as fh:
-            fh.write("Catatan lomba DATASCAPE: kelas utuh dan rusak.\n")
+        with open(os.path.join(cls.vaults, "LOMBAGAMBAR aturan.md"), "w", encoding="utf-8") as fh:
+            fh.write("Catatan lomba LOMBAGAMBAR: kelas utuh dan rusak.\n")
         with open(os.path.join(cls.vaults, "lain.md"), "w", encoding="utf-8") as fh:
             fh.write("tidak berhubungan\n")
 
@@ -1686,9 +1686,9 @@ class VaultHintTests(unittest.TestCase):
         agent = FakeAgent()
         s = chat.ChatSession(self.repo, chat_fs.ChatFiles([self.repo]), lambda: agent, True)
         self.assertEqual(s._pins, [])
-        s.handle("apakah kamu masih ingat dengan konteks datascape?")
+        s.handle("apakah kamu masih ingat dengan konteks lombagambar?")
         sent = agent.calls[-1]
-        self.assertIn("DATASCAPE aturan.md", sent)
+        self.assertIn("LOMBAGAMBAR aturan.md", sent)
         self.assertNotIn("lain.md", sent)
         self.assertIn("Catatan Obsidian", sent)
 
@@ -1791,9 +1791,9 @@ class NotesTests(unittest.TestCase):
 
     def test_natural_sentence_parsing(self):
         from src.ui.chat_notes import parse_natural
-        self.assertEqual(parse_natural('hei, tambahkan teks ini ke dalam konteks DATASCAPE "Noise itu gangguan."'), ("DATASCAPE", "Noise itu gangguan."))
+        self.assertEqual(parse_natural('hei, tambahkan teks ini ke dalam konteks LOMBAGAMBAR "Noise itu gangguan."'), ("LOMBAGAMBAR", "Noise itu gangguan."))
         self.assertEqual(parse_natural('catat ke konteks aturan: \u201cA\nB\u201d'), ("aturan", "A\nB"))
-        self.assertIsNone(parse_natural("apakah kamu ingat konteks datascape?"))
+        self.assertIsNone(parse_natural("apakah kamu ingat konteks lombagambar?"))
 
     def test_note_flow_and_original_untouched(self):
         s = self.session()
@@ -2020,7 +2020,7 @@ class ActivityTests(unittest.TestCase):
     def test_project_of_and_log_roundtrip(self):
         from src.ui import chat_activity as ca
         root = os.path.join(self.tmp, "root")
-        self.assertEqual(ca.project_of(os.path.join(root, "ARKAVIDIA", "x", "a.csv"), [root]), "ARKAVIDIA")
+        self.assertEqual(ca.project_of(os.path.join(root, "PENGIRIMAN", "x", "a.csv"), [root]), "PENGIRIMAN")
         self.assertEqual(ca.project_of(os.path.join(root, "a.csv"), [root]), "(umum)")
         self.assertEqual(ca.project_of(os.path.join(self.outside, "a.csv"), [root]), "(luar folder yang diizinkan)")
         path = os.path.join(self.state_dir, "log.jsonl")
@@ -2098,9 +2098,9 @@ class ActivityTests(unittest.TestCase):
     def test_page(self):
         server, thread = chat.start_chat_in_thread(self.repo, agent_factory=lambda: None)
         self.addCleanup(lambda: (server.shutdown(), server.server_close()))
-        server.chat_session.activity.record("konteks", "k", "ARKAVIDIA", [("/d/k.md", "context")])
+        server.chat_session.activity.record("konteks", "k", "PENGIRIMAN", [("/d/k.md", "context")])
         port = server.server_address[1]
-        for path in ("/aktivitas", "/aktivitas?proyek=ARKAVIDIA", "/aktivitas?proyek=%3Cb%3E"):
+        for path in ("/aktivitas", "/aktivitas?proyek=PENGIRIMAN", "/aktivitas?proyek=%3Cb%3E"):
             conn = http.client.HTTPConnection("127.0.0.1", port)
             conn.request("GET", path)
             resp = conn.getresponse()
@@ -2114,7 +2114,7 @@ class ActivityTests(unittest.TestCase):
         script = self._get(port, "/aktivitas.js")
         self.assertNotIn("innerHTML", script)                                               # names are only ever set as text
         self.assertNotIn("<script", self._get(port, "/"))
-        self.assertIn("ARKAVIDIA", body.replace("&lt;b&gt;", "") if False else self._get(port, "/aktivitas"))
+        self.assertIn("PENGIRIMAN", body.replace("&lt;b&gt;", "") if False else self._get(port, "/aktivitas"))
         self.assertIn('href="/aktivitas"', self._get(port, "/"))
 
     def _get(self, port, path):

@@ -21,7 +21,7 @@ from src.evaluation.classification_final_evaluation import (
 
 
 @dataclass
-class DACWorkflowResult:
+class AuditPriorityResult:
     spec: object
     mapping: dict
     preprocessing_result: object
@@ -31,7 +31,7 @@ class DACWorkflowResult:
     final_evaluation_result: object
 
 
-class DACCompetitionWorkflow:
+class AuditPriorityWorkflow:
 
     def __init__(self, spec_path):
         self.spec_path = Path(spec_path)
@@ -42,12 +42,12 @@ class DACCompetitionWorkflow:
 
         if spec.task_type != "classification":
             raise ValueError(
-                "DAC workflow only supports classification."
+                "The audit priority workflow only supports classification."
             )
 
         if spec.audit_fraction != 0.05:
             raise ValueError(
-                "DAC requires an audit fraction of exactly 0.05."
+                "The audit priority workflow requires an audit fraction of exactly 0.05."
             )
 
         # 2. Validate dataset and feature mapping.
@@ -112,7 +112,7 @@ class DACCompetitionWorkflow:
 
         if target_values != {0, 1}:
             raise ValueError(
-                "DAC binary target must contain exactly labels 0 and 1. "
+                "The binary target must contain exactly labels 0 and 1. "
                 f"Observed: {sorted(target_values, key=str)}"
             )
 
@@ -181,7 +181,7 @@ class DACCompetitionWorkflow:
             preprocessing_result,
         )
 
-        return DACWorkflowResult(
+        return AuditPriorityResult(
             spec=spec,
             mapping=mapping,
             preprocessing_result=preprocessing_result,

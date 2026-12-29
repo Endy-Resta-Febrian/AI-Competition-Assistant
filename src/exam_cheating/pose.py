@@ -13,9 +13,9 @@ from pathlib import Path
 
 import numpy as np
 
-from src.dataslayer import frames as frames_step
-from src.dataslayer.evenly import EvenFrames
-from src.dataslayer.videos import array_name, extract_arrays, pictures, save_array, spread
+from src.exam_cheating import frames as frames_step
+from src.exam_cheating.evenly import EvenFrames
+from src.exam_cheating.videos import array_name, extract_arrays, pictures, save_array, spread
 
 NUM_FRAMES = 80
 SAMPLE_FPS = 4.0

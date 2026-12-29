@@ -4,7 +4,7 @@ Status: IN PROGRESS. Phases 19.1 to 19.10 are installed. The full regression
 after 19.10 passed 2,712 tests with 10 skipped on the project machine
 (2026-12-17). The best submission so far is a `core-3` LightGBM run: Macro F1
 0.6113 on the internal holdout and 0.5869 public / 0.5854 private on the
-leaderboard (see the [Task 1 results](ARKAVIDIA11_TASK1_HASIL.md)). Still open:
+leaderboard (see the [shipment status results](STATUS_PENGIRIMAN_HASIL.md)). Still open:
 a full-data `cv` run (Phase 19.10) and Tasks 2 to 4.
 
 Needs Phase 18.6. New package `src/task_intelligence`, agent tools
@@ -14,7 +14,7 @@ Needs Phase 18.6. New package `src/task_intelligence`, agent tools
 ## Why
 
 The assistant used to read one table at a time. Competitions such as
-ARKAVIDIA 11 Task 1 ship nine related CSV tables and a description (often a
+the shipment status task ship nine related CSV tables and a description (often a
 screenshot PDF) that says what to predict and how it is scored. Phase 19 lets
 the assistant read both, with a strict split of work that suits a small local
 model (Qwen2.5-Coder 7B):
@@ -129,7 +129,7 @@ Read-only, opt-in with `include_task=True` (the orchestrator enables them):
 `task_data_map` (data folder inside the allowed roots; names and counts only)
 and `task_spec_show` (a saved `understand` result).
 
-## Checked against ARKAVIDIA 11 Task 1
+## Checked against the shipment status data
 
 * data map: main `shipments` (id `shipment_id`, target `status_penanganan`),
   lookups `customers`, `couriers`, `hubs`, `service_packages`, `promotions`,
@@ -137,7 +137,7 @@ and `task_spec_show` (a saved `understand` result).
   `route_segments.segmen_hub_id -> hubs` found by value although the names
   differ; `TANPA_PROMO` reported;
 * builder on 20 000 shipments: all 206 columns of
-  `scripts\arkavidia11\task1_baseline.py` reproduced with identical
+  `scripts\shipment_status\baseline.py` reproduced with identical
   values (other prefixes), plus 16 `courier_hub_*` columns;
 * OCR of the 5-page screenshot PDF: id, target, all 7 classes and Macro F1
   found by code alone.
@@ -213,7 +213,7 @@ python -m src.task_intelligence notebook --run DIR\runs\run_... --out BUNDLE_DIR
 
 `predict` loads the saved model and encoders and builds the test features
 again from the data folder; it never trains. Its output equals the
-`submission.csv` written by `train` (checked in the tests and on Task 1).
+`submission.csv` written by `train` (checked in the tests and on the shipment data).
 
 `notebook` writes a bundle folder: `model.txt`, `encoders.joblib`,
 `model_meta.json`, `inference.ipynb`, `requirements.txt`, `README.txt`. The
@@ -224,7 +224,7 @@ same code. Set `DATA_DIR` in the second cell. `--execute` (needs `pip install
 nbclient ipykernel`) runs it once so the saved notebook keeps its outputs;
 otherwise open it in Jupyter and choose Run All before handing it in.
 
-Checked on ARKAVIDIA 11 Task 1 with 50 000 shipments (holdout 10 000, the same
+Checked on the shipment data with 50 000 shipments (holdout 10 000, the same
 size as the earlier quick runs of the hand-written baseline): Macro F1 0.4989
 (argmax) and 0.5119 (class multipliers) against 0.4996 and 0.5073 for baseline
 v2, with 317 features, 12 encoded keys and 177 iterations; a second run of
@@ -233,7 +233,7 @@ uses pair keys (for example `hub_id + package_id`) and a few ratio features;
 they are not generic and are not part of this pipeline. The full-data run is
 not part of this check.
 
-Competition rules (Task 1): the predictions must come from a model that the
+Competition rules (shipment status): the predictions must come from a model that the
 team trained, and the notebook must run inference without training again
 and ship the model files; `.txt` (LightGBM) and `.joblib` are accepted
 formats. The bundle follows that, but read the current rules yourself before
@@ -271,7 +271,7 @@ small text columns (a -> b), position of the first occurrence of each value, ela
 and target encoding of the best column pairs (chosen on a held-out half). The feature set is stored in
 `model_meta.json`, so `predict` and the notebook rebuild exactly the features the model was trained on.
 
-Measured on the same ARKAVIDIA 11 Task 1 sample (same seed, 20 percent holdout), Macro F1 argmax / with class weights:
+Measured on the same shipment sample (same seed, 20 percent holdout), Macro F1 argmax / with class weights:
 
 | Sample | core-1 | core-2 | core-1, 127 leaves |
 |---|---|---|---|
@@ -287,7 +287,7 @@ The differences are inside the noise of the holdout (about 0.005), so core-2 is 
 `prod`, `ne` (two columns differ), `outside` (x outside [lo, hi)) and `month_in` (month inside a window that may wrap
 the year). A spec whose input columns are missing is skipped and listed in the build report; later specs may use
 earlier derived columns. The specs are stored in `model_meta.json`, so `predict` and the notebook rebuild the same
-columns. `config/task_intelligence/arkavidia11_task1_derived.json` holds 35 columns for Task 1 (weight against package
+columns. `config/task_intelligence/shipment_status_derived.json` holds 35 columns for this task (weight against package
 limit and courier capacity, courier hub differs from shipment hub, shipping hour outside hub opening hours, promo
 outside its months, COD against package rule, invoice amount against estimated cost and declared value, route km
 against distance, hub capacity x density, and similar).
@@ -297,7 +297,7 @@ probabilities, tunes the class multipliers on the average and saves `model.txt`,
 `model_meta.json` (`models`). `predict` and the notebook average all listed models; older runs have only `model.txt`.
 The notebook bundle copies every model file.
 
-Measured on the 150k Task 1 sample (same split): core-1 0.5269 / 0.5299 (argmax / tuned); with the 35 derived columns
+Measured on the 150k shipment sample (same split): core-1 0.5269 / 0.5299 (argmax / tuned); with the 35 derived columns
 0.5303 / 0.5306; an ensemble of three models earlier gave 0.5281 / 0.5323 (single models 0.5269 to 0.5283 argmax). These
 gains are inside the holdout noise (about 0.005). On the full table of main and lookup columns (1.24 million rows),
 target-encoding smoothing 5 instead of 20, extra pair keys and an out-of-fold residual encoding changed Macro F1 by
@@ -315,7 +315,7 @@ out-of-fold target encoding. The model is saved as `model_catboost.joblib` (jobl
 copies the file and `requirements.txt` lists catboost. With `--refit` CatBoost is trained again on all rows with 10% more
 iterations, as LightGBM is; the reported score still comes from the holdout. Runs without `--catboost-iters` are unchanged.
 
-Measured on the Task 1 sample (same split, no language model anywhere): on 250k main and lookup rows LightGBM 0.5014,
+Measured on the shipment sample (same split, no language model anywhere): on 250k main and lookup rows LightGBM 0.5014,
 CatBoost 0.5060, blend 0.5097 (log loss 1.0626, 1.0610, 1.0536). With the full pipeline on 150k shipments (35 derived
 columns, 300 CatBoost iterations at learning rate 0.2, not converged): LightGBM alone 0.5303 argmax / 0.5306 tuned,
 blend 0.5345 / 0.5383. Group statistics over all rows (train and test, no labels) per courier, hub and customer added
@@ -340,7 +340,7 @@ table for the gap pivot. Cross features are cached in `cache/cross_<key>_cross-1
 
 Quick check on a sample (the customer overlap is small on a sample, so the gain is understated):
 `python -m src.task_intelligence train --out <folder> --data <data> --sample-rows 40000 --feature-set core-3 --rounds 150`.
-On the full Task 1 data (549 features, 443 iterations, 2711 s) core-3 reached Macro F1 0.6093 argmax / 0.6113 tuned, accuracy 0.699
+On the full shipment data (549 features, 443 iterations, 2711 s) core-3 reached Macro F1 0.6093 argmax / 0.6113 tuned, accuracy 0.699
 and log loss 0.846 on the holdout. The leaderboard gave 0.58693 public / 0.58536 private.
 
 The generated notebook of a core-3 run contains the code of `cross_features` next to `pipeline_core`, so it runs without this

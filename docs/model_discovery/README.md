@@ -298,7 +298,7 @@ rules. UNKNOWN is never permission. This is not legal advice.
 ### Policy file
 
 Standalone JSON (recommended, for example
-`config\competitions\dac_2026.model_policy.json`) or embedded in a
+`config\competitions\audit_priority.model_policy.json`) or embedded in a
 competition spec under `metadata.model_policy`. Unknown fields are
 refused (typo protection). Statuses: `ALLOWED`, `PROHIBITED`,
 `RESTRICTED` (allowed only under the listed `conditions`), `UNKNOWN`.
@@ -334,10 +334,10 @@ or UNKNOWN result in another area.
 
 ```powershell
 # 1. write a template (every status UNKNOWN); sentences that may be rules are printed, not parsed
-.\.venv\Scripts\python.exe -m src.model_discovery policy template --competition-spec config\competitions\dac_2026.json --output config\competitions\dac_2026.model_policy.json
+.\.venv\Scripts\python.exe -m src.model_discovery policy template --competition-spec config\competitions\audit_priority.json --output config\competitions\audit_priority.model_policy.json
 # 2. fill it in from the official rules, set verified_by_user to true
 # 3. check a discover report or repo ids
-.\.venv\Scripts\python.exe -m src.model_discovery policy check --policy config\competitions\dac_2026.model_policy.json --report reports\discovery\image_cls.json
+.\.venv\Scripts\python.exe -m src.model_discovery policy check --policy config\competitions\audit_priority.model_policy.json --report reports\discovery\image_cls.json
 ```
 
 ## Phase 10.5 - Hardware Fit Check
@@ -436,9 +436,9 @@ Output (new or empty folder): `model_discovery_report.json` and
 # offline (cache + local folders), detected hardware, no policy -> every model not_cleared
 .\.venv\Scripts\python.exe -m src.model_discovery report --modality image --task classification --num-samples 1200
 # full run: online metadata, policy, declared GPU, files written
-.\.venv\Scripts\python.exe -m src.model_discovery report --modality image --task classification --num-samples 1200 --online --policy config\competitions\dac_2026.model_policy.json --gpu-vram-gb 6 --output-dir reports\model_discovery\image_cls
+.\.venv\Scripts\python.exe -m src.model_discovery report --modality image --task classification --num-samples 1200 --online --policy config\competitions\audit_priority.model_policy.json --gpu-vram-gb 6 --output-dir reports\model_discovery\image_cls
 # re-check an earlier discover JSON without searching again
-.\.venv\Scripts\python.exe -m src.model_discovery report --from-report reports\discovery\image_cls.json --policy config\competitions\dac_2026.model_policy.json
+.\.venv\Scripts\python.exe -m src.model_discovery report --from-report reports\discovery\image_cls.json --policy config\competitions\audit_priority.model_policy.json
 ```
 
 All subcommands: `search`, `info`, `local` (10.1), `discover` (10.2),

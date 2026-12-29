@@ -384,6 +384,8 @@ Options: `--sample-submission`, `--id-column`, `--target-column`,
 `--min-improvement`, `--refit` (`train_valid`, `train`), `--valid-size`
 (raw source only), `--save-model`.
 
+`--folds 5` scores every labelled file instead of one split: see [K-fold scores](../pipeline_folds.md).
+
 ### Phase 7.6 limitations
 
 - Classification only (one label per file). One validation split, no

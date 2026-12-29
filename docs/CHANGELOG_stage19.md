@@ -5,9 +5,9 @@
 - 19.4: notebook pelatihan.
 - 19.5-19.6: jendela aturan dan fitur dari laporan.
 - 19.7-19.8: ensemble turunan dan CatBoost.
-- 19.9: fitur silang dan agregat Task 1.
+- 19.9: fitur silang dan agregat untuk status pengiriman.
 - 19.10: blend hasil cross-validation.
-- Baseline Task 1 ARKAVIDIA 11 / Datavidia 11 di `scripts/arkavidia11/task1_baseline.py`.
+- Baseline status pengiriman di `scripts/shipment_status/baseline.py`.
 
 ## Model switching (LM Studio, 6 GB VRAM)
 - config\models.json: satu tempat id model per tugas (agent, code, vision, embedding).
@@ -47,13 +47,13 @@
 - `--group-from-folder` dan `--group-column` menjaga semua klip satu orang di sisi yang sama, train atau valid.
 - Dokumen: docs/video/README.md.
 
-## Mesin sandi ARKAVIDIA Task 3 (2026-12-25)
+## Mesin sandi (2026-12-25)
 - `src/nlp/few_shot_cipher.py`: Transformer tingkat huruf yang dilatih dari nol untuk meniru mesin sandi dari beberapa contoh, dengan dua tebakan per query.
-- Notebook: `notebooks/arkavidia_task3.ipynb`. Dokumen: docs/nlp/README.md.
+- Notebook: `notebooks/cipher_machines.ipynb`. Dokumen: docs/nlp/README.md.
 
-## DAC 2026 (2026-12-25)
+## Prioritas audit klaim (2026-12-25)
 - Alur kompetisi menerima `metadata.reviewed_findings`, kolom `excluded_columns` yang masih ada di test, dan kolom ordinal numerik pada evaluasi akhir.
-- Notebook: `notebooks/dac_2026.ipynb`. Dokumen: docs/competition/README.md.
+- Notebook: `notebooks/audit_priority.ipynb`. Dokumen: docs/competition/README.md.
 
 ## Perintah /code (2026-12-27)
 - Model kode menulis skrip pendek di atas modul yang sudah dites (`src/code_assistant/kit.py`), skrip diperiksa, dicoba di sampel, lalu dijalankan di semua data. Error dikirim balik ke model, bawaan maksimal 3 perbaikan.

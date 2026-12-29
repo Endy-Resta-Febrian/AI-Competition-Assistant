@@ -348,6 +348,14 @@ class TestView(unittest.IsolatedAsyncioTestCase):
             self.assertFalse([m for m in self.app.histories["agent"] if "cari folder" in str(m)])
             self.assertEqual(len(self.app.pins), 1)         # as on the page, the context stays
 
+    async def test_drawing_while_the_widgets_are_being_removed(self):
+        async with self.app.run_test(size=(140, 40)) as pilot:
+            await pilot.pause()
+            await self.app.query_one("#mode").remove()      # closing takes them away one by one
+            self.app._draw()
+            self.app._to_end()
+            await self.app._tick()
+
     async def test_folder_rows_open_with_a_click(self):
         async with self.app.run_test(size=(140, 40)) as pilot:
             turn = await self.send(pilot, "/ls data")

@@ -119,7 +119,7 @@ Delivered:
 - new `tests/test_model_recommendation_evidence.py` (7 tests)
 
 The run-folder reader was checked against the real Stage 5 run
-`artifacts/vision/datascape_classification/mobilenet_v3_small_baseline_20261115_112532`
+`artifacts/vision/damage_classification/mobilenet_v3_small_baseline_20261115_112532`
 (model mobilenet_v3_small, scratch, validation macro_f1 0.377).
 
 Verification in the delivery sandbox (Linux, Python 3.12 and 3.13,

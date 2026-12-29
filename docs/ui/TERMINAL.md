@@ -2,6 +2,8 @@
 
 Tampilan satu layar penuh bergaya OpenCode: chat di kiri, graph di kanan. Chat di sini memakai mesin yang sama dengan [halaman chat web](CHAT.md), jadi jawaban, perintah, dan konfirmasinya sama. Halaman web tidak berubah dan tetap bisa dipakai.
 
+Desainnya terinspirasi dari [OpenCode](https://github.com/anomalyco/opencode) (lisensi MIT). Kodenya ditulis sendiri dengan Python dan Textual, tanpa menyalin kode OpenCode. Proyek ini tidak berafiliasi dengan OpenCode.
+
 ## Memilih tampilan
 
 ```powershell

@@ -3,10 +3,12 @@
 Tujuan: membuktikan Stage 1-18 jalan di data nyata, mencatat yang gagal, lalu memperbaikinya.
 Data mentah, model, cache fitur, dan submission TIDAK disimpan di repo (lihat `.gitignore`).
 
+Percobaan pada dataset yang sudah punya skor Kaggle, termasuk yang gagal, ada di [catatan simulasi](SIMULASI.md).
+
 ## Susunan data lokal (tidak di-commit)
 ```
 data\real\<kompetisi>\...
-data\real\arkavidia11\task1\ train\ test\ customers.csv ... sample_submission.csv
+data\real\shipment_status\ train\ test\ customers.csv ... sample_submission.csv
 ```
 
 ## Level tes
@@ -14,14 +16,15 @@ data\real\arkavidia11\task1\ train\ test\ customers.csv ... sample_submission.cs
 |---|---|---|
 | 1 | Kompatibilitas CSV, target/task, pasangan train/test; UI self-test | `python -m src.cross_testing sweep --data DIR [--spec FILE]`, `python -m src.ui selftest --data DIR` |
 | 2 | Struktur multi-tabel (baris, kolom, kunci join) | skrip Level 1 per task |
-| 3 | Fitur multi-tabel + model + submission | `python -m src.task_intelligence`, atau baseline tangan `scripts\arkavidia11\task1_baseline.py` |
+| 3 | Fitur multi-tabel + model + submission | `python -m src.task_intelligence`, atau baseline tangan `scripts\shipment_status\baseline.py` |
 | 4 | Validasi submission | `python -m src.prediction_submission validate-file` |
 
 ## Hasil per kompetisi
-| Kompetisi | Tugas | Metrik | Hasil terbaik | Dokumen |
+| Tujuan | Tugas | Metrik | Hasil terbaik | Dokumen |
 |---|---|---|---|---|
 | Wine Quality (data\raw) | regresi, `quality` | - | sweep WARN (task ambigu, duplikat); UI selftest PASS | di bawah |
-| ARKAVIDIA 11 Task 1 | klasifikasi 7 kelas, 9 tabel | Macro F1 | `core-3` LightGBM: 0,6113 holdout; leaderboard 0,5869 public / 0,5854 private | [Hasil Task 1](../task_intelligence/ARKAVIDIA11_TASK1_HASIL.md), [baseline tangan](ARKAVIDIA11_TASK1.md) |
+| Status pengiriman | klasifikasi 7 kelas, 9 tabel | Macro F1 | `core-3` LightGBM: 0,6113 holdout; leaderboard 0,5869 public / 0,5854 private | [Hasil status pengiriman](../task_intelligence/STATUS_PENGIRIMAN_HASIL.md), [baseline tangan](STATUS_PENGIRIMAN.md) |
+| Keselamatan penumpang kapal, harga rumah, perpindahan penumpang antariksa | tabel, lewat `/code` | Accuracy, RMSLE | leaderboard 0,77; 0,12636; 0,80547 | [Catatan simulasi](SIMULASI.md#tabel-dengan-code) |
 
 ## Temuan umum
 1. `sweep` membaca satu CSV per kali. Untuk kompetisi multi-tabel, penggabungan dilakukan oleh [Task Intelligence](../task_intelligence/README.md) (`/task`, Phase 19); tabel lookup/anak selalu WARN "no target" (wajar).
@@ -30,4 +33,4 @@ data\real\arkavidia11\task1\ train\ test\ customers.csv ... sample_submission.cs
 4. CPU 100% saat training penuh: LightGBM memakai semua thread. Skrip sekarang punya `$Threads` (saran 6 dari 16), prioritas BelowNormal, dan agregasi per blok.
 
 ## Batas
-Skor holdout adalah validasi internal, bukan skor publik. Pada Task 1 holdout sekitar 0,02 lebih tinggi daripada leaderboard. Pengali kelas disetel di holdout yang sama, jadi skor "dengan bobot kelas" sedikit optimistis. Sampel quick (50 ribu pengiriman) tidak mewakili performa data penuh.
+Skor holdout adalah validasi internal, bukan skor publik. Pada status pengiriman, holdout sekitar 0,02 lebih tinggi daripada leaderboard. Pengali kelas disetel di holdout yang sama, jadi skor "dengan bobot kelas" sedikit optimistis. Sampel quick (50 ribu pengiriman) tidak mewakili performa data penuh.

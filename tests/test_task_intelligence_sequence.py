@@ -147,8 +147,8 @@ class DerivedAndEnsembleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             core.add_derived(df, [{"name": "z", "op": "exec", "a": "a"}])
 
-    def test_task1_preset_is_valid_json(self):
-        path = Path(__file__).resolve().parents[1] / "config" / "task_intelligence" / "arkavidia11_task1_derived.json"
+    def test_shipment_preset_is_valid_json(self):
+        path = Path(__file__).resolve().parents[1] / "config" / "task_intelligence" / "shipment_status_derived.json"
         data = json.loads(path.read_text(encoding="utf-8"))
         for sp in data["derived"]:
             self.assertIn(sp["op"], ("ratio", "diff", "prod", "ne", "outside", "month_in"))

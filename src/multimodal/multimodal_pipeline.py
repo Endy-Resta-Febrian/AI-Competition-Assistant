@@ -31,10 +31,12 @@ pipeline fits a dataset (used by the agent tools).
 
 import argparse
 import json
+import shutil
 import sys
+import tempfile
 import time
 import warnings
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -42,6 +44,16 @@ import numpy as np
 import pandas as pd
 
 from src.media_common.baseline import evaluate_predictions
+from src.media_common.cross_validation import (
+    HINT,
+    check_folds,
+    cross_validate,
+    fold_cautions,
+    fold_note,
+    fold_report,
+    fold_split,
+    use_fold_scores,
+)
 from src.media_common.selection import (
     _confusion_frame,
     _per_class_frame,
@@ -148,6 +160,7 @@ class MultimodalPipelineConfig:
     video_num_frames: int = 8
     audio_sample_rate: int = 16000
     audio_seconds: float = 1.0
+    folds: int = 0
     submission_id_column: str = "id"
     submission_target_column: str = "label"
     id_source: str = "auto"
@@ -162,6 +175,10 @@ class MultimodalPipelineConfig:
         object.__setattr__(self, "primary_metric", primary)
         object.__setattr__(self, "metrics", tuple(dict.fromkeys(
             [primary] + metrics)))
+        try:
+            object.__setattr__(self, "folds", check_folds(self.folds))
+        except ValueError as exc:
+            raise MultimodalPipelineError(str(exc)) from exc
         if self.neural not in NEURAL_MODES:
             raise MultimodalPipelineError(
                 f"neural must be one of {NEURAL_MODES}.")
@@ -359,6 +376,49 @@ def per_modality_scores(fusion_results, metric):
     return pd.DataFrame(rows)
 
 
+def _cross_validate(config, features_dir, table, late_and_early, best_fusion):
+    """Fold scores of the fusion strategies (and the best neural fusion) from the feature table.
+
+    The text vocabulary and scaling of Phase 9.3 were fitted, without labels, on the
+    original train rows; everything that learns from labels is fitted again per fold.
+    """
+    split = table["split"].fillna("").astype(str).str.lower()
+    labelled = table[split.isin(["train", "valid", "val", "validation", "dev"])]
+    links = ([labelled["group_id"].fillna("").astype(str)]
+             if "group_id" in labelled.columns else [])
+    fusion_config = replace(config.fusion_config(), ablation=False, missing_robustness=False)
+
+    def run_fold(held):
+        with tempfile.TemporaryDirectory() as folder:
+            features = Path(folder) / "features"
+            features.mkdir()
+            for name in ("feature_manifest.json", "feature_state.json"):
+                shutil.copy(Path(features_dir) / name, features / name)
+            part = fold_split(table, labelled.index, held)
+            part = part[part["split"] != "unused"]
+            part.to_csv(features / "features.csv", index=False, encoding="utf-8")
+            fusion = run_multimodal_fusion(features, Path(folder) / "fusion", fusion_config)
+            classes = fusion.report["classes"]
+            truth = part.loc[part["split"] == "valid", ["sample_id", "label"]].astype(str)
+            found = {name: truth.assign(prediction=[
+                         classes[i] for i in fusion.probabilities[name]["valid"].argmax(1)])
+                     for name in ["majority", *late_and_early] if name in fusion.probabilities}
+            if best_fusion:
+                neural = run_neural_fusion(
+                    features, Path(folder) / "neural",
+                    replace(config.neural_config(), fusions=(best_fusion,),
+                            missing_robustness=False),
+                    metrics=config.metrics, primary_metric=config.primary_metric)
+                found[f"neural:{best_fusion}"] = neural.valid_predictions[
+                    ["sample_id", "label", "prediction"]]
+            return found
+
+    return cross_validate(
+        labelled["label"], links, config.folds, config.seed, run_fold,
+        lambda true, predicted: evaluate_predictions(
+            true, predicted, config.metrics)["metrics"])
+
+
 def _top_confusions(frame, limit=10):
     errors = frame[frame["label"] != frame["prediction"]]
     if errors.empty:
@@ -478,11 +538,25 @@ def run_multimodal_pipeline(source, output_dir, config=None,
                            "metrics": {m: float(row[m])
                                        for m in config.metrics}})
     valid_rows = int(fusion.report["rows"]["valid"])
+    reference_metrics = {m: float(reference[m]) for m in config.metrics}
+    validated = None
+    if config.folds:
+        validated = step(
+            "cross_validation", _cross_validate, config, features_dir, table,
+            [c["name"] for c in candidates if c["family"] == "baseline"],
+            neural.report["best_fusion"] if neural is not None else None)
+        run_warnings += [f"folds:{w}" for w in validated["warnings"]]
+        candidates = use_fold_scores(candidates, validated)
+        reference_metrics = validated["scores"]["majority"]["metrics"]
+        valid_rows = len(validated["predictions"]["majority"])
     selection = select_model(
         candidates, metric, min_improvement=config.min_improvement,
-        reference={m: float(reference[m]) for m in config.metrics},
-        valid_rows=valid_rows)
+        reference=reference_metrics, valid_rows=valid_rows)
     selection = dict(selection)
+    if validated:
+        selection["selection_split"] = "out_of_fold"
+        selection["cautions"] = selection["cautions"] + fold_cautions(
+            validated, selection["ranking"], metric)
     selection["phase"] = PHASE
     selection["cautions"] = [c.replace("validation files", "validation samples")
                              for c in selection["cautions"]]
@@ -517,6 +591,10 @@ def run_multimodal_pipeline(source, output_dir, config=None,
         family = "baseline"
     valid_frame["sample_id"] = valid_frame["sample_id"].astype(str)
     test_frame["sample_id"] = test_frame["sample_id"].astype(str)
+
+    if validated:           # every labelled sample, each predicted by a model that did not see it
+        valid_frame = validated["predictions"][chosen].copy()
+        valid_frame["sample_id"] = valid_frame["sample_id"].astype(str)
 
     # -- evaluation -------------------------------------------------------
     combos = dict(zip(table["sample_id"].astype(str),
@@ -604,6 +682,7 @@ def run_multimodal_pipeline(source, output_dir, config=None,
                    "best_fusion": (neural.report["best_fusion"]
                                    if neural is not None else None)},
         "selection": selection,
+        "cross_validation": fold_report(validated) if validated else None,
         "chosen_strategy": chosen,
         "chosen_family": family,
         "fitted_on": "train",
@@ -652,9 +731,12 @@ def format_multimodal_pipeline_summary(report):
         f"  neural    : {report['neural']}",
         f"  chosen    : {report['chosen_strategy']} "
         f"({report['chosen_family']})",
-        f"  valid     : {report['valid_evaluation']}",
+        f"  valid     : {report['valid_evaluation']}"
+        + fold_note(report, report["chosen_strategy"], metric),
         f"  reason    : {report['selection'].get('reason', '')}",
     ]
+    if not report.get("cross_validation"):
+        lines.append(f"  folds     : {HINT}")
     for caution in report["selection"].get("cautions", []):
         lines.append(f"  caution   : {caution}")
     lines.append(f"  missing-modality combinations ({metric}):")
@@ -714,6 +796,9 @@ def build_parser():
     parser.add_argument("--audio-rate", type=int, default=16000)
     parser.add_argument("--audio-seconds", type=float, default=1.0)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--folds", type=int, default=0,
+                        help="Score every model with this many folds over all labelled files "
+                             "instead of one split (e.g. 5; takes that many times the training).")
     return parser
 
 
@@ -736,7 +821,7 @@ def main(argv=None):
             epochs=args.epochs, seed=args.seed, image_size=args.image_size,
             video_num_frames=args.video_frames,
             audio_sample_rate=args.audio_rate,
-            audio_seconds=args.audio_seconds,
+            audio_seconds=args.audio_seconds, folds=args.folds,
             submission_id_column=args.submission_id_column,
             submission_target_column=args.submission_target_column,
             id_source=args.id_source,

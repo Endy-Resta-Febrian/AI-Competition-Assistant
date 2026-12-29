@@ -76,6 +76,13 @@ def _date(ts: float) -> str:
     return time.strftime("%Y-%m-%d %H:%M", time.localtime(ts))
 
 
+def _expand(root: Path, rel_root: str) -> list[str]:
+    """The folders that match a root such as artifacts/*/task*; a plain root stays as it is."""
+    if "*" not in rel_root:
+        return [rel_root]
+    return sorted(p.relative_to(root).as_posix() for p in Path(root).glob(rel_root) if p.is_dir())
+
+
 def scan(root: Path, roots: list[str]) -> list[dict]:
     """Return one record per folder that directly holds files of interest. Reads only."""
     out, count = [], 0
@@ -231,6 +238,7 @@ def _merge(path: Path, managed: str, head: str, title: str) -> str:
 
 def refresh_artifacts(root: Path, vault_dir: Path, roots: list[str]) -> dict:
     root, vault = Path(root), Path(vault_dir)
+    roots = [found for r in roots for found in _expand(root, r)]
     marker = vault / MARKER_FILE
     if vault.exists() and any(vault.iterdir()) and not marker.is_file():
         raise ValueError(f"{vault} is not empty and was not created by this tool; choose another folder")

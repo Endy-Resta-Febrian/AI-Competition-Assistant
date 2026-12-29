@@ -93,7 +93,7 @@ Type `/help` in the terminal, or `/` in the chat page, for the full list.
 
 | Command | Purpose |
 |---|---|
-| `/inspect`, `/eda`, `/dataset-intelligence` | Inspect and analyze a dataset |
+| `/inspect`, `/eda`, `/dataset-intelligence` | Inspect and analyze a dataset; `/eda` also names related, repeated and interacting features |
 | `/task map`, `understand`, `train`, `predict`, `notebook` | Multi-table competition workflow |
 | `/agent`, `/ask`, `/reason`, `/vision` | Ask the agent, code, reasoning or vision model |
 | `/code` | The code model writes a short script on the tested modules, runs it on your data and repairs its errors; `/code lanjutkan ...` changes the last script and compares the scores ([guide](docs/code_command.md)) |
@@ -134,7 +134,7 @@ Text you write under `## My notes` in `aica-artifacts` and `aica-knowledge` is n
 
 ## Results on real data
 
-**ARKAVIDIA 11 Task 1:** seven classes, nine related tables, 1.24 million training rows, scored by Macro F1.
+**Shipment status prediction:** seven classes, nine related tables, 1.24 million training rows, scored by Macro F1.
 
 | Model | Internal validation | Leaderboard (public / private) |
 |---|---:|---:|
@@ -144,9 +144,19 @@ Text you write under `## My notes` in `aica-artifacts` and `aica-knowledge` is n
 
 Internal validation is about 0.02 higher than the leaderboard, so treat the single holdout as optimistic. The `cv` command was added to give a more honest 5-fold estimate, but no full-data `cv` result has been recorded yet. The generated `core-3` notebook reproduced the original submission exactly (same SHA-256) without retraining.
 
-**Image classification, provisional:** a MobileNetV3-Small trained from scratch reached 0.643 accuracy and 0.377 Macro F1. Always predicting the largest class would give 0.722 accuracy, so this model is not useful yet.
+**Practice competitions on Kaggle.** Validation is the internal score, and a dash means that it was not recorded.
 
-Details: [Task 1 results](docs/task_intelligence/ARKAVIDIA11_TASK1_HASIL.md) and [real-data tests](docs/real_data_tests/README.md).
+| Goal | Task and metric | Validation | Leaderboard |
+|---|---|---:|---:|
+| House price prediction, with `/code` | Regression, RMSLE (lower is better) | 0.1284 | **0.12636** |
+| Space passenger transport, with `/code` | Two classes, accuracy | - | **0.80547** |
+| Ship passenger survival, with `/code` | Two classes, accuracy | 0.8417 | 0.77 |
+
+The validation scores are 5-fold averages.
+
+The [simulation log](docs/real_data_tests/SIMULASI.md) (in Indonesian) lists the recorded trials, including failed ones.
+
+Details: [Shipment status results](docs/task_intelligence/STATUS_PENGIRIMAN_HASIL.md) and [real-data tests](docs/real_data_tests/README.md).
 
 ## Project status
 
@@ -157,7 +167,7 @@ All 18 stages are READY. The [roadmap](docs/ROADMAP.md) lists them with their te
 | Phase 19: Task Intelligence | Used on one real competition task. Next: a recorded full-data `cv` score. |
 | Chat page, model switching, `/vision`, `/reason`, `/auto` | Installed |
 | Phase 20: Obsidian and Graphify | Installed and checked on the project machine |
-| Pretrained models for images, video and text; notebooks for ARKAVIDIA tasks 2 to 4 and DAC 2026 | Merged; no leaderboard score recorded here yet |
+| Pretrained models for images, video and text; notebooks for disaster images, cipher machines, panoptic segmentation and claim audits | Merged; no leaderboard score recorded yet |
 | Run log, terminal view, `/code` | Merged; tested on Linux and Windows by GitHub |
 
 The last full run on GitHub passed 3,237 tests with 12 skipped (Linux, 2026-12-27). The last recorded full run on the project machine (Windows) passed 2,738 with 10 skipped on 2026-12-18.
@@ -168,7 +178,7 @@ The last full run on GitHub passed 3,237 tests with 12 skipped (Linux, 2026-12-2
 * Video splits keep each person on one side only when you ask for it, with `--group-from-folder` or `--group-column` ([guide](docs/video/README.md)). Without these options, scores can be too high when one person appears in several clips.
 * The panoptic segmentation pipeline was tested with synthetic images only, and it joins touching objects of one class.
 * Image and text fine-tuning and `src.pretrained` use pretrained weights only after you state that the competition rules allow them (`--pretrained-policy allowed` or a policy file).
-* `/code` handles one training table and does not make features from past values, such as the sales of last week. It was tested with scripted model answers, not yet with OmniCoder on a real competition.
+* `/code` handles one training table and does not make features from past values, such as the sales of last week. With OmniCoder it was used on three Kaggle practice competitions. The model can still write a wrong formula or skip part of a request, so read the script.
 * Most tests use small synthetic data, so passing tests say little about scores on real data.
 * Small local models can misread text and images. Check their output before you rely on it.
 
@@ -182,7 +192,7 @@ The last full run on GitHub passed 3,237 tests with 12 skipped (Linux, 2026-12-2
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_task_intelligence*.py"
 ```
 
-The full suite also needs PyTorch, because some test modules import it. GitHub runs it on Linux for every pull request and every push to `master`, plus the run log, `/code` and terminal tests on Windows ([workflow](.github/workflows/tests.yml)).
+The full suite also needs PyTorch, because some test modules import it. GitHub runs it on Linux for every pull request and every push to `master`, and also on Windows ([workflow](.github/workflows/tests.yml)).
 
 ## Project structure
 
@@ -192,7 +202,7 @@ AI-Competition-Assistant/
 |-- docs/                       documentation, roadmap, checkpoints
 |-- experiments/                early regression experiments
 |-- reports/checkpoints/        Phase 04 and 05 checkpoints
-|-- scripts/arkavidia11/        hand-written Task 1 baseline
+|-- scripts/shipment_status/    hand-written multi-table baseline
 |-- src/
 |   |-- main.py                 terminal entry point
 |   |-- orchestrator/ router/ agent/ core/        assistant, model clients, tools
@@ -201,7 +211,7 @@ AI-Competition-Assistant/
 |   |-- competition/ technical_evaluation/        competition specs and checks
 |   |-- vision/ nlp/ audio/ video/ multimodal/    one package per modality
 |   |-- pretrained/ media_common/                 Hugging Face features, shared media code
-|   |-- dataslayer/              exam video competition: features, training, submission
+|   |-- exam_cheating/           exam video competition: features, training, submission
 |   |-- model_discovery/ model_recommendation/ model_installation/
 |   |-- shared_training/ prediction_submission/ experiment_management/ notebook/
 |   |-- knowledge_management/ integrations/       vaults, Obsidian, Graphify
@@ -210,7 +220,7 @@ AI-Competition-Assistant/
 |   |-- cross_testing/ ui/                        test matrix, web pages, chat
 |   |-- tui/                     full-screen terminal view and its graph
 |   `-- task_intelligence/                        multi-table competitions
-|-- notebooks/                  standalone notebooks for ARKAVIDIA tasks 2 to 4 and DAC 2026
+|-- notebooks/                  standalone notebooks for disaster images, cipher machines, panoptic segmentation and claim audits
 |-- tests/
 |-- requirements.txt
 `-- requirements-vision-cu130.txt
@@ -225,3 +235,11 @@ Datasets, models, `artifacts/`, `runs/` and generated reports stay on your machi
 * [Roadmap and evidence](docs/ROADMAP.md)
 * [Changes since Stage 19](docs/CHANGELOG_stage19.md)
 * [Agent architecture](docs/agent/ARCHITECTURE.md) and [agent security](docs/agent/SECURITY.md)
+
+## Credits
+
+The full-screen terminal view is inspired by the design of [OpenCode](https://github.com/anomalyco/opencode) (MIT license). It is a separate implementation in Python with Textual and contains no OpenCode code. This project is not affiliated with OpenCode.
+
+## License
+
+[MIT](LICENSE)

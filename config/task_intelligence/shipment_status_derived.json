@@ -1,5 +1,5 @@
 {
- "description": "Derived columns for ARKAVIDIA 11 Task 1 (ratios, differences and mismatches between tables). Pass with: train --derived <this file>. Inputs that do not exist are skipped.",
+ "description": "Derived columns for shipment status prediction (ratios, differences and mismatches between tables). Pass with: train --derived <this file>. Inputs that do not exist are skipped.",
  "derived": [
   {
    "name": "x_over_pkg",
