@@ -595,7 +595,7 @@ class ChatSession:
             except Exception:
                 pass
 
-    def _restore_pins(self):
+    def _remind_pins(self):
         """The agent keeps its last turns only; a pinned file must outlive them."""
         history = getattr(self._agent, "_history", None)
         if history is None:
@@ -889,7 +889,7 @@ class ChatSession:
                 self._agent = self.agent_factory()
                 self._apply_memory()
             self._apply_memory()
-            self._restore_pins()
+            self._remind_pins()
             if self._pins:
                 names = "; ".join(f"{n}) {p['path']}" for n, p in enumerate(self._pins, 1))
                 text = f"[Konteks tersemat: {names}. Pakai isinya; bila perlu bacalah dengan read_text_file (PDF juga bisa). Jangan mengarang isi yang tidak ada di sana.]\n{text}"
