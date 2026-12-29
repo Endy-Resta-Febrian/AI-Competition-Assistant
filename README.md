@@ -144,7 +144,20 @@ Text you write under `## My notes` in `aica-artifacts` and `aica-knowledge` is n
 
 Internal validation is about 0.02 higher than the leaderboard, so treat the single holdout as optimistic. The `cv` command was added to give a more honest 5-fold estimate, but no full-data `cv` result has been recorded yet. The generated `core-3` notebook reproduced the original submission exactly (same SHA-256) without retraining.
 
-**Image classification, provisional:** a MobileNetV3-Small trained from scratch reached 0.643 accuracy and 0.377 Macro F1. Always predicting the largest class would give 0.722 accuracy, so this model is not useful yet.
+**Other competitions.** Validation is the internal score, and a dash means that no score was recorded.
+
+| Competition | Task and metric | Validation | Leaderboard |
+|---|---|---:|---:|
+| House Prices, with `/code` | Regression, RMSLE (lower is better) | 0.1284 | **0.12636** |
+| Spaceship Titanic, with `/code` | Two classes, accuracy | - | **0.80547** |
+| Titanic, with `/code` | Two classes, accuracy | 0.8417 | 0.77 |
+| DAC 2026 | Choosing claims to audit, NormalizedRecall | 0.970 | - |
+| DATASCAPE | Three image classes, Macro F1 | 0.879 | - |
+| DATASLAYER | Cheating in exam videos, F1 | 0.733 | - |
+
+These are 5-fold averages. The DATASCAPE score may be too high, because about 15% of the images are copies of other images. For DATASLAYER, always answering "cheat" gives 0.667.
+
+The [simulation log](docs/real_data_tests/SIMULASI.md) (in Indonesian) lists the recorded trials, including failed ones.
 
 Details: [Task 1 results](docs/task_intelligence/ARKAVIDIA11_TASK1_HASIL.md) and [real-data tests](docs/real_data_tests/README.md).
 
@@ -157,7 +170,7 @@ All 18 stages are READY. The [roadmap](docs/ROADMAP.md) lists them with their te
 | Phase 19: Task Intelligence | Used on one real competition task. Next: a recorded full-data `cv` score. |
 | Chat page, model switching, `/vision`, `/reason`, `/auto` | Installed |
 | Phase 20: Obsidian and Graphify | Installed and checked on the project machine |
-| Pretrained models for images, video and text; notebooks for ARKAVIDIA tasks 2 to 4 and DAC 2026 | Merged; no leaderboard score recorded here yet |
+| Pretrained models for images, video and text; notebooks for ARKAVIDIA tasks 2 to 4 and DAC 2026 | Merged; validation scores only, no leaderboard score recorded yet |
 | Run log, terminal view, `/code` | Merged; tested on Linux and Windows by GitHub |
 
 The last full run on GitHub passed 3,237 tests with 12 skipped (Linux, 2026-12-27). The last recorded full run on the project machine (Windows) passed 2,738 with 10 skipped on 2026-12-18.
@@ -168,7 +181,7 @@ The last full run on GitHub passed 3,237 tests with 12 skipped (Linux, 2026-12-2
 * Video splits keep each person on one side only when you ask for it, with `--group-from-folder` or `--group-column` ([guide](docs/video/README.md)). Without these options, scores can be too high when one person appears in several clips.
 * The panoptic segmentation pipeline was tested with synthetic images only, and it joins touching objects of one class.
 * Image and text fine-tuning and `src.pretrained` use pretrained weights only after you state that the competition rules allow them (`--pretrained-policy allowed` or a policy file).
-* `/code` handles one training table and does not make features from past values, such as the sales of last week. It was tested with scripted model answers, not yet with OmniCoder on a real competition.
+* `/code` handles one training table and does not make features from past values, such as the sales of last week. With OmniCoder it was used on three Kaggle practice competitions. The model can still write a wrong formula or skip part of a request, so read the script.
 * Most tests use small synthetic data, so passing tests say little about scores on real data.
 * Small local models can misread text and images. Check their output before you rely on it.
 
@@ -182,7 +195,7 @@ The last full run on GitHub passed 3,237 tests with 12 skipped (Linux, 2026-12-2
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_task_intelligence*.py"
 ```
 
-The full suite also needs PyTorch, because some test modules import it. GitHub runs it on Linux for every pull request and every push to `master`, plus the run log, `/code` and terminal tests on Windows ([workflow](.github/workflows/tests.yml)).
+The full suite also needs PyTorch, because some test modules import it. GitHub runs it on Linux for every pull request and every push to `master`, and also on Windows ([workflow](.github/workflows/tests.yml)).
 
 ## Project structure
 
@@ -225,6 +238,10 @@ Datasets, models, `artifacts/`, `runs/` and generated reports stay on your machi
 * [Roadmap and evidence](docs/ROADMAP.md)
 * [Changes since Stage 19](docs/CHANGELOG_stage19.md)
 * [Agent architecture](docs/agent/ARCHITECTURE.md) and [agent security](docs/agent/SECURITY.md)
+
+## Credits
+
+The full-screen terminal view is inspired by the design of [OpenCode](https://github.com/anomalyco/opencode) (MIT license). It is a separate implementation in Python with Textual and contains no OpenCode code. This project is not affiliated with OpenCode.
 
 ## License
 

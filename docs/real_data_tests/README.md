@@ -3,6 +3,8 @@
 Tujuan: membuktikan Stage 1-18 jalan di data nyata, mencatat yang gagal, lalu memperbaikinya.
 Data mentah, model, cache fitur, dan submission TIDAK disimpan di repo (lihat `.gitignore`).
 
+Percobaan yang tercatat pada delapan dataset, termasuk yang gagal, ada di [catatan simulasi](SIMULASI.md).
+
 ## Susunan data lokal (tidak di-commit)
 ```
 data\real\<kompetisi>\...
@@ -22,6 +24,8 @@ data\real\arkavidia11\task1\ train\ test\ customers.csv ... sample_submission.cs
 |---|---|---|---|---|
 | Wine Quality (data\raw) | regresi, `quality` | - | sweep WARN (task ambigu, duplikat); UI selftest PASS | di bawah |
 | ARKAVIDIA 11 Task 1 | klasifikasi 7 kelas, 9 tabel | Macro F1 | `core-3` LightGBM: 0,6113 holdout; leaderboard 0,5869 public / 0,5854 private | [Hasil Task 1](../task_intelligence/ARKAVIDIA11_TASK1_HASIL.md), [baseline tangan](ARKAVIDIA11_TASK1.md) |
+| Titanic, House Prices, Spaceship Titanic | tabel, lewat `/code` | Accuracy, RMSLE | leaderboard 0,77; 0,12636; 0,80547 | [Catatan simulasi](SIMULASI.md#tabel-dengan-code) |
+| DAC 2026, DATASCAPE, DATASLAYER | tabel, gambar, video | berbeda-beda | baru skor validasi | [Catatan simulasi](SIMULASI.md) |
 
 ## Temuan umum
 1. `sweep` membaca satu CSV per kali. Untuk kompetisi multi-tabel, penggabungan dilakukan oleh [Task Intelligence](../task_intelligence/README.md) (`/task`, Phase 19); tabel lookup/anak selalu WARN "no target" (wajar).
