@@ -126,6 +126,8 @@ the primary metric used for ranking. All of them are "higher is better".
 Binary F1 with a positive label, ROC AUC and log loss are not supported
 yet.
 
+`--folds 5` scores every labelled file instead of one split: see [K-fold scores](../pipeline_folds.md).
+
 ### Recommendation rule
 
 1. Rank candidates by the primary validation metric.

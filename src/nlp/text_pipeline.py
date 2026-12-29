@@ -30,12 +30,21 @@ a claim about real-world or leaderboard performance.
 import argparse
 import json
 import sys
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
 
+from src.media_common.cross_validation import (
+    HINT,
+    check_folds,
+    cross_validate,
+    fold_cautions,
+    fold_note,
+    fold_report,
+    use_fold_scores,
+)
 from src.nlp.text_baseline import (
     DISCLAIMER,
     PREDICTION_COLUMN,
@@ -61,6 +70,7 @@ from src.nlp.text_loader import TextDataset, load_text_dataset
 from src.nlp.text_preprocessor import (
     TextCleaningConfig,
     _is_classification_target,
+    make_duplicate_groups_keys,
     prepare_text_dataset,
     save_preprocessing_artifacts,
 )
@@ -95,6 +105,7 @@ class TextPipelineConfig:
     metrics: tuple = ("macro_f1", "accuracy", "weighted_f1")
     primary_metric: str | None = None
     valid_size: float = 0.2
+    folds: int = 0
     seed: int = 42
     cleaning: TextCleaningConfig = field(default_factory=TextCleaningConfig)
     baseline_models: tuple = BASELINE_MODELS
@@ -140,6 +151,7 @@ class TextPipelineConfig:
             or not 0.0 < float(self.valid_size) < 1.0
         ):
             raise ValueError("valid_size must be in (0, 1).")
+        object.__setattr__(self, "folds", check_folds(self.folds))
         if isinstance(self.seed, bool) or not isinstance(self.seed, int) or self.seed < 0:
             raise ValueError("seed must be an int >= 0.")
         if not isinstance(self.cleaning, TextCleaningConfig):
@@ -187,6 +199,7 @@ class TextPipelineConfig:
                 "metrics": list(self.metrics),
                 "primary_metric": self.primary_metric,
                 "valid_size": self.valid_size,
+                "folds": self.folds,
                 "seed": self.seed,
                 "cleaning": self.cleaning.to_dict(),
                 "baseline_models": list(self.baseline_models),
@@ -233,6 +246,7 @@ class TextPipelineResult:
     submission: pd.DataFrame | None = None
     test_predictions: dict = field(default_factory=dict)
     submission_config: TextSubmissionConfig | None = None
+    fold_predictions: dict = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------
@@ -302,6 +316,39 @@ def _candidate(name, family, result, target_column, metrics):
         "warnings": list(result.report.get("warnings", [])),
         "config": result.report.get("config"),
     }
+
+
+def _cross_validate(config, prepared, text_columns, metrics, transformer_results, warnings_list):
+    """Every model of this run on the same folds; rows with the same text stay in one fold."""
+    target = config.target_column
+    labelled = pd.concat([prepared.train, prepared.valid])
+
+    def run_fold(held):
+        fold = replace(prepared, train=labelled[~held], valid=labelled[held], test=None)
+        majority = fold.train[target].map(str).value_counts().index[0]
+        label = next(value for value in fold.train[target] if str(value) == majority)
+        found = {"majority_class_reference": fold.valid[[target]].assign(**{PREDICTION_COLUMN: label})}
+        for model in config.baseline_models:
+            found[f"tfidf_{model}"] = run_text_baseline(
+                prepared=fold, metrics=metrics, config=TextBaselineConfig(
+                    model=model, seed=config.seed, **config.baseline_options)).valid_predictions
+        for name in transformer_results:
+            try:
+                result = run_text_transformer(
+                    prepared=fold, metrics=metrics,
+                    config=config.transformer or TextTransformerConfig(seed=config.seed))
+            except (MemoryError, ValueError, RuntimeError) as error:
+                warnings_list.append(f"Transformer failed in a fold ({type(error).__name__}: {error}).")
+            else:
+                result.classifier.release()
+                found[name] = result.valid_predictions
+        return found
+
+    return cross_validate(
+        labelled[target], [make_duplicate_groups_keys(labelled, text_columns)], config.folds,
+        config.seed, run_fold,
+        lambda true, predicted: evaluate_text_metrics(true, predicted, config.metrics)["metrics"],
+        target_column=target)
 
 
 # ---------------------------------------------------------------------------
@@ -486,6 +533,23 @@ def run_text_pipeline(train, config, test=None, sample_submission=None):
                     baseline_results[best_baseline["name"]].report, result.report
                 )
             )
+    valid_rows = int(len(prepared.valid))
+    validated = None
+    if config.folds:
+        validated = _cross_validate(config, prepared, text_columns, run_metrics,
+                                    transformer_results, warnings_list)
+        candidates = use_fold_scores(candidates, validated)
+        for candidate in candidates:
+            frame = validated["predictions"][candidate["name"]]
+            evaluation = evaluate_text_metrics(
+                frame[config.target_column].tolist(), frame[PREDICTION_COLUMN].tolist(), config.metrics)
+            candidate.update(per_class=evaluation["per_class"],
+                             confusion_matrix=evaluation["confusion_matrix"])
+        reference = {**reference, "metrics": validated["scores"][reference["name"]]["metrics"]}
+        valid_rows = len(validated["predictions"][reference["name"]])
+        report["cross_validation"] = fold_report(validated)
+        warnings_list.extend(validated["warnings"])
+        _step(steps, "cross_validation", "completed", folds=config.folds)
     report["candidates"] = candidates
     report["majority_reference"] = reference
     report["baseline_vs_transformer"] = comparisons
@@ -497,8 +561,12 @@ def run_text_pipeline(train, config, test=None, sample_submission=None):
         config.primary_metric,
         min_improvement=config.min_improvement,
         reference=reference,
-        valid_rows=int(len(prepared.valid)),
+        valid_rows=valid_rows,
     )
+    if validated:
+        recommendation["selection_split"] = "out_of_fold"
+        recommendation["cautions"] += fold_cautions(
+            validated, recommendation["ranking"], config.primary_metric)
     report["recommendation"] = recommendation
     _step(steps, "recommendation", "completed", recommended=recommendation["recommended"]["name"])
 
@@ -530,6 +598,7 @@ def run_text_pipeline(train, config, test=None, sample_submission=None):
         submission=submission,
         test_predictions=test_predictions,
         submission_config=config.submission if submission is not None else None,
+        fold_predictions=validated["predictions"] if validated else {},
     )
 
 
@@ -549,7 +618,7 @@ def format_text_pipeline_summary(report):
     lines.append(f"Primary metric  : {config.get('primary_metric')}")
     for step in report.get("steps", []):
         extra = step.get("reason") or ""
-        lines.append(f"  - {step['step']:<15}{step['status']}" + (f" ({extra})" if extra else ""))
+        lines.append(f"  - {step['step']:<17}{step['status']}" + (f" ({extra})" if extra else ""))
     readiness = report.get("readiness") or {}
     for issue in readiness.get("issues", []):
         lines.append(f"BLOCKED {issue['check']}: {issue['message']}")
@@ -564,7 +633,10 @@ def format_text_pipeline_summary(report):
         for candidate in report["candidates"]:
             lines.append(
                 f"  {candidate['name']:<32}{primary}={candidate['metrics'][primary]:.4f}"
+                + fold_note(report, candidate["name"], primary)
             )
+        if not report.get("cross_validation"):
+            lines.append(f"  {HINT}")
     recommendation = report.get("recommendation")
     if recommendation:
         lines.append(f"Recommended     : {recommendation['recommended']['name']}")
@@ -601,6 +673,12 @@ def save_text_pipeline_artifacts(result, output_dir, run_name=None):
         paths[name] = save_text_baseline_artifacts(item, run_dir / "models" / name)
     for name, item in result.transformer_results.items():
         paths[name] = save_text_transformer_artifacts(item, run_dir / "models" / name)
+    if result.fold_predictions:
+        folder = run_dir / "fold_predictions"
+        folder.mkdir()
+        for name, frame in result.fold_predictions.items():
+            frame.to_csv(folder / f"{name}.csv", index=False, encoding="utf-8")
+        paths["fold_predictions"] = str(folder)
     if result.submission is not None:
         paths["submission"] = save_text_submission(
             result.submission, run_dir / "submission.csv", result.submission_config
@@ -634,6 +712,9 @@ def build_argument_parser():
     parser.add_argument("--metric", nargs="+", default=["macro_f1", "accuracy", "weighted_f1"],
                         help="Metrics; the first is the primary metric.")
     parser.add_argument("--valid-size", type=float, default=0.2)
+    parser.add_argument("--folds", type=int, default=0,
+                        help="Score every model with this many folds over all labelled files "
+                             "instead of one split (e.g. 5; takes that many times the training).")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--baseline-models", nargs="+", default=list(BASELINE_MODELS),
                         choices=list(BASELINE_MODELS))
@@ -680,6 +761,7 @@ def main(argv=None):
         id_column=args.id_column,
         metrics=tuple(args.metric),
         valid_size=args.valid_size,
+        folds=args.folds,
         seed=args.seed,
         baseline_models=tuple(args.baseline_models),
         run_transformer=args.transformer,

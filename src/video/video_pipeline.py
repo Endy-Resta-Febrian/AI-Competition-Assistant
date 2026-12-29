@@ -37,7 +37,7 @@ import argparse
 import json
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -58,6 +58,16 @@ from src.media_common.baseline import (
     _text,
     evaluate_predictions,
     save_baseline_artifacts,
+)
+from src.media_common.cross_validation import (
+    HINT,
+    check_folds,
+    cross_validate,
+    fold_cautions,
+    fold_note,
+    fold_report,
+    fold_split,
+    use_fold_scores,
 )
 from src.media_common.neural import _PrecomputedScores
 from src.media_common.selection import (
@@ -157,6 +167,7 @@ class VideoPipelineConfig:
     min_improvement: float = 0.01
     refit: str = "train_valid"
     valid_size: float = 0.2
+    folds: int = 0
     frame_config: VideoFrameConfig | None = None
     feature_config: VideoFeatureConfig | None = None
     missing_test: str = "majority"
@@ -168,6 +179,7 @@ class VideoPipelineConfig:
         object.__setattr__(self, "metrics", tuple(
             _resolve_metric_list(self.metrics, self.primary_metric)))
         object.__setattr__(self, "primary_metric", self.metrics[0])
+        object.__setattr__(self, "folds", check_folds(self.folds))
         if isinstance(self.seed, bool) or not isinstance(
                 self.seed, (int, np.integer)) or self.seed < 0:
             raise ValueError("seed must be an int >= 0.")
@@ -250,6 +262,7 @@ class VideoPipelineConfig:
             "min_improvement": float(self.min_improvement),
             "refit": self.refit,
             "valid_size": float(self.valid_size),
+            "folds": self.folds,
             "frame_config": conf(self.frame_config),
             "feature_config": conf(self.feature_config),
             "missing_test": self.missing_test,
@@ -533,17 +546,60 @@ def run_video_pipeline(source, output_dir, config=None, sample_submission=None,
 
     # 4. selection -----------------------------------------------------------
     valid_clips = int(sources[0].report["rows"]["valid"])
+    reference_metrics = reference.report["validation"]["metrics"] if reference else None
+    validated = None
+    if config.folds:
+        labelled = pd.concat([train, valid])
+
+        def run_fold(held):
+            results = run_video_baselines(
+                fold_split(table, labelled.index, held), all_names,
+                feature_state=feature_state, models=models or [REFERENCE_MODEL],
+                metrics=metrics, primary_metric=primary, seed=int(config.seed),
+                class_weight=config.class_weight, include_reference=True,
+                feature_groups=config.feature_groups).results
+            found = {r.report["model"]: r.valid_predictions for r in results}
+            if temporal_result is not None:
+                fold_data = replace(temporal_data, table=fold_split(
+                    temporal_data.table, labelled.index, held))
+                try:
+                    found[temporal_result.report["model"]] = run_video_temporal(
+                        fold_data, config.resolved_temporal_config,
+                        metrics=metrics).valid_predictions
+                except (RuntimeError, MemoryError, ValueError) as exc:
+                    if config.temporal == "on":
+                        raise
+                    report_warnings.append("Temporal model failed in a fold "
+                                           f"({type(exc).__name__}: {exc}).")
+            return found
+
+        links = [labelled["row"].map(_text)] + [
+            labelled[c].map(_text) for c in ("group", "sha256") if c in labelled.columns]
+        validated = steps.run(
+            "cross_validation", cross_validate, labelled["label"].map(_text), links,
+            config.folds, int(config.seed), run_fold,
+            lambda true, predicted: evaluate_predictions(
+                true, predicted, metrics=metrics)["metrics"])
+        report_warnings += validated["warnings"]
+        sources = [s for s, c in zip(sources, candidates)
+                   if c["name"] in validated["scores"]]
+        candidates = use_fold_scores(candidates, validated)
+        reference_metrics = validated["scores"][REFERENCE_MODEL]["metrics"]
+        valid_clips = len(validated["predictions"][REFERENCE_MODEL])
     selection = steps.run(
         "select_model", select_video_model, candidates, primary,
-        min_improvement=config.min_improvement,
-        reference=reference.report["validation"]["metrics"] if reference else None,
+        min_improvement=config.min_improvement, reference=reference_metrics,
         valid_rows=valid_clips)
+    if validated:
+        selection["selection_split"] = "out_of_fold"
+        selection["cautions"] += fold_cautions(validated, selection["ranking"], primary)
     chosen = sources[selection["chosen"]["index"]]
     chosen_family = selection["chosen"]["family"]
     chosen_name = selection["chosen"]["name"]
 
-    # 5. evaluation of the chosen model (valid) ------------------------------
-    valid_predictions = chosen.valid_predictions.copy()
+    # 5. evaluation of the chosen model (valid, or every fold) ---------------
+    valid_predictions = (validated["predictions"][chosen_name] if validated
+                         else chosen.valid_predictions).copy()
     labels = list(chosen.report["validation"]["confusion_matrix"]["labels"])
     full = evaluate_predictions(
         valid_predictions["label"], valid_predictions[PREDICTION_COLUMN],
@@ -551,7 +607,8 @@ def run_video_pipeline(source, output_dir, config=None, sample_submission=None,
     errors = valid_predictions[~valid_predictions["correct"].astype(bool)]
     evaluation = {
         "phase": PHASE, "model": chosen_name, "family": chosen_family,
-        "split": "valid", "fitted_on": "train",
+        "split": "out_of_fold" if validated else "valid",
+        "fitted_on": "the other folds" if validated else "train",
         "primary_metric": {"name": primary, "value": full["metrics"][primary]},
         "metrics": full["metrics"], "per_class": full["per_class"],
         "confusion_matrix": full["confusion_matrix"],
@@ -559,8 +616,7 @@ def run_video_pipeline(source, output_dir, config=None, sample_submission=None,
             {"true": c["true"], "predicted": c["predicted"], "clips": c["files"]}
             for c in _top_confusions(valid_predictions, "label")],
         "misclassified": int(len(errors)), "rows": int(len(valid_predictions)),
-        "reference_metrics": (reference.report["validation"]["metrics"]
-                              if reference else None),
+        "reference_metrics": reference_metrics,
         "disclaimer": DISCLAIMER,
     }
     paths["evaluation"] = _write_json(output / "evaluation.json", evaluation)
@@ -667,8 +723,9 @@ def run_video_pipeline(source, output_dir, config=None, sample_submission=None,
         final.update({
             "fit_on": "train + valid" if config.refit == "train_valid" else "train",
             "fit_rows": fit_rows, "classes": final_classes,
-            "validation_metrics_refer_to": "the model fitted on train only "
-                                           "(before refit)",
+            "validation_metrics_refer_to": (
+                "models fitted on the other folds (before refit)" if validated
+                else "the model fitted on train only (before refit)"),
             "test_labels_used": False,
         })
         submission, submission_report = steps.run(
@@ -713,6 +770,7 @@ def run_video_pipeline(source, output_dir, config=None, sample_submission=None,
         "baseline_ranking": baseline_comparison["ranking"],
         "temporal": temporal_status,
         "selection": selection,
+        "cross_validation": fold_report(validated) if validated else None,
         "evaluation": {"model": chosen_name, "metrics": full["metrics"],
                        "misclassified": evaluation["misclassified"],
                        "rows": evaluation["rows"]},
@@ -729,7 +787,8 @@ def run_video_pipeline(source, output_dir, config=None, sample_submission=None,
             "frame_statistics_fit_on": "train (Phase 8.2)",
             "imputation_fit_on": "train",
             "models_fit_on": "train",
-            "model_selection_on": "valid",
+            "model_selection_on": ("out-of-fold predictions" if validated
+                                   else "valid"),
             "final_fit_on": final.get("fit_on"),
             "test_labels_used": False,
         },
@@ -765,7 +824,9 @@ def format_video_pipeline_summary(report):
     ]
     for entry in selection["ranking"]:
         lines.append(f"  {entry['rank']}. {entry['name']} ({entry['family']}): "
-                     f"{entry['score']:.4f}")
+                     f"{entry['score']:.4f}{fold_note(report, entry['name'], primary)}")
+    if not report.get("cross_validation"):
+        lines.append(f"  {HINT}")
     reference = selection.get("reference") or {}
     if primary in reference:
         lines.append(f"  majority reference: {float(reference[primary]):.4f}")
@@ -835,6 +896,9 @@ def build_parser():
     parser.add_argument("--missing-test", choices=MISSING_TEST_MODES,
                         default="majority")
     parser.add_argument("--valid-size", type=float, default=0.2)
+    parser.add_argument("--folds", type=int, default=0,
+                        help="Score every model with this many folds over all labelled files "
+                             "instead of one split (e.g. 5; takes that many times the training).")
     # raw source (Phase 8.2) options
     parser.add_argument("--path-column", default="path")
     parser.add_argument("--label-column", default=None)
@@ -880,7 +944,7 @@ def main(argv=None):
                 model=args.temporal_model, seed=args.seed, epochs=args.epochs,
                 device=args.device),
             min_improvement=args.min_improvement, refit=args.refit,
-            valid_size=args.valid_size, frame_config=frame_config,
+            valid_size=args.valid_size, folds=args.folds, frame_config=frame_config,
             feature_config=feature_config, missing_test=args.missing_test,
             submission=SubmissionConfig(
                 id_column=args.id_column, target_column=args.target_column,
