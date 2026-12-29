@@ -17,9 +17,13 @@ print(result.status, result.submission_path, result.errors)
 | | Biner | Multikelas |
 |---|---|---|
 | `metadata.positive_label` | wajib | jangan diisi |
-| `audit_fraction` | wajib | tidak dipakai |
-| Metrik | `roc_auc`, `average_precision`, `log_loss`, `brier_score`, `precision/recall/lift_at_k`, `normalized_recall_at_k` | `macro_f1`, `accuracy`, `micro_f1`, `weighted_f1`, `log_loss` |
-| Isi submission | probabilitas kelas positif | kelas hasil prediksi, atau satu kolom probabilitas per kelas untuk `log_loss` |
+| `audit_fraction` | hanya untuk metrik `..._at_k` | tidak dipakai |
+| Metrik | `accuracy`, `f1`, `macro_f1`, `micro_f1`, `weighted_f1`, `roc_auc`, `average_precision`, `log_loss`, `brier_score`, `precision/recall/lift_at_k`, `normalized_recall_at_k` | `macro_f1`, `accuracy`, `micro_f1`, `weighted_f1`, `log_loss` |
+| Isi submission | kelas hasil prediksi (batas 0,5) untuk accuracy dan F1, selain itu probabilitas kelas positif | kelas hasil prediksi, atau satu kolom probabilitas per kelas untuk `log_loss` |
+
+Dari terminal: `/competition config/competitions/lomba.json`. Spesifikasi
+klasifikasi dengan metrik `normalized_recall_at_k` (atau tanpa metrik) memakai
+alur DAC 2026; metrik lain memakai alur umum ini.
 
 Jenisnya ditentukan dari metrik dan `positive_label`. Untuk menyatakannya secara
 eksplisit, isi `metadata.classification_type` dengan `"binary"` atau
@@ -57,8 +61,10 @@ Kolom yang tidak cocok ditolak sebelum pelatihan dimulai.
 
 ## Temuan data yang sudah ditinjau
 
-Pemeriksaan data memblokir pelatihan kalau ada baris duplikat, outlier, atau
-kolom konstan. Setelah kamu meninjaunya, catat alasannya di spesifikasi:
+Baris duplikat, outlier, dan nama kolom yang mencurigakan (misalnya `result`)
+hanya menjadi peringatan di `result.warnings`. Pelatihan diblokir kalau ada kolom
+konstan atau kolom yang isinya menyalin target. Temuan yang sudah kamu tinjau bisa
+dicatat alasannya di spesifikasi:
 
 ```json
 "dataset": {"excluded_columns": ["kolom_konstan"]},
@@ -71,7 +77,8 @@ kolom konstan. Setelah kamu meninjaunya, catat alasannya di spesifikasi:
 }
 ```
 
-Tanpa alasan, pelatihan tetap diblokir. Kolom di `excluded_columns` boleh tetap
+Kolom yang menyalin target sebaiknya dikeluarkan lewat `excluded_columns`; alasan
+di `potential_leakage` membukanya kalau kolom itu memang sah. Kolom di `excluded_columns` boleh tetap
 ada di file test, tetapi jangan ditulis juga di daftar fitur atau `feature_roles`.
 
 ## DAC 2026

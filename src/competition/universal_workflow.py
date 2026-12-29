@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pandas as pd
 
+from src.dataset.readiness_integration import readiness_warnings
 from src.submission.engine import SubmissionEngine
 from src.competition.dataset_mapper import DatasetMapper
 from src.competition.loader import load_competition_spec
@@ -289,6 +290,9 @@ class UniversalCompetitionWorkflow:
             result.prepared_data = prepared_data
             result.readiness_certificate = (
                 prepared_data.readiness_certificate
+            )
+            result.warnings.extend(
+                readiness_warnings(result.readiness_certificate)
             )
 
             # 7. Train candidate models.

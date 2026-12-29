@@ -83,8 +83,16 @@ class TestClassificationTaskAdapter(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "audit_fraction"):
             self.adapter._validate_spec(self.spec)
 
+    def test_audit_fraction_is_only_needed_for_ranking_metrics(self):
+        self.spec.audit_fraction = None
+
+        for metric in ("roc_auc", "accuracy", "f1", "macro_f1"):
+            with self.subTest(metric=metric):
+                self.spec.evaluation_metric = metric
+                self.adapter._validate_spec(self.spec)
+
     def test_rejects_metric_not_supported_by_binary_evaluator(self):
-        self.spec.evaluation_metric = "accuracy"
+        self.spec.evaluation_metric = "ks_statistic"
 
         with self.assertRaisesRegex(ValueError, "not supported"):
             self.adapter._validate_spec(self.spec)

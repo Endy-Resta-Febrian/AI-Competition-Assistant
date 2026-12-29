@@ -256,6 +256,17 @@ class UniversalSchemaProfiler:
                 and unique_ratio >= 0.98
                 and unique_count >= 20
             ):
+                if (
+                    pd.api.types.is_float_dtype(values)
+                    and (values % 1 != 0).any()
+                ):
+                    return (
+                        "numerical",
+                        0.90,
+                        ["Nilai pecahan menunjukkan pengukuran, bukan identifier."],
+                        warnings,
+                    )
+
                 if name_tokens & self.NUMERICAL_NAME_HINTS:
                     return (
                         "numerical",

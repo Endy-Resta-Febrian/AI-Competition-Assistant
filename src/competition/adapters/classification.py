@@ -46,7 +46,16 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
         "roc_auc",
         "brier_score",
         "log_loss",
+        "f1",
+    }) | LABEL_METRICS
+    # Only these look at the top of the ranking, so only they need a budget.
+    AUDIT_METRICS = frozenset({
+        "normalized_recall_at_k",
+        "precision_at_k",
+        "recall_at_k",
+        "lift_at_k",
     })
+    DEFAULT_AUDIT_FRACTION = 0.05
 
     def __init__(
         self,
@@ -98,25 +107,22 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
                 "set metadata.classification_type to 'multiclass'."
             )
 
-        if definition.prediction_type != "probability":
-            raise ValueError(
-                f"Metric '{definition.name}' requires prediction type "
-                f"'{definition.prediction_type}', not probability."
-            )
-
         self._validate_direction(spec, definition)
 
         audit_fraction = getattr(spec, "audit_fraction", None)
 
         if (
+            audit_fraction is not None
+            or definition.name in self.AUDIT_METRICS
+        ) and (
             isinstance(audit_fraction, bool)
             or not isinstance(audit_fraction, Real)
             or not isfinite(audit_fraction)
             or not 0 < audit_fraction <= 1
         ):
             raise ValueError(
-                "Binary classification currently requires an explicit "
-                "finite audit_fraction in the range (0, 1]."
+                f"Metric '{definition.name}' requires a finite "
+                "audit_fraction in the range (0, 1]."
             )
 
         metadata = getattr(spec, "metadata", None)
@@ -150,23 +156,46 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
                 task_type=self.task_type,
             )
 
-            if (
-                tie_definition.name not in self.SUPPORTED_BINARY_METRICS
-                or tie_definition.prediction_type != "probability"
-            ):
+            if tie_definition.name not in self.SUPPORTED_BINARY_METRICS:
                 raise ValueError(
                     f"Tie-breaker '{tie_definition.name}' is not supported "
                     "by binary classification evaluation."
                 )
 
+            if (
+                audit_fraction is None
+                and tie_definition.name in self.AUDIT_METRICS
+            ):
+                raise ValueError(
+                    f"Tie-breaker '{tie_definition.name}' requires an "
+                    "audit_fraction."
+                )
+
         return {
             "definition": definition,
             "kind": "binary",
-            "audit_fraction": float(audit_fraction),
+            "audit_fraction": (
+                None if audit_fraction is None else float(audit_fraction)
+            ),
             "positive_label": positive_label,
             "tie_breakers": tie_breakers,
             "metadata": metadata,
         }
+
+    def _audit_fraction(self, configuration, preprocessing_result):
+        """The configured budget, or one that is only reported.
+
+        The default holds at least one row of the smallest partition.
+        """
+        if configuration["kind"] == "multiclass":
+            return None
+        if configuration["audit_fraction"] is not None:
+            return configuration["audit_fraction"]
+        rows = min(
+            len(preprocessing_result.y_validation),
+            len(preprocessing_result.y_test),
+        )
+        return min(1.0, max(self.DEFAULT_AUDIT_FRACTION, 1.5 / rows))
 
     @staticmethod
     def _validate_direction(spec, definition):
@@ -412,7 +441,9 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
             ClassificationModelComparison()
             if configuration["kind"] == "multiclass"
             else ClassificationModelComparison(
-                audit_fraction=configuration["audit_fraction"]
+                audit_fraction=self._audit_fraction(
+                    configuration, preprocessing_result
+                )
             )
         )
 
@@ -429,7 +460,7 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
         spec,
     ):
         configuration = self._validate_spec(spec)
-        self._validate_prepared(prepared_data)
+        preprocessing_result = self._validate_prepared(prepared_data)
 
         kind = configuration["kind"]
 
@@ -472,7 +503,9 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
             task_type=kind,
             training_result=training_result,
             comparison_result=comparison_result,
-            audit_fraction=configuration["audit_fraction"],
+            audit_fraction=self._audit_fraction(
+                configuration, preprocessing_result
+            ),
         )
 
     def final_evaluate(
@@ -499,7 +532,7 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
 
         if kind == "binary" and not np.isclose(
             float(selection_result.audit_fraction),
-            configuration["audit_fraction"],
+            self._audit_fraction(configuration, preprocessing_result),
         ):
             raise ValueError(
                 "Selection audit_fraction does not match competition spec."
@@ -508,7 +541,9 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
         options = {"preprocessor": self.preprocessor}
 
         if kind == "binary":
-            options["audit_fraction"] = configuration["audit_fraction"]
+            options["audit_fraction"] = self._audit_fraction(
+                configuration, preprocessing_result
+            )
 
         evaluator = self.final_evaluator or ClassificationFinalEvaluator(
             **options
@@ -689,6 +724,17 @@ class ClassificationTaskAdapter(CompetitionTaskAdapter):
         positive_probabilities = probabilities[
             :, int(positive_indices[0])
         ]
+
+        if configuration["definition"].prediction_type == "class_label":
+            negative_label = classes[1 - int(positive_indices[0])]
+            labels = plain_labels([negative_label, classes[positive_indices[0]]])
+            return pd.Series(
+                np.asarray(labels, dtype=object)[
+                    (positive_probabilities > 0.5).astype(int)
+                ],
+                index=X_test.index,
+                name=getattr(spec, "prediction_column", None) or "prediction",
+            ).infer_objects()
 
         prediction_column = (
             getattr(spec, "prediction_column", None)

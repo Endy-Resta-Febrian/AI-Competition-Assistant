@@ -155,6 +155,26 @@ def create_readiness_certificate(
 
 
 
+def readiness_warnings(certificate):
+    """One line per finding that did not stop the training."""
+    lines = []
+    for name, check in (certificate or {}).get("checks", {}).items():
+        if check["status"] != "WARNING":
+            continue
+        details = check["details"]
+        if "count" in details:
+            what = f"{details['count']} baris"
+        else:
+            findings = details["findings"]
+            columns = (
+                findings if isinstance(findings, dict)
+                else dict.fromkeys(item["column"] for item in findings)
+            )
+            what = ", ".join(map(str, columns))
+        lines.append(f"{name}: {what}. {details['message']}")
+    return lines
+
+
 def resolve_readiness_certificate(
     dataframe,
     target,

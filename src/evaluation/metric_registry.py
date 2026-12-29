@@ -180,6 +180,16 @@ class EvaluationMetricRegistry:
             description="Unweighted mean of per-class F1 scores.",
         ))
 
+        self.register(MetricDefinition(
+            name="f1",
+            task_type="classification",
+            direction="maximize",
+            prediction_type="class_label",
+            aliases=("f1_score", "binary_f1"),
+            parameters=frozenset({"positive_label"}),
+            description="F1 score of the positive class.",
+        ))
+
         for name, description in [
             (
                 "accuracy",

@@ -2,13 +2,19 @@
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from src.cleaning.preprocessing import RegressionPreprocessor
+from src.competition.loader import load_competition_spec
+from src.competition.universal_workflow import UniversalCompetitionWorkflow
 from src.competition.workflow import DACCompetitionWorkflow
+from src.competition.workflow_contracts import WorkflowStatus
+from src.dataset.automatic_features import choose_features
 from src.dataset.csv_reader import read_dataset_csv, report_prefix
 from src.dataset.inspector import inspect_csv, inspect_directory
 from src.dataset.intelligence import DatasetIntelligencePipeline
+from src.dataset.readiness_integration import readiness_warnings
 from src.eda.pipeline import EDAPipeline
 from src.evaluation.final_evaluation import RegressionFinalEvaluator
 from src.evaluation.model_selection import RegressionModelSelector
@@ -25,6 +31,17 @@ def _read_for_analysis(path, target, task_type):
     if codes:
         print(f"Dibaca sebagai kode (berawalan nol): {', '.join(codes)}")
     return dataframe
+
+
+def _is_dac(spec):
+    """The DAC flow has its own fixed rules; every other metric is general."""
+    metric = "".join(
+        letter for letter in str(spec.evaluation_metric or "").lower()
+        if letter.isalnum()
+    )
+    return spec.task_type == "classification" and (
+        not metric or metric.startswith("normalizedrecall")
+    )
 
 
 def _print_duplicates(duplicates):
@@ -205,10 +222,7 @@ class DataCommandsMixin:
 
         print("\nMembaca dataset untuk regression...")
 
-        dataframe = pd.read_csv(
-            path,
-            encoding="utf-8-sig"
-        )
+        dataframe = _read_for_analysis(path, target, "regression")
 
         if target not in dataframe.columns:
             raise ValueError(
@@ -216,13 +230,32 @@ class DataCommandsMixin:
                 f"Kolom tersedia: {list(dataframe.columns)}"
             )
 
+        # Judged on the rows that are trained on: those with a number as target.
+        answers = pd.to_numeric(dataframe[target], errors="coerce").replace(
+            [np.inf, -np.inf], np.nan
+        )
+        roles, left_out = choose_features(
+            dataframe.assign(**{target: answers})[answers.notna()],
+            target,
+            "regression",
+        )
+
+        for column, reason in left_out.items():
+            print(f"Tidak dipakai : {column} ({reason})")
+
         print("Menjalankan preprocessing...")
 
         preprocessor = RegressionPreprocessor()
         preprocessing_result = preprocessor.prepare(
-            dataframe,
-            target
+            dataframe.drop(columns=list(left_out)),
+            target,
+            feature_roles=roles,
         )
+
+        for warning in readiness_warnings(
+            getattr(preprocessing_result, "readiness_certificate", None)
+        ):
+            print(f"Peringatan    : {warning}")
 
         print("Menjalankan Cross Validation dan Model Selection...")
 
@@ -293,6 +326,9 @@ class DataCommandsMixin:
                 "Competition specification must be a JSON file."
             )
 
+        if not _is_dac(load_competition_spec(path)):
+            return self._run_general_competition(path)
+
         print("\nStarting DAC competition workflow...")
         result = DACCompetitionWorkflow(path).run()
         final_result = result.final_evaluation_result
@@ -325,6 +361,34 @@ class DataCommandsMixin:
             for issue in unresolved:
                 print(f"- {issue.category}: {issue.message}")
 
+        return result
+
+    @staticmethod
+    def _run_general_competition(path):
+        print("\nStarting competition workflow...")
+        result = UniversalCompetitionWorkflow(path).run()
+
+        for warning in result.warnings:
+            print(f"Peringatan    : {warning}")
+
+        if result.status != WorkflowStatus.COMPLETED:
+            raise ValueError("; ".join(result.errors))
+
+        final_result = result.final_evaluation_result
+        print("\n=== COMPETITION WORKFLOW COMPLETED ===")
+        print(f"Competition      : {result.competition_name}")
+        print(f"Selected model   : {final_result.selected_model_name}")
+        print(f"Selection metric : {result.selection_result.selection_metric}")
+
+        print("\n=== MODEL COMPARISON ===")
+        print(result.selection_result.ranking_table.to_string(index=False))
+
+        print("\n=== HOLDOUT METRICS ===")
+        for metric, value in final_result.metrics.items():
+            shown = f"{value:.6f}" if isinstance(value, float) else value
+            print(f"{metric:24}: {shown}")
+
+        print(f"\nSubmission       : {result.submission_path}")
         return result
 
     def run_technical_evaluation(self, spec_path):

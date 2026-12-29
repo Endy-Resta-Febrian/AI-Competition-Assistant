@@ -5,6 +5,7 @@ import pandas as pd
 
 from src.evaluation.classification_metrics import ClassificationMetrics
 from src.evaluation.multiclass_metrics import MulticlassMetrics
+from src.training.classification_trainer import numeric_column
 
 
 @dataclass
@@ -424,13 +425,6 @@ class ClassificationTrainerInput:
 
         for column in result.columns:
             if column not in categorical_features:
-                result[column] = pd.to_numeric(
-                    result[column],
-                    errors="coerce",
-                )
-                result[column] = result[column].replace(
-                    [np.inf, -np.inf],
-                    np.nan,
-                )
+                result[column] = numeric_column(result[column])
 
         return result

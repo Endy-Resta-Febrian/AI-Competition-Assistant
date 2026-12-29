@@ -177,6 +177,11 @@ class EvaluatorRegistry:
                 "roc_auc",
                 "brier_score",
                 "log_loss",
+                "accuracy",
+                "f1",
+                "macro_f1",
+                "micro_f1",
+                "weighted_f1",
             }),
             implementation=ClassificationMetrics,
             description=(

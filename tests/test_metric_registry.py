@@ -15,7 +15,7 @@ class TestEvaluationMetricRegistry(unittest.TestCase):
         classification = self.registry.list_metrics("classification")
         regression = self.registry.list_metrics("regression")
 
-        self.assertEqual(len(classification), 13)
+        self.assertEqual(len(classification), 14)
         self.assertEqual(len(regression), 6)
         segmentation = self.registry.list_metrics("segmentation")
         self.assertEqual(len(segmentation), 1)
