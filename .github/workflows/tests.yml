@@ -29,7 +29,27 @@ jobs:
       - name: Run tests
         run: python -m pytest tests -q
 
-  # The project runs on Windows; the run log and /code use Windows calls that Linux cannot test.
+  # The project runs on Windows, so the whole suite runs there too.
+  test-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install FFmpeg
+        run: choco install ffmpeg -y --no-progress
+      - name: Install PyTorch (CPU)
+        run: pip install torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cpu
+      - name: Install requirements
+        run: pip install -r requirements.txt pytest nbclient ipykernel xgboost
+      - name: Run tests
+        run: python -m pytest tests -q
+
+  # Quick answer for the parts that use Windows calls: the run log, /code and the terminal view.
   run-log-windows:
     runs-on: windows-latest
     timeout-minutes: 15
