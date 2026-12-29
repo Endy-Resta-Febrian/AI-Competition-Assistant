@@ -225,3 +225,7 @@ Datasets, models, `artifacts/`, `runs/` and generated reports stay on your machi
 * [Roadmap and evidence](docs/ROADMAP.md)
 * [Changes since Stage 19](docs/CHANGELOG_stage19.md)
 * [Agent architecture](docs/agent/ARCHITECTURE.md) and [agent security](docs/agent/SECURITY.md)
+
+## License
+
+[MIT](LICENSE)
