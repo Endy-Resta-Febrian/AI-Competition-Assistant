@@ -90,6 +90,9 @@ class Prompt(TextArea):
         event.prevent_default()
 
 
+PARTS = ("#welcome", "#turns", "#ask", "#mode", "#keys", "#graph")     # what drawing needs
+
+
 class AssistantApp(App):
     CSS_PATH = "app.tcss"
     TITLE = "AI Competition Assistant"
@@ -164,8 +167,9 @@ class AssistantApp(App):
             self.process.close()
 
     def _ending(self):
-        """The widgets are gone while the worker and the timer still speak: the app is closing."""
-        return not self.query(GraphPanel)
+        """The app is closing while the worker and the timer still speak. The widgets go one by one,
+        so one that is still there does not mean that the others are."""
+        return not self.is_running or not all(self.query(name) for name in PARTS)
 
     def _draw(self):
         """Everything around the conversation."""
@@ -272,6 +276,8 @@ class AssistantApp(App):
             self.graph, self.fresh = self.graphs.new(), False
             self.query_one(GraphPanel).open(self.graph)
         await turn.finish(list(messages), note)
+        if self._ending():
+            return
         found = [m.get("title") or "" for m in messages] + [m["text"] for m in messages if m["kind"] == "assistant"]
         self._add_result(turn, "\n".join(found), [t for m in messages for t in m.get("tools") or []])
         self._draw()
@@ -361,6 +367,8 @@ class AssistantApp(App):
         await self._sent(Prompt.Sent(event.command))
 
     def _to_end(self, force=True):
+        if self._ending():
+            return
         turns = self.query_one("#turns", VerticalScroll)
         if force or turns.max_scroll_y - turns.scroll_y < 4:
             turns.scroll_end(animate=False)
