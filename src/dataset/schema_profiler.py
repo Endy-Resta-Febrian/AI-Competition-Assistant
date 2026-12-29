@@ -243,6 +243,14 @@ class UniversalSchemaProfiler:
                     ],
                 )
 
+            if unique_count <= 50 and unique_ratio <= 0.05:
+                return (
+                    "categorical",
+                    0.80,
+                    ["Sedikit nilai string yang berulang di banyak baris."],
+                    warnings,
+                )
+
             return (
                 "unknown",
                 0.50,

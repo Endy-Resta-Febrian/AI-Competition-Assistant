@@ -246,6 +246,20 @@ class ToolRegistry:
                         f"Argument {name!r} must be finite."
                     )
 
+            if expected_type in {"number", "integer"}:
+                lowest = property_schema.get("minimum")
+                above = property_schema.get("exclusiveMinimum")
+                highest = property_schema.get("maximum")
+
+                if (
+                    (lowest is not None and value < lowest)
+                    or (above is not None and value <= above)
+                    or (highest is not None and value > highest)
+                ):
+                    raise ValueError(
+                        f"Argument {name!r} is out of range."
+                    )
+
             if expected_type == "string":
                 minimum = property_schema.get("minLength")
                 maximum = property_schema.get("maxLength")
@@ -279,6 +293,14 @@ class ToolRegistry:
         confirmed=False,
     ):
         definition = self.get(name)
+
+        if isinstance(arguments, dict):
+            # Models write null for an optional argument they do not use.
+            required = definition.parameters.get("required", [])
+            arguments = {
+                key: value for key, value in arguments.items()
+                if value is not None or key in required
+            }
 
         self._validate_arguments(
             definition,

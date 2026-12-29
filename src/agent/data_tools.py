@@ -15,6 +15,7 @@ Tools:
 import pandas as pd
 
 from src.agent.tools import ToolDefinition, _resolve_allowed_path
+from src.dataset.csv_reader import detect_delimiter
 
 DATA_TOOL_NAMES = ("csv_missing_report", "csv_column_summary", "csv_group_mean")
 
@@ -49,7 +50,8 @@ def _read(path, max_rows, usecols=None):
     chunks = []
     read = 0
     truncated = False
-    with pd.read_csv(path, chunksize=CHUNK_ROWS, usecols=usecols, encoding="utf-8-sig") as reader:
+    with pd.read_csv(path, chunksize=CHUNK_ROWS, usecols=usecols, sep=detect_delimiter(path),
+                     encoding="utf-8-sig") as reader:
         for chunk in reader:
             room = max_rows - read
             if room <= 0:
@@ -65,7 +67,7 @@ def _read(path, max_rows, usecols=None):
 
 
 def _header(path):
-    return list(pd.read_csv(path, nrows=0, encoding="utf-8-sig").columns)
+    return list(pd.read_csv(path, nrows=0, sep=detect_delimiter(path), encoding="utf-8-sig").columns)
 
 
 def _need_column(columns, name):

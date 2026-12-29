@@ -347,7 +347,7 @@ class TestAgentLoop(unittest.TestCase):
         self.assertEqual(executions, ["one"])
         self.assertEqual(len(client.calls), 2)
 
-    def test_rejects_invalid_tool_call_json_without_execution(self):
+    def test_invalid_tool_call_json_is_reported_without_execution(self):
         client = FakeClient([
             {
                 "choices": [
@@ -369,16 +369,77 @@ class TestAgentLoop(unittest.TestCase):
                         },
                     }
                 ]
-            }
+            },
+            final_response("Trying again."),
         ])
+        executions = []
+        agent = AgentLoop(
+            client, create_registry(handler=lambda value: executions.append(value))
+        )
 
+        self.assertEqual(agent.run("Call the tool."), "Trying again.")
+        self.assertEqual(executions, [])
+        self.assertIn("{invalid", client.calls[1]["messages"][-1]["content"])
+        self.assertEqual(agent.last_trace[0]["status"], "error")
+
+    def test_empty_arguments_mean_no_arguments(self):
+        call = tool_response(("call-1", "status_tool", {}))
+        call["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"] = ""
+        registry = ToolRegistry()
+        registry.register(ToolDefinition(
+            name="status_tool", description="Status.",
+            parameters={"type": "object", "properties": {}},
+            handler=lambda: {"ready": True},
+        ))
+        agent = AgentLoop(FakeClient([call, final_response("Ready.")]), registry)
+
+        self.assertEqual(agent.run("Status?"), "Ready.")
+        self.assertEqual(agent.last_trace[0]["status"], "success")
+
+    def test_thinking_is_neither_shown_nor_stored(self):
+        client = FakeClient([
+            final_response("<think>long plan</think>Answer."),
+            final_response("<think>cut off"),
+        ])
         agent = AgentLoop(client, create_registry())
 
-        with self.assertRaises(ValueError):
-            agent.run("Call the tool.")
+        self.assertEqual(agent.run("Question?"), "Answer.")
+        self.assertEqual(agent.history[-1]["content"], "Answer.")
+        with self.assertRaisesRegex(RuntimeError, "only its thinking"):
+            agent.run("Again?")
 
-        self.assertEqual(agent.history, [])
+    def test_old_tool_results_are_shortened_and_the_newest_is_whole(self):
+        responses = []
+        for number in range(2):
+            responses += [
+                tool_response((f"call-{number}", "echo_tool", {"value": "x"})),
+                final_response("Done."),
+            ]
+        agent = AgentLoop(
+            FakeClient(responses),
+            create_registry(handler=lambda value: "x" * 5000),
+        )
+        agent.run("First.")
+        agent.run("Second.")
+        old, new = [
+            len(m["content"]) for m in agent.history if m["role"] == "tool"
+        ]
+        self.assertLess(old, 1100)
+        self.assertGreater(new, 5000)
 
+    def test_a_result_full_of_quotes_stays_below_the_limit(self):
+        client = FakeClient([
+            tool_response(("call-1", "echo_tool", {"value": "x"})),
+            final_response("Done."),
+        ])
+        agent = AgentLoop(
+            client, create_registry(handler=lambda value: '"\\' * 5000),
+            max_tool_result_chars=1000,
+        )
+        agent.run("Read.")
+        content = client.calls[1]["messages"][-1]["content"]
+        self.assertLessEqual(len(content), 1000)
+        self.assertTrue(json.loads(content)["preview"])
     def test_rejects_duplicate_tool_call_ids(self):
         client = FakeClient([
             tool_response(
@@ -398,8 +459,7 @@ class TestAgentLoop(unittest.TestCase):
         response = tool_response(
             ("call-1", "echo_tool", {"value": "one"})
         )
-        response["choices"][0]["finish_reason"] = "stop"
-
+        response["choices"][0]["finish_reason"] = "length"
         client = FakeClient([response])
         agent = AgentLoop(client, create_registry())
 

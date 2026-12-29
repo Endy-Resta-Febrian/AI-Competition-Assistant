@@ -572,7 +572,7 @@ class ChatSession:
 
     def _forget_pin(self, path):
         """Drop what the agent was told earlier about this file (old placeholders), so only the newest text is left."""
-        marks = (f"[Pengguna menyematkan file konteks {path}.", f"[Model gambar selesai membaca halaman gambar dari {path}.")
+        marks = self._pin_marks(path)
 
         def keep(items, text_of, role_of):
             out, skip = [], False
@@ -594,6 +594,21 @@ class ChatSession:
                                            lambda m: m.get("role") if isinstance(m, dict) else None))
             except Exception:
                 pass
+
+    def _restore_pins(self):
+        """The agent keeps its last turns only; a pinned file must outlive them."""
+        history = getattr(self._agent, "_history", None)
+        if history is None:
+            return
+        told = [str(m.get("content", "")) for m in history if isinstance(m, dict) and m.get("role") == "user"]
+        for pin in self._pins:
+            marks = self._pin_marks(pin["path"])
+            if not any(text.startswith(marks) for text in told):
+                self._remember_pin(pin)
+
+    @staticmethod
+    def _pin_marks(path):
+        return (f"[Pengguna menyematkan file konteks {path}.", f"[Model gambar selesai membaca halaman gambar dari {path}.")
 
     def _split_paths(self, args):
         joined = " ".join(args)
@@ -874,6 +889,7 @@ class ChatSession:
                 self._agent = self.agent_factory()
                 self._apply_memory()
             self._apply_memory()
+            self._restore_pins()
             if self._pins:
                 names = "; ".join(f"{n}) {p['path']}" for n, p in enumerate(self._pins, 1))
                 text = f"[Konteks tersemat: {names}. Pakai isinya; bila perlu bacalah dengan read_text_file (PDF juga bisa). Jangan mengarang isi yang tidak ada di sana.]\n{text}"

@@ -2,7 +2,11 @@ import json
 from copy import deepcopy
 from collections.abc import Mapping
 
+from src.router.conversation import strip_thinking
 from src.router.message_contract import normalize_chat_messages
+
+# Tool results of earlier turns are kept this long; the newest turn keeps them whole.
+OLD_TOOL_RESULT_CHARS = 1000
 
 
 DEFAULT_AGENT_SYSTEM_PROMPT = (
@@ -139,6 +143,24 @@ class AgentLoop:
         if len(user_positions) > self.max_turns:
             history = history[user_positions[-self.max_turns]:]
 
+        newest = max(
+            (
+                index for index, message in enumerate(history)
+                if message.get("role") == "user"
+            ),
+            default=0,
+        )
+        for message in history[:newest]:
+            content = message.get("content")
+            if (
+                message.get("role") == "tool"
+                and len(content or "") > OLD_TOOL_RESULT_CHARS
+            ):
+                message["content"] = (
+                    content[:OLD_TOOL_RESULT_CHARS]
+                    + "...[shortened; call the tool again for the rest]"
+                )
+
         self._history = history
 
     def _serialize_tool_result(self, result):
@@ -158,25 +180,66 @@ class AgentLoop:
             - 100
         )
 
-        truncated = {
-            "truncated": True,
-            "preview": serialized[:preview_size],
-            "note": (
-                "Tool result exceeded the configured character limit."
-            ),
-        }
+        # Quotes and backslashes are escaped a second time, so the preview can
+        # come out longer than it was cut.
+        while True:
+            text = json.dumps(
+                {
+                    "truncated": True,
+                    "preview": serialized[:preview_size],
+                    "note": (
+                        "Tool result exceeded the configured character limit."
+                    ),
+                },
+                ensure_ascii=False,
+            )
+            excess = len(text) - self.max_tool_result_chars
+            if excess <= 0 or preview_size <= 0:
+                return text
+            preview_size = max(0, preview_size - max(1, excess // 2))
 
-        return json.dumps(
-            truncated,
-            ensure_ascii=False,
-        )
+    @staticmethod
+    def _repair_arguments(tool_calls):
+        """(tool calls with valid JSON, {call ID: what was wrong}).
 
-    def _execute_tool_call(self, tool_call):
+        Small models leave the arguments empty for a tool without arguments,
+        or write broken JSON. The model gets the error and can try again.
+        """
+        repaired = deepcopy(tool_calls)
+        problems = {}
+        for call in repaired if isinstance(repaired, list) else []:
+            function = call.get("function") if isinstance(call, dict) else None
+            if not isinstance(function, dict):
+                continue
+            arguments = function.get("arguments")
+            if arguments is None or (
+                isinstance(arguments, str) and not arguments.strip()
+            ):
+                function["arguments"] = "{}"
+                continue
+            if not isinstance(arguments, str):
+                continue
+            try:
+                valid = isinstance(json.loads(arguments), dict)
+            except json.JSONDecodeError:
+                valid = False
+            if not valid:
+                problems[call.get("id")] = arguments[:200]
+                function["arguments"] = "{}"
+        return repaired, problems
+
+    def _execute_tool_call(self, tool_call, invalid_arguments=None):
         function = tool_call["function"]
         tool_name = function["name"]
         arguments = json.loads(function["arguments"])
 
         try:
+            if invalid_arguments is not None:
+                raise ValueError(
+                    "Tool arguments must be one JSON object. Received: "
+                    + invalid_arguments
+                )
+
             definition = self.registry.get(tool_name)
 
             requires_approval = (
@@ -316,15 +379,21 @@ class AgentLoop:
             tool_calls = message.get("tool_calls")
 
             if tool_calls:
-                if finish_reason != "tool_calls":
+                # Some local servers report "stop"; "length" means cut off.
+                if finish_reason not in {"tool_calls", "stop", None}:
                     raise RuntimeError(
-                        "Model returned tool_calls without "
-                        "finish_reason='tool_calls'."
+                        "Model returned tool_calls with "
+                        f"finish_reason={finish_reason!r}."
                     )
+
+                tool_calls, invalid = self._repair_arguments(tool_calls)
+                thought = message.get("content")
+                if isinstance(thought, str):
+                    thought = strip_thinking(thought) or None
 
                 assistant_message = {
                     "role": "assistant",
-                    "content": message.get("content"),
+                    "content": thought,
                     "tool_calls": tool_calls,
                 }
 
@@ -413,7 +482,9 @@ class AgentLoop:
                     total_tool_calls += 1
 
                     tool_message, tool_trace = (
-                        self._execute_tool_call(tool_call)
+                        self._execute_tool_call(
+                            tool_call, invalid.get(tool_call["id"])
+                        )
                     )
 
                     tool_trace["step"] = step
@@ -438,6 +509,13 @@ class AgentLoop:
             if not isinstance(content, str) or not content.strip():
                 raise RuntimeError(
                     "Model returned an empty final response."
+                )
+
+            content = strip_thinking(content)
+            if not content:
+                raise RuntimeError(
+                    "Model returned an empty final response: only its "
+                    "thinking. The context length is probably too small."
                 )
 
             working_messages.append({
