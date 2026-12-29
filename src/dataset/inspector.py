@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pandas as pd
 
-
+from src.dataset.csv_reader import detect_delimiter
 SUPPORTED_EXTENSIONS = {
     ".csv", ".xlsx", ".xls", ".parquet",
     ".png", ".jpg", ".jpeg", ".webp",
@@ -37,14 +37,7 @@ def inspect_csv(file_path):
         if not sample.strip():
             raise ValueError("CSV file is empty.")
 
-        try:
-            dialect = csv.Sniffer().sniff(
-                sample, delimiters=",;\t|"
-            )
-        except csv.Error:
-            dialect = csv.excel
-
-        reader = csv.DictReader(file, dialect=dialect)
+        reader = csv.DictReader(file, delimiter=detect_delimiter(path))
         columns = reader.fieldnames or []
         row_count = sum(1 for _ in reader)
 

@@ -221,6 +221,10 @@ class SessionTests(unittest.TestCase):
         self.assertIn("baris dua tentang kucing", " ".join(m["content"] for m in agent._history))
         self.assertIn("note.txt", agent.calls[-1])
         self.assertTrue(agent.calls[-1].endswith("apa tujuannya?"))
+        agent._commit_history([{"role": "user", "content": "obrolan baru"}])     # the turn of the file was dropped
+        for _ in range(2):
+            s.handle("masih ingat?")
+        self.assertEqual(sum("tentang kucing" in m["content"] for m in agent._history), 1)
         s.handle("/konteks hapus")
         s.handle("lagi")
         self.assertEqual(agent.calls[-1], "lagi")

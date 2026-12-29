@@ -306,7 +306,7 @@ class FeatureInteractionAnalyzer:
                 values = np.full(len(series), np.nan, dtype=np.float64)
 
                 if valid.any():
-                    timestamps = parsed.astype("int64").to_numpy()
+                    timestamps = parsed.astype("datetime64[ns, UTC]").astype("int64").to_numpy()
                     selected = timestamps[valid]
                     values[valid] = (
                         selected - selected.min()
@@ -554,22 +554,24 @@ class FeatureInteractionAnalyzer:
         rss_full = self._fit_ols(full, y)
 
         improvement = rss_reduced - rss_full
-        tolerance = 1e-10 * max(1.0, rss_reduced)
-
+        total = float(np.sum((y - np.mean(y)) ** 2))
+        tolerance = 1e-10 * total
         if improvement < -tolerance:
             return None, "nested_model_fit_inconsistency"
 
         improvement = max(0.0, improvement)
         mse_full = rss_full / df_den
 
-        if mse_full <= np.finfo(np.float64).eps:
-            return None, "full_model_has_near_zero_residual_variance"
-
-        f_statistic = (
-            (improvement / df_num) / mse_full
-        )
-        p_value = float(stats.f.sf(f_statistic, df_num, df_den))
-
+        # Relative to the target, whose unit may be tiny or huge.
+        nothing = np.finfo(np.float64).eps * total
+        if rss_full <= nothing:
+            if rss_reduced <= 1e-9 * total:
+                return None, "full_model_has_near_zero_residual_variance"
+            # The interaction explains everything the main effects leave.
+            f_statistic, p_value = None, 0.0
+        else:
+            f_statistic = (improvement / df_num) / mse_full
+            p_value = float(stats.f.sf(f_statistic, df_num, df_den))
         partial_r_squared = (
             improvement / rss_reduced
             if rss_reduced > 0 else None

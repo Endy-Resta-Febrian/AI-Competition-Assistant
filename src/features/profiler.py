@@ -226,7 +226,7 @@ class FeatureProfiler:
             ordered_levels = list(pd.unique(non_null)) if ordered else None
 
         total = int(counts.sum())
-        top = counts.head(self.top_n)
+        top = counts.sort_values(ascending=False, kind="stable").head(self.top_n)
         result["statistics"] = {
             "valid_count": int(len(non_null)),
             "category_count": int(non_null.nunique()),

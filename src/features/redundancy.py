@@ -242,7 +242,7 @@ class FeatureRedundancyAnalyzer:
         values = np.full(len(series), np.nan, dtype=np.float64)
 
         if valid.any():
-            nanoseconds = parsed.astype("int64").to_numpy()
+            nanoseconds = parsed.astype("datetime64[ns, UTC]").astype("int64").to_numpy()
             selected = nanoseconds[valid]
             origin = selected.min()
             values[valid] = (
@@ -479,13 +479,21 @@ class FeatureRedundancyAnalyzer:
                     len(group) * (float(np.mean(group)) - overall_mean) ** 2
                 )
 
-        eta_squared = min(1.0, max(0.0, between_ss / total_ss))
-
+        # Many small categories explain a number by chance; the adjusted ratio
+        # is about zero for unrelated features, like the corrected Cramer's V.
+        within = len(numeric) - category_count
+        if within < 1:
+            return methods, [
+                "Almost every row has its own category; "
+                "correlation ratio was skipped."
+            ]
+        raw = min(1.0, max(0.0, between_ss / total_ss))
+        eta_squared = max(0.0, 1.0 - (1.0 - raw) * (len(numeric) - 1) / within)
         methods["correlation_ratio"] = {
             "statistic": self._number(math.sqrt(eta_squared)),
             "p_value": None,
             "effect_size": self._number(eta_squared),
-            "effect_size_name": "eta_squared",
+            "effect_size_name": "adjusted_eta_squared",
             "note": (
                 "Effect size from 0 to 1; not a signed correlation "
                 "and not a p-value."
@@ -661,6 +669,12 @@ class FeatureRedundancyAnalyzer:
             return output
 
         output["status"] = "ANALYZED"
+
+        # VIF does not depend on scale, but least squares drops small columns
+        # next to a very large one, such as a timestamp.
+        matrix = matrix - matrix.mean(axis=0)
+        spread = matrix.std(axis=0)
+        matrix = matrix / np.where(spread > 0, spread, 1.0)
 
         for index in variable_indices:
             y = matrix[:, index]

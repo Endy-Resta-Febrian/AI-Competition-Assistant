@@ -293,7 +293,7 @@ class FeatureTargetRelationshipAnalyzer:
         values = np.full(len(series), np.nan, dtype=np.float64)
 
         if valid.any():
-            nanoseconds = parsed.astype("int64").to_numpy(
+            nanoseconds = parsed.astype("datetime64[ns, UTC]").astype("int64").to_numpy(
                 dtype=np.float64
             )
             selected = nanoseconds[valid]
@@ -317,14 +317,18 @@ class FeatureTargetRelationshipAnalyzer:
         if len(groups) < 2:
             return methods, ["At least two groups are required."]
 
-        sizes = [len(group) for group in groups]
-
-        if min(sizes) < 2:
+        single = sum(len(group) < 2 for group in groups)
+        groups = [group for group in groups if len(group) >= 2]
+        if len(groups) < 2:
             return methods, [
                 "At least two observations per group are required "
                 "for the implemented group-comparison tests."
             ]
-
+        if single:
+            warnings.append(
+                f"{single} groups with one observation were left out of "
+                "the group-comparison tests."
+            )
         combined = np.concatenate(groups)
         grand_mean = float(np.mean(combined))
         total_ss = float(np.sum((combined - grand_mean) ** 2))
