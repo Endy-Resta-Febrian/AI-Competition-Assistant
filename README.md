@@ -144,18 +144,15 @@ Text you write under `## My notes` in `aica-artifacts` and `aica-knowledge` is n
 
 Internal validation is about 0.02 higher than the leaderboard, so treat the single holdout as optimistic. The `cv` command was added to give a more honest 5-fold estimate, but no full-data `cv` result has been recorded yet. The generated `core-3` notebook reproduced the original submission exactly (same SHA-256) without retraining.
 
-**Other competitions.** Validation is the internal score, and a dash means that no score was recorded.
+**Kaggle practice competitions.** Validation is the internal score, and a dash means that it was not recorded.
 
 | Competition | Task and metric | Validation | Leaderboard |
 |---|---|---:|---:|
 | House Prices, with `/code` | Regression, RMSLE (lower is better) | 0.1284 | **0.12636** |
 | Spaceship Titanic, with `/code` | Two classes, accuracy | - | **0.80547** |
 | Titanic, with `/code` | Two classes, accuracy | 0.8417 | 0.77 |
-| DAC 2026 | Choosing claims to audit, NormalizedRecall | 0.970 | - |
-| DATASCAPE | Three image classes, Macro F1 | 0.879 | - |
-| DATASLAYER | Cheating in exam videos, F1 | 0.733 | - |
 
-These are 5-fold averages. The DATASCAPE score may be too high, because about 15% of the images are copies of other images. For DATASLAYER, always answering "cheat" gives 0.667.
+The validation scores are 5-fold averages.
 
 The [simulation log](docs/real_data_tests/SIMULASI.md) (in Indonesian) lists the recorded trials, including failed ones.
 
@@ -170,7 +167,7 @@ All 18 stages are READY. The [roadmap](docs/ROADMAP.md) lists them with their te
 | Phase 19: Task Intelligence | Used on one real competition task. Next: a recorded full-data `cv` score. |
 | Chat page, model switching, `/vision`, `/reason`, `/auto` | Installed |
 | Phase 20: Obsidian and Graphify | Installed and checked on the project machine |
-| Pretrained models for images, video and text; notebooks for ARKAVIDIA tasks 2 to 4 and DAC 2026 | Merged; validation scores only, no leaderboard score recorded yet |
+| Pretrained models for images, video and text; notebooks for ARKAVIDIA tasks 2 to 4 and DAC 2026 | Merged; no leaderboard score recorded yet |
 | Run log, terminal view, `/code` | Merged; tested on Linux and Windows by GitHub |
 
 The last full run on GitHub passed 3,237 tests with 12 skipped (Linux, 2026-12-27). The last recorded full run on the project machine (Windows) passed 2,738 with 10 skipped on 2026-12-18.

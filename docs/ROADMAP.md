@@ -80,7 +80,7 @@ These phases extend the finished stages. They are not official stages, so they d
 
 The next work is testing on real competition data and fixing what it shows. The tests of Stages 17 and 18 use small synthetic data, so a system that passes them can still fail on a real dataset.
 
-1. Record leaderboard scores for DAC 2026, DATASCAPE, DATASLAYER and ARKAVIDIA 11 Tasks 2 to 4. Only validation scores or synthetic tests exist so far. See the [simulation log](real_data_tests/SIMULASI.md).
+1. Record leaderboard scores for DAC 2026, DATASCAPE, DATASLAYER and ARKAVIDIA 11 Tasks 2 to 4. Add them to the [simulation log](real_data_tests/SIMULASI.md).
 2. Record a full-data `cv` score for ARKAVIDIA 11 Task 1. Only a 40,000-row sample has been measured. See the [Task 1 results](task_intelligence/ARKAVIDIA11_TASK1_HASIL.md).
 3. Try the assistant on more real tasks and data types, and enter the scores in the [run log](run_log/README.md). See [real data tests](real_data_tests/README.md).
 4. Use the per-subject video split (`--group-from-folder` or `--group-column`) on real video data. See [Video](video/README.md).

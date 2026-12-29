@@ -56,7 +56,7 @@ Work after the 18 stages:
 
 ## Real-data results
 
-* [Simulation log](real_data_tests/SIMULASI.md): the recorded trials on eight datasets, with validation and leaderboard scores (Indonesian)
+* [Simulation log](real_data_tests/SIMULASI.md): the recorded trials on datasets that have a Kaggle score, with validation and leaderboard scores (Indonesian)
 * [Task 1 results](task_intelligence/ARKAVIDIA11_TASK1_HASIL.md): scores and the inference notebook (Indonesian)
 * [Tests on real competition data](real_data_tests/README.md) and the [hand-written Task 1 baseline](real_data_tests/ARKAVIDIA11_TASK1.md) (Indonesian)
 
