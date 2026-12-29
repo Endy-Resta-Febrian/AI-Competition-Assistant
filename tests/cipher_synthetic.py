@@ -1,4 +1,4 @@
-"""Invented cipher machines with a memory, in the file format of ARKAVIDIA task 3."""
+"""Invented cipher machines with a memory, in the file format of the competition."""
 import csv
 import random
 

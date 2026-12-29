@@ -48,7 +48,7 @@ def _report(r):
     return None
 
 
-def _dataslayer(r):
+def _exam_cheating(r):
     best = next(c for c in r["candidates"] if (c["features"], c["model"]) == (r["features"], r["model"]))
     return _score(r["metric"], max(best["score"], best["tuned"]), accuracy=best["accuracy"],
                   one_answer=r["always_cheat_score"])
@@ -77,7 +77,7 @@ def _shared(r):
     return from_metrics(r["metrics"], (r.get("primary") or {}).get("name"))
 
 
-READERS = {"report.json": _report, "model.json": _dataslayer, "valid_report.json": _task,
+READERS = {"report.json": _report, "model.json": _exam_cheating, "valid_report.json": _task,
            "pipeline_report.json": _pipeline, "validation_summary.json": _shared}
 
 

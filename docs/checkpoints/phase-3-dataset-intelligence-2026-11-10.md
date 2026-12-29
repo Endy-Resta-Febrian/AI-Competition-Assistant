@@ -173,7 +173,7 @@ Date: 2026-11-10
 - Status: OK.
 
 ### Next Validation
-- Test schema profiling against the actual DAC 2026 training dataset.
+- Test schema profiling against the actual claim audit training dataset.
 - Review inferred roles, high-cardinality features, and unresolved columns.
 - Validate readiness behavior before training.
 

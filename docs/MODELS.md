@@ -40,8 +40,8 @@ Optional: a command uses one only when you select it.
 | [indobenchmark/indobert-base-p1](https://huggingface.co/indobenchmark/indobert-base-p1), [indobert-large-p1](https://huggingface.co/indobenchmark/indobert-large-p1) | Indonesian text | [`src.nlp.fold_finetune`](nlp/README.md) | MIT |
 | [indolem/indobert-base-uncased](https://huggingface.co/indolem/indobert-base-uncased) | Indonesian text | [`src.nlp.fold_finetune`](nlp/README.md) | MIT |
 | [LazarusNLP/NusaBERT-base](https://huggingface.co/LazarusNLP/NusaBERT-base), [NusaBERT-large](https://huggingface.co/LazarusNLP/NusaBERT-large) | Indonesian and regional languages | [`src.nlp.fold_finetune`](nlp/README.md) | Apache 2.0 |
-| [openai/clip-vit-base-patch32](https://huggingface.co/openai/clip-vit-base-patch32) | DATASLAYER, optional step 3 | [`src.dataslayer`](dataslayer/README.md) | None stated on the card; the [original code](https://github.com/openai/CLIP) is MIT |
-| MediaPipe Pose 0.10.21 | DATASLAYER, body pose | [`src.dataslayer`](dataslayer/README.md) | Apache 2.0 ([source](https://github.com/google-ai-edge/mediapipe)) |
+| [openai/clip-vit-base-patch32](https://huggingface.co/openai/clip-vit-base-patch32) | Exam cheating detection, optional step 3 | [`src.exam_cheating`](exam_cheating/README.md) | None stated on the card; the [original code](https://github.com/openai/CLIP) is MIT |
+| MediaPipe Pose 0.10.21 | Exam cheating detection, body pose | [`src.exam_cheating`](exam_cheating/README.md) | Apache 2.0 ([source](https://github.com/google-ai-edge/mediapipe)) |
 | ResNet18, MobileNetV3 Small (ImageNet weights) | Image classification baseline, with `--pretrained-policy allowed` | [`src.vision.classification_baseline`](vision/README.md) | torchvision code is BSD 3-Clause; the [weights may follow the terms of their training data](https://github.com/pytorch/vision#pre-trained-model-license) |
 
 OpenAI's [CLIP model card](https://github.com/openai/CLIP/blob/main/model-card.md) puts surveillance outside the intended uses of the model. Consider that before using it to detect cheating outside a competition.

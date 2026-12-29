@@ -18,7 +18,7 @@ Settings are in `config/vision_labeling.json`.
 - Load the model in LM Studio with **context length 4096** and unload other models first
   (`lms unload --all`, then `lms load qwen3-vl-8b-instruct --context-length 4096`).
   If loading fails, lower GPU offload in LM Studio; it will run partly on CPU (slower).
-- Do not run this while Task 1 training (or any other GPU job) is running.
+- Do not run this while a training run or any other GPU job is running.
 - `batch_size` only controls how often results are flushed to disk; it does not send several
   images at once.
 - The model must show the eye (vision) icon in LM Studio. Without its `mmproj` file the model

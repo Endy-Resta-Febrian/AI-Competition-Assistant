@@ -30,7 +30,7 @@ network.
 
 ```powershell
 .\.venv\Scripts\python.exe -m src.shared_training template --task multiclass_classification --modality image
-.\.venv\Scripts\python.exe -m src.shared_training from-decision --decision reports\model_decisions\image_cls --task multiclass_classification --modality image --dataset-name datascape --manifest reports\checkpoints\split_manifest.csv --output reports\runs\specs\run1.json
+.\.venv\Scripts\python.exe -m src.shared_training from-decision --decision reports\model_decisions\image_cls --task multiclass_classification --modality image --dataset-name damage --manifest reports\checkpoints\split_manifest.csv --output reports\runs\specs\run1.json
 ```
 
 `from-decision` fills the model (the Stage 12 registry key, with the
@@ -53,7 +53,7 @@ it computes the SHA-256 of the manifest file.
 ```powershell
 .\.venv\Scripts\python.exe -m src.shared_training validate --spec reports\runs\specs\run1.json --models-dir models
 .\.venv\Scripts\python.exe -m src.shared_training init --spec reports\runs\specs\run1.json --runs-root artifacts\runs --models-dir models
-.\.venv\Scripts\python.exe -m src.shared_training check --run artifacts\runs\image\datascape\<run folder>
+.\.venv\Scripts\python.exe -m src.shared_training check --run artifacts\runs\image\damage\<run folder>
 ```
 
 ### Run folder
@@ -83,7 +83,7 @@ the same split on any machine, whatever the row order of the file.
 
 ```powershell
 .\.venv\Scripts\python.exe -m src.shared_training split --manifest data\manifest.csv --id-column image_id --policy stratified --label-column label --seed 42 --ratios 0.8,0.1,0.1 --output-dir reports\splits\v1
-.\.venv\Scripts\python.exe -m src.shared_training leakage --manifest datascape_classification_split_manifest_v2.csv --id-column image_id --group-column patient_id --label-column label
+.\.venv\Scripts\python.exe -m src.shared_training leakage --manifest classification_split_manifest_v2.csv --id-column image_id --group-column patient_id --label-column label
 ```
 
 ### Policies

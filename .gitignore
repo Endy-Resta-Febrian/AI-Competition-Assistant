@@ -76,14 +76,14 @@ reports/checkpoints/*
 !reports/checkpoints/*.md
 
 # Local experiment scripts and temporary maintenance scripts
-experiments/run_datascape_mobilenet_baseline_20261115_112226.py
-build_datascape_baseline_error_audit.py
+experiments/run_*_mobilenet_baseline_*.py
+build_*_baseline_error_audit.py
 align_project_docs.ps1
 apply_phase4_feature_profiler.ps1
 as pd
 
-# Local DAC competition configuration
-config/competitions/dac_2026.json
+# Local competition configurations
+config/competitions/*.json
 
 
 # Historical checkpoint snapshots
@@ -94,7 +94,6 @@ reports/checkpoints/*.backup_*.md
 
 # real-dataset tests: jangan commit data, cache, model, submission, log
 data/real/
-artifacts/arkavidia11/
 reports/real_data/
 *.pkl
 *.joblib

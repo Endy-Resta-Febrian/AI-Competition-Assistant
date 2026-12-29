@@ -99,12 +99,12 @@ def test_the_notebook_runs_from_top_to_bottom(tmp_path, monkeypatch, pairs):
 
 
 def test_the_task_2_notebook_is_made_by_the_generator():
-    path = REPO / "notebooks" / "arkavidia_task2.ipynb"
+    path = REPO / "notebooks" / "disaster_images.ipynb"
     info = {"data": "Fenomena", "sample": "sample_submission.csv", "columns": ("Id", "Phenomenon"),
             "files": ("pre.jpg", "post.jpg"), "count": 3180}
     info = z.describe(info, prompts=z.read_prompts(REPO / "config" / "zero_shot_disaster.json"))
     info["author"] = "asisten AI Claude, tanpa melihat citra lomba"
-    text = z.build(info, "ARKAVIDIA Task 2: jenis bencana dari pasangan citra udara", local=False)
+    text = z.build(info, "Jenis bencana dari pasangan citra udara", local=False)
     assert json.loads(path.read_text(encoding="utf-8")) == json.loads(text)
 
 

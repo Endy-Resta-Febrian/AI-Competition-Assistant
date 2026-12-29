@@ -8,7 +8,7 @@ import pandas as pd
 from src.cleaning.preprocessing import RegressionPreprocessor
 from src.competition.loader import load_competition_spec
 from src.competition.universal_workflow import UniversalCompetitionWorkflow
-from src.competition.workflow import DACCompetitionWorkflow
+from src.competition.workflow import AuditPriorityWorkflow
 from src.competition.workflow_contracts import WorkflowStatus
 from src.dataset.automatic_features import choose_features
 from src.dataset.csv_reader import read_dataset_csv, report_prefix
@@ -33,8 +33,8 @@ def _read_for_analysis(path, target, task_type):
     return dataframe
 
 
-def _is_dac(spec):
-    """The DAC flow has its own fixed rules; every other metric is general."""
+def _is_audit_priority(spec):
+    """The audit priority flow has its own fixed rules; every other metric is general."""
     metric = "".join(
         letter for letter in str(spec.evaluation_metric or "").lower()
         if letter.isalnum()
@@ -349,14 +349,14 @@ class DataCommandsMixin:
                 "Competition specification must be a JSON file."
             )
 
-        if not _is_dac(load_competition_spec(path)):
+        if not _is_audit_priority(load_competition_spec(path)):
             return self._run_general_competition(path)
 
-        print("\nStarting DAC competition workflow...")
-        result = DACCompetitionWorkflow(path).run()
+        print("\nStarting audit priority workflow...")
+        result = AuditPriorityWorkflow(path).run()
         final_result = result.final_evaluation_result
 
-        print("\n=== DAC WORKFLOW COMPLETED ===")
+        print("\n=== AUDIT PRIORITY WORKFLOW COMPLETED ===")
         print(f"Competition      : {result.spec.name}")
         print(f"Selected model   : {final_result.selected_model_name}")
         print(f"Training samples : {final_result.training_samples}")

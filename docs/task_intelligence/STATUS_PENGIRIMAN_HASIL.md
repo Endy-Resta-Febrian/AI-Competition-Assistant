@@ -1,4 +1,4 @@
-# Task Intelligence - ringkasan hasil pada ARKAVIDIA 11 Task 1
+# Task Intelligence - ringkasan hasil pada status pengiriman
 
 Dokumen ini hanya mencatat hasil yang sudah dijalankan di mesin pengguna. Data mentah, model, dan cache tidak ada di repo.
 

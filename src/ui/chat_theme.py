@@ -87,11 +87,11 @@ def _wrap_main(page_html):
 _HINTS = (
     ("data folder not found", "Folder data belum ditemukan",
      "Halaman ini membaca dataset dari sebuah folder. Mulai server dengan <code>--data D:\\folder\\data</code>, "
-     "contoh: <code>.venv\\Scripts\\python.exe -m src.ui.chat --data D:\\bebasajakatanya\\DATASCAPE</code>."),
+     "contoh: <code>.venv\\Scripts\\python.exe -m src.ui.chat --data D:\\kompetisi\\gambar</code>."),
     ("models folder not found", "Folder model belum ditemukan", "Mulai server dengan <code>--models FOLDER_MODEL</code>."),
     ("cannot read the graph", "Graph belum bisa dibaca",
      "Halaman ini membaca file <code>graph.json</code> di folder graph. Periksa folder yang diisi di <code>\"folders\": {\"graph\": ...}</code> pada config\\chat.json: "
-     "folder itu harus langsung berisi <code>graph.json</code> (contoh: <code>D:/bebasajakatanya/Graphify/uji1/graphify-out</code>). Bila file ada tapi tetap gagal, "
+     "folder itu harus langsung berisi <code>graph.json</code> (contoh: <code>D:/Graphify/uji1/graphify-out</code>). Bila file ada tapi tetap gagal, "
      "format graph-nya tidak dikenali halaman ini; periksa dengan <code>/read ...graph.json --lines 1-40</code> di chat."),
     ("not found", "Tidak ditemukan", "Item yang diminta tidak ada, atau folder sumbernya belum diberikan saat server dimulai "
                                     "(opsi <code>--data</code>, <code>--models</code>, <code>--runs</code>, <code>--registry</code>, <code>--graph</code>)."),

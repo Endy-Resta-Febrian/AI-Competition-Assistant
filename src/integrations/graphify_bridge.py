@@ -5,6 +5,7 @@ folder; folders that hold datasets/backups are refused as scan scope.
 """
 from __future__ import annotations
 
+import fnmatch
 import subprocess
 import time
 from pathlib import Path
@@ -35,7 +36,7 @@ def check_scope(scope: Path, cfg: dict) -> None:
         raise BridgeError(f"scope is not a folder: {scope}")
     blocked = {b.lower() for b in cfg["blocked_scope_parts"]}
     parts = {p.lower() for p in scope.parts[-3:]}
-    hit = sorted(parts & blocked)
+    hit = sorted(p for p in parts if any(fnmatch.fnmatchcase(p, b) for b in blocked))
     if hit:
         raise BridgeError(f"refusing to scan {scope}: it looks like data/backups/venv ({', '.join(hit)}). "
                           "Point --scope at source code, e.g. the src folder.")

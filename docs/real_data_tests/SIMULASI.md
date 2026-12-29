@@ -6,18 +6,18 @@ Percobaan pada dataset yang sudah punya skor Kaggle, dijalankan dengan asisten a
 
 ## Ringkasan
 
-| Dataset | Tugas | Metrik | Validasi terbaik | Leaderboard |
+| Tujuan | Tugas | Metrik | Validasi terbaik | Leaderboard |
 |---|---|---|---:|---:|
-| Titanic | dua kelas, tabel | Accuracy (lebih besar lebih baik) | 0,8417 (5 fold) | 0,77 |
-| House Prices | regresi, tabel | RMSLE (lebih kecil lebih baik) | 0,1284 (5 fold) | **0,12636** |
-| Spaceship Titanic | dua kelas, tabel | Accuracy | belum tercatat | **0,80547** |
-| ARKAVIDIA 11 Task 1 | 7 kelas, 9 tabel | Macro F1 | 0,6113 (satu holdout) | 0,5869 public / 0,5854 private |
+| Keselamatan penumpang kapal | dua kelas, tabel | Accuracy (lebih besar lebih baik) | 0,8417 (5 fold) | 0,77 |
+| Harga rumah | regresi, tabel | RMSLE (lebih kecil lebih baik) | 0,1284 (5 fold) | **0,12636** |
+| Perpindahan penumpang antariksa | dua kelas, tabel | Accuracy | belum tercatat | **0,80547** |
+| Status pengiriman | 7 kelas, 9 tabel | Macro F1 | 0,6113 (satu holdout) | 0,5869 public / 0,5854 private |
 
 ## Tabel dengan `/code`
 
 Skrip ditulis oleh OmniCoder di laptop (28 Desember 2026), lalu dijalankan lewat [`/code`](../code_command.md).
 
-### Titanic
+### Keselamatan penumpang kapal
 
 891 baris, accuracy rata-rata 5 fold.
 
@@ -28,7 +28,7 @@ Skrip ditulis oleh OmniCoder di laptop (28 Desember 2026), lalu dijalankan lewat
 
 Validasi sekitar 0,07 lebih tinggi daripada leaderboard. Datanya kecil, jadi kenaikan 0,01 di validasi belum tentu berarti.
 
-### House Prices
+### Harga rumah
 
 1.460 baris. Dua percobaan pertama memakai RMSE dalam satuan harga, sisanya RMSLE seperti di Kaggle.
 
@@ -45,7 +45,7 @@ Validasi sekitar 0,07 lebih tinggi daripada leaderboard. Datanya kecil, jadi ken
 - Percobaan 4 tidak menguji seleksi variabel, karena skripnya hanya berisi komentar tentang itu. Stepwise yang sebenarnya ditambahkan di PR 38 dan belum dicoba pada data ini.
 - Percobaan 6 lebih buruk, jadi hasil yang dipakai adalah percobaan 5 (75% LightGBM dan 25% Extra Trees).
 
-### Spaceship Titanic
+### Perpindahan penumpang antariksa
 
 | Percobaan | Leaderboard |
 |---|---:|
@@ -54,9 +54,9 @@ Validasi sekitar 0,07 lebih tinggi daripada leaderboard. Datanya kecil, jadi ken
 
 Skor validasinya tidak tercatat. Untuk percobaan kedua disarankan memecah `Cabin`, menghitung ukuran grup, dan menjumlahkan pengeluaran, tetapi skripnya tidak diperiksa.
 
-## ARKAVIDIA 11 Task 1
+## Status pengiriman
 
-1.243.617 baris train dan 362.245 baris test. Angka lengkapnya ada di [hasil Task 1](../task_intelligence/ARKAVIDIA11_TASK1_HASIL.md) dan [baseline tangan](ARKAVIDIA11_TASK1.md).
+1.243.617 baris train dan 362.245 baris test. Angka lengkapnya ada di [hasil status pengiriman](../task_intelligence/STATUS_PENGIRIMAN_HASIL.md) dan [baseline tangan](STATUS_PENGIRIMAN.md).
 
 | Percobaan | Validasi (Macro F1) | Leaderboard |
 |---|---:|---:|
@@ -67,11 +67,11 @@ Skor validasinya tidak tercatat. Untuk percobaan kedua disarankan memecah `Cabin
 
 ## Yang dipelajari
 
-1. Skor yang terlalu bagus biasanya kebocoran. RMSE 0,0136 di House Prices datang dari target yang ikut menjadi fitur.
-2. Validasi bisa meleset ke dua arah: Titanic 0,07 dan ARKAVIDIA Task 1 0,02 terlalu optimistis, sedangkan House Prices sedikit lebih baik di leaderboard.
-3. Memperbaiki rumus fitur lebih membantu daripada menambah fitur (House Prices percobaan 5 dan 6).
-4. Baca skrip buatan model kecil sebelum memercayai hasilnya (House Prices percobaan 4).
+1. Skor yang terlalu bagus biasanya kebocoran. RMSE 0,0136 di data harga rumah datang dari target yang ikut menjadi fitur.
+2. Validasi bisa meleset ke dua arah: keselamatan penumpang 0,07 dan status pengiriman 0,02 terlalu optimistis, sedangkan harga rumah sedikit lebih baik di leaderboard.
+3. Memperbaiki rumus fitur lebih membantu daripada menambah fitur (harga rumah, percobaan 5 dan 6).
+4. Baca skrip buatan model kecil sebelum memercayai hasilnya (harga rumah, percobaan 4).
 
 ## Menambah catatan
 
-Tambahkan dataset setelah skor Kaggle-nya ada. Tulis dataset, metrik, cara validasi, skor validasi, dan skor leaderboard. Tabel [run log](../run_log/README.md) menyimpan skor validasi secara otomatis. Jangan masukkan baris data, gambar, atau file submission.
+Tambahkan dataset setelah skor Kaggle-nya ada. Tulis tujuan kompetisinya, bukan namanya, lalu metrik, cara validasi, skor validasi, dan skor leaderboard. Tabel [run log](../run_log/README.md) menyimpan skor validasi secara otomatis. Jangan masukkan baris data, gambar, atau file submission.

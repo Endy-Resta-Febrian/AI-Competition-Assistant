@@ -1,6 +1,6 @@
 # Phase 20.2: vault of your own artifacts
 
-`/quit` (and `/vault now`) also scans `artifacts/vision`, `artifacts/arkavidia11` and `artifacts/submissions` and writes one Obsidian
+`/quit` (and `/vault now`) also scans `artifacts/vision`, `artifacts/shipment_status`, `artifacts/*/task*` and `artifacts/submissions` and writes one Obsidian
 note per folder into its own vault (`artifact_vault_dir`, default `<vault_dir parent>\aica-artifacts`) plus `Artifacts Index.md`
 with a run comparison table. No Stage 15 registry is needed.
 

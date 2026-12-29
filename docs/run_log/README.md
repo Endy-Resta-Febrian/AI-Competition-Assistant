@@ -28,7 +28,7 @@ training dan prediksi berikut tercatat sendiri:
 * `src.vision.fold_finetune`, `classification_baseline`, `panoptic_finetune`, `zero_shot_pairs`
 * `src.nlp.fold_finetune`, `few_shot_cipher`, `text_pipeline`
 * `src.audio.audio_pipeline`, `src.video.video_pipeline`, `src.multimodal.multimodal_pipeline`
-* `src.pretrained`, `src.dataslayer`, `src.task_intelligence`, `src.shared_training`
+* `src.pretrained`, `src.exam_cheating`, `src.task_intelligence`, `src.shared_training`
 * di terminal asisten: `/code`, `/task`, `/multimodal`, `/shared-training`, `/regression`, `/competition`,
   `/technical-evaluation`, `/dataset-intelligence`, `/eda`, `/inspect`
 

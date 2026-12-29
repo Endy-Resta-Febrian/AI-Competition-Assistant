@@ -1,4 +1,4 @@
-"""DATASLAYER pipeline on synthetic data (no real competition data)."""
+"""Exam cheating pipeline on synthetic data (no real competition data)."""
 import contextlib
 import io
 import json
@@ -11,8 +11,8 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 
-from src.dataslayer import clip, features, frames, model, pose, submission, videos
-from src.dataslayer.__main__ import main
+from src.exam_cheating import clip, features, frames, model, pose, submission, videos
+from src.exam_cheating.__main__ import folder, main
 
 try:
     import cv2
@@ -284,7 +284,7 @@ class PipelineTest(unittest.TestCase):
 
     def write(self, work, split, names):
         folders = {k: work / (v if split == "train" else f"{v}_test") for k, v in
-                   {"frames": "dataslayer_frames", "pose": "dataslayer_pose_rapat", "clip": "dataslayer_clip"}.items()}
+                   {"frames": "exam_frames", "pose": "exam_pose_rapat", "clip": "exam_clip"}.items()}
         rows, vectors = [], []
         for name, cheat in names:
             path = Path("r") / name
@@ -347,6 +347,20 @@ class PipelineTest(unittest.TestCase):
             self.assertEqual(table["label"].tolist()[1:], [1, 0, 1])
             self.assertEqual(self.run_main(*command)[0], 2)         # never overwrites
 
+    def test_a_set_with_another_name_is_found(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "video_frames").mkdir()                             # not a pose set, so not used
+            self.assertEqual(folder(work, "frames", "train").name, "exam_frames")
+            (work / "older_pose_rapat").mkdir()
+            self.assertEqual([folder(work, "pose", "test").name, folder(work, "frames", "train").name],
+                             ["older_pose_rapat_test", "older_frames"])
+            (work / "other_pose_rapat_test").mkdir()                    # two sets: do not guess
+            self.assertEqual(folder(work, "clip", "train").name, "exam_clip")
+            (work / "other_pose_rapat_test").rmdir()
+            (work / "exam_frames").mkdir()
+            self.assertEqual(folder(work, "pose", "train").name, "exam_pose_rapat")
+
     def test_sequences(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -359,7 +373,7 @@ class PipelineTest(unittest.TestCase):
             self.assertEqual(code, 0, text)
             rows = [videos.describe(tmp / "test" / n, tmp / "test", "test") for n in
                     ("test_seq_00001", "test_seq_00002", "test_seq_00003")]
-            folder = work / "dataslayer_pose_rapat_test"
+            folder = work / "exam_pose_rapat_test"
             folder.mkdir()
             for row, look in zip(rows, (range(5, 12), (), range(20, 26))):
                 row.update(status="ok", file_npy=row["video"] + ".npy")
@@ -370,8 +384,8 @@ class PipelineTest(unittest.TestCase):
             predict = ("--output", tmp / "out.csv", "--sample", sample, "--labels", "cheat=1,normal=0")
 
             # only the pose block, so the test does not depend on which block wins
-            (work / "dataslayer_frames").rename(tmp / "aside")
-            (work / "dataslayer_clip").rename(tmp / "aside2")
+            (work / "exam_frames").rename(tmp / "aside")
+            (work / "exam_clip").rename(tmp / "aside2")
             with mock.patch.object(model, "REPEATS", 1):
                 self.assertEqual(self.run_main("--work", work, "train", "--output", tmp / "seconds")[0], 0)
                 code, text = self.run_main("--work", work, "train", "--output", tmp / "clip", "--for-sequences")

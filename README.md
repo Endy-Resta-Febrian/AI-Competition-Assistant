@@ -134,7 +134,7 @@ Text you write under `## My notes` in `aica-artifacts` and `aica-knowledge` is n
 
 ## Results on real data
 
-**ARKAVIDIA 11 Task 1:** seven classes, nine related tables, 1.24 million training rows, scored by Macro F1.
+**Shipment status prediction:** seven classes, nine related tables, 1.24 million training rows, scored by Macro F1.
 
 | Model | Internal validation | Leaderboard (public / private) |
 |---|---:|---:|
@@ -144,19 +144,19 @@ Text you write under `## My notes` in `aica-artifacts` and `aica-knowledge` is n
 
 Internal validation is about 0.02 higher than the leaderboard, so treat the single holdout as optimistic. The `cv` command was added to give a more honest 5-fold estimate, but no full-data `cv` result has been recorded yet. The generated `core-3` notebook reproduced the original submission exactly (same SHA-256) without retraining.
 
-**Kaggle practice competitions.** Validation is the internal score, and a dash means that it was not recorded.
+**Practice competitions on Kaggle.** Validation is the internal score, and a dash means that it was not recorded.
 
-| Competition | Task and metric | Validation | Leaderboard |
+| Goal | Task and metric | Validation | Leaderboard |
 |---|---|---:|---:|
-| House Prices, with `/code` | Regression, RMSLE (lower is better) | 0.1284 | **0.12636** |
-| Spaceship Titanic, with `/code` | Two classes, accuracy | - | **0.80547** |
-| Titanic, with `/code` | Two classes, accuracy | 0.8417 | 0.77 |
+| House price prediction, with `/code` | Regression, RMSLE (lower is better) | 0.1284 | **0.12636** |
+| Space passenger transport, with `/code` | Two classes, accuracy | - | **0.80547** |
+| Ship passenger survival, with `/code` | Two classes, accuracy | 0.8417 | 0.77 |
 
 The validation scores are 5-fold averages.
 
 The [simulation log](docs/real_data_tests/SIMULASI.md) (in Indonesian) lists the recorded trials, including failed ones.
 
-Details: [Task 1 results](docs/task_intelligence/ARKAVIDIA11_TASK1_HASIL.md) and [real-data tests](docs/real_data_tests/README.md).
+Details: [Shipment status results](docs/task_intelligence/STATUS_PENGIRIMAN_HASIL.md) and [real-data tests](docs/real_data_tests/README.md).
 
 ## Project status
 
@@ -167,7 +167,7 @@ All 18 stages are READY. The [roadmap](docs/ROADMAP.md) lists them with their te
 | Phase 19: Task Intelligence | Used on one real competition task. Next: a recorded full-data `cv` score. |
 | Chat page, model switching, `/vision`, `/reason`, `/auto` | Installed |
 | Phase 20: Obsidian and Graphify | Installed and checked on the project machine |
-| Pretrained models for images, video and text; notebooks for ARKAVIDIA tasks 2 to 4 and DAC 2026 | Merged; no leaderboard score recorded yet |
+| Pretrained models for images, video and text; notebooks for disaster images, cipher machines, panoptic segmentation and claim audits | Merged; no leaderboard score recorded yet |
 | Run log, terminal view, `/code` | Merged; tested on Linux and Windows by GitHub |
 
 The last full run on GitHub passed 3,237 tests with 12 skipped (Linux, 2026-12-27). The last recorded full run on the project machine (Windows) passed 2,738 with 10 skipped on 2026-12-18.
@@ -202,7 +202,7 @@ AI-Competition-Assistant/
 |-- docs/                       documentation, roadmap, checkpoints
 |-- experiments/                early regression experiments
 |-- reports/checkpoints/        Phase 04 and 05 checkpoints
-|-- scripts/arkavidia11/        hand-written Task 1 baseline
+|-- scripts/shipment_status/    hand-written multi-table baseline
 |-- src/
 |   |-- main.py                 terminal entry point
 |   |-- orchestrator/ router/ agent/ core/        assistant, model clients, tools
@@ -211,7 +211,7 @@ AI-Competition-Assistant/
 |   |-- competition/ technical_evaluation/        competition specs and checks
 |   |-- vision/ nlp/ audio/ video/ multimodal/    one package per modality
 |   |-- pretrained/ media_common/                 Hugging Face features, shared media code
-|   |-- dataslayer/              exam video competition: features, training, submission
+|   |-- exam_cheating/           exam video competition: features, training, submission
 |   |-- model_discovery/ model_recommendation/ model_installation/
 |   |-- shared_training/ prediction_submission/ experiment_management/ notebook/
 |   |-- knowledge_management/ integrations/       vaults, Obsidian, Graphify
@@ -220,7 +220,7 @@ AI-Competition-Assistant/
 |   |-- cross_testing/ ui/                        test matrix, web pages, chat
 |   |-- tui/                     full-screen terminal view and its graph
 |   `-- task_intelligence/                        multi-table competitions
-|-- notebooks/                  standalone notebooks for ARKAVIDIA tasks 2 to 4 and DAC 2026
+|-- notebooks/                  standalone notebooks for disaster images, cipher machines, panoptic segmentation and claim audits
 |-- tests/
 |-- requirements.txt
 `-- requirements-vision-cu130.txt

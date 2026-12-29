@@ -3,8 +3,8 @@ from pathlib import Path, PurePosixPath
 
 import pandas as pd
 
-from src.dataslayer.model import NEGATIVE, POSITIVE
-from src.dataslayer.videos import video_key
+from src.exam_cheating.model import NEGATIVE, POSITIVE
+from src.exam_cheating.videos import video_key
 
 
 def match_ids(ids, videos):

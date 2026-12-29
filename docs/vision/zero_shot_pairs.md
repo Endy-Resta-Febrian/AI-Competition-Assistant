@@ -13,7 +13,7 @@ python -m src.vision.zero_shot_pairs combine --runs runs\text --sample sample_su
 
 - `text` (SigLIP 2) needs a GPU for a reasonable time. `--no-tiles` is five times faster; `--batch-size 4` needs less memory.
 - No language model is asked for labels; many competitions forbid that.
-- [`notebooks/arkavidia_task2.ipynb`](../../notebooks/arkavidia_task2.ipynb) does the same with two models, in one
+- [`notebooks/disaster_images.ipynb`](../../notebooks/disaster_images.ipynb) does the same with two models, in one
   notebook that needs nothing from this repository. `/notebook FOLDER` in the chat page, or `python -m src.notebook images`,
   writes such a notebook for other pictures without labels.
 - `combine` takes one run or several with different `--model`. It averages them and then lets the pairs with a clear answer correct pairs

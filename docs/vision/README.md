@@ -170,7 +170,7 @@ python -m src.vision.panoptic_finetune predict --run runs\task4 --images test\im
 python -m src.vision.panoptic check --submission submission.csv --sample sample_submission.csv --images test\images --categories 1 2 3 4 --stuff 1
 ```
 
-Needs `transformers`. `notebooks/arkavidia_task4.ipynb` runs the same steps for ARKAVIDIA task 4.
+Needs `transformers`. `notebooks/panoptic_segmentation.ipynb` runs the same steps in a notebook.
 
 - The annotation has one row per image with a JSON list in `segments`, or one row per segment with `category_id` and `segmentation`. Only uncompressed COCO RLE is read.
 - The model gives a class per pixel. A stuff class is one segment per image; every separate part of a thing class is its own segment. Touching objects of one class become one segment. `inspect` prints the best PQ this allows on the training annotation; when it is far below 1, an instance model such as Mask2Former fits better, and that is not implemented.
@@ -205,7 +205,7 @@ These tests validate execution, checkpointing, inference, evaluation, and report
 
 The full project regression at closeout passed 1,203 tests (see section 12).
 
-## 9. Provisional DATASCAPE Baseline
+## 9. Provisional Damage Classification Baseline
 
 A provisional MobileNetV3-Small scratch experiment recorded:
 

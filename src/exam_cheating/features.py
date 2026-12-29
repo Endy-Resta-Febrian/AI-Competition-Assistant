@@ -12,10 +12,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.dataslayer import clip as clip_step
-from src.dataslayer import frames as frames_step
-from src.dataslayer import pose as pose_step
-from src.dataslayer.videos import VIDEO, spread, video_key
+from src.exam_cheating import clip as clip_step
+from src.exam_cheating import frames as frames_step
+from src.exam_cheating import pose as pose_step
+from src.exam_cheating.videos import VIDEO, spread, video_key
 
 NOSE, L_EAR, R_EAR, L_SH, R_SH, L_EL, R_EL, L_WR, R_WR, L_HIP, R_HIP = 0, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24
 DT = 1.0 / pose_step.SAMPLE_FPS     # seconds per pose step

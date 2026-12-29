@@ -1,6 +1,6 @@
 """Phase 18.32: extra notes for a context file, kept in a SEPARATE file next to it.
 
-``/catatan "teks" [--ke NOMOR_ATAU_NAMA]`` (or a plain sentence such as: tambahkan teks ini ke konteks DATASCAPE "...")
+``/catatan "teks" [--ke NOMOR_ATAU_NAMA]`` (or a plain sentence such as: tambahkan teks ini ke konteks lomba-gambar "...")
 appends the text to ``<context name>.catatan.md`` after a confirmation card. The context file itself is never changed. Whoever reads the
 context (the agent and /classify) gets the notes FIRST, then the file, so a long context file cannot cut the notes off.
 Delete the ``.catatan.md`` file by hand to remove the notes; the chat never deletes.
@@ -23,7 +23,7 @@ _NATURAL = re.compile(r"\b(?:tambah(?:kan)?|catat(?:kan)?)\b.*?\bkonteks\s+(?P<n
 
 
 def parse_natural(text):
-    """(name, note) from a sentence like: hei, tambahkan teks ini ke dalam konteks DATASCAPE "..."; else None."""
+    """(name, note) from a sentence like: hei, tambahkan teks ini ke dalam konteks lomba-gambar "..."; else None."""
     match = _NATURAL.search(text or "")
     return (match.group("name"), match.group("text").strip()) if match else None
 

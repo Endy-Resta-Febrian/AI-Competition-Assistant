@@ -1,7 +1,7 @@
-# ARKAVIDIA 11 - Task 1: status penanganan pengiriman
+# Status penanganan pengiriman
 
 > Dokumen ini mencatat baseline tangan yang pertama (v1 dan v2, sampel 50 ribu). Hasil data penuh dan leaderboard ada di
-> [ringkasan hasil Task 1](../task_intelligence/ARKAVIDIA11_TASK1_HASIL.md).
+> [ringkasan hasil data penuh](../task_intelligence/STATUS_PENGIRIMAN_HASIL.md).
 
 ## Soal (ringkas dari konteks tugas)
 - Klasifikasi 7 kelas `status_penanganan`: normal, konfirmasi_alamat, tertunda_operasional, gagal_antar_awal, retur_pengirim, rusak_perjalanan, klaim_hilang.
@@ -13,7 +13,7 @@
 Kunci join: `shipment_id` (scan_events, route_segments, invoices), `customer_id`, `courier_id`, `hub_id`, `package_id`, `promo_id`.
 Tabel anak (train / test): scan_events 6,8 jt / 2,0 jt baris; route_segments 2,2 jt / 0,64 jt; invoices 1,47 jt / 0,43 jt.
 
-## Metode (`scripts\arkavidia11\task1_baseline.py`, v2)
+## Metode (`scripts\shipment_status\baseline.py`, v2)
 1. Gabung customers, couriers, hubs, service_packages, promotions ke shipments.
 2. Rangkum scan_events, route_segments, invoices per `shipment_id`: jumlah, mean/sum/max/min/std, nilai terakhir, hitungan tiap kategori, jumlah ID unik. Agregasi per blok shipment (RAM stabil).
 3. Fitur turunan: frekuensi ID, berat/volume, jarak rute vs jarak, jam rute vs estimasi hari.

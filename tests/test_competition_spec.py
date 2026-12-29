@@ -52,7 +52,7 @@ class TestCompetitionSpec(unittest.TestCase):
 
     def test_to_dict_preserves_nested_data(self):
         spec = CompetitionSpec(
-            name="DAC 2026",
+            name="Claim audit",
             evaluation_metric="NormalizedRecall@5%",
             metric_direction="maximize",
             audit_fraction=0.05,
@@ -66,7 +66,7 @@ class TestCompetitionSpec(unittest.TestCase):
             )],
         )
         result = spec.to_dict()
-        self.assertEqual(result["name"], "DAC 2026")
+        self.assertEqual(result["name"], "Claim audit")
         self.assertEqual(result["dataset"]["target_column"], "label")
         self.assertEqual(result["issues"][0]["category"],
                          "data_dictionary_conflict")
@@ -74,7 +74,7 @@ class TestCompetitionSpec(unittest.TestCase):
 
     def test_from_dict_reconstructs_nested_objects(self):
         original = CompetitionSpec(
-            name="DAC 2026",
+            name="Claim audit",
             dataset=DatasetMapping(
                 train_path="train.csv", target_column="label"
             ),
@@ -152,9 +152,9 @@ class TestCompetitionSpec(unittest.TestCase):
                 self.assertTrue(any("audit_fraction" in e
                                     for e in spec.validate()))
 
-    def test_dac_evaluation_configuration_is_valid(self):
+    def test_audit_evaluation_configuration_is_valid(self):
         spec = CompetitionSpec(
-            name="DAC 2026",
+            name="Claim audit",
             target_column="label",
             id_column="claim_id",
             evaluation_metric="NormalizedRecall@5%",

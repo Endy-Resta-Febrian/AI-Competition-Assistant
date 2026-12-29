@@ -310,7 +310,7 @@ class KitTests(Folder):
         self.assertIn("future_price", kept._problem.features.columns)
 
     def test_the_answer_never_becomes_a_feature(self):
-        """House Prices: a new log column was the target, and the price itself stayed in as a feature."""
+        """A new log column was the target, and the price itself stayed in as a feature."""
         frame = table().drop(columns="label")
         test = table(40, seed=1, target=False).drop(columns="price")
         self.configure(tables=self.write(train=frame, test=test, sample_submission=test[["id"]].assign(price=0.0)),

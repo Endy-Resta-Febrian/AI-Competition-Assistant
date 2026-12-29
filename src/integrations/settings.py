@@ -13,7 +13,7 @@ DEFAULTS = {
     "graphify_repo_path": "",       # optional: a clone of Graphify-Labs/graphify, for reading only
     "graphify_out_root": "",        # where new graph/vault folders are created
     "min_free_gb": 3.0,
-    "blocked_scope_parts": ["data", "task-1-datavidia", "datavidia", "artifacts", "backups", "uploads", ".git", "venv"],
+    "blocked_scope_parts": ["data", "task-*", "artifacts", "backups", "uploads", ".git", "venv"],
 }
 
 

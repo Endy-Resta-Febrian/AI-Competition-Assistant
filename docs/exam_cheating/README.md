@@ -1,17 +1,17 @@
-# DATASLAYER: cheating detection from exam videos
+# Cheating detection from exam videos
 
-`src/dataslayer` turns the competition videos into features, compares models **per subject** and writes a submission. Videos, extracted arrays and models stay in ignored folders (`data/processed/`, `artifacts/`); never commit them.
+`src/exam_cheating` turns the competition videos into features, compares models **per subject** and writes a submission. Videos, extracted arrays and models stay in ignored folders (`data/processed/`, `artifacts/`); never commit them.
 
-| Step | Command (`python -m src.dataslayer ...`) | Output in `data/processed` |
+| Step | Command (`python -m src.exam_cheating ...`) | Output in `data/processed` |
 |---|---|---|
-| 1 | `pose --split train --root <train>` (with `.venv_pose`) | `dataslayer_pose_rapat`, and the arrays of `dataslayer_frames` |
-| 2 | `frames --split train --root <train>` | `dataslayer_frames` with its index |
-| 3, optional | `clip --split train` | `dataslayer_clip` |
-| 4 | `train --output artifacts/dataslayer/<name>` | model, `report.txt`, `oof_predictions.csv` |
+| 1 | `pose --split train --root <train>` (with `.venv_pose`) | `exam_pose_rapat`, and the arrays of `exam_frames` |
+| 2 | `frames --split train --root <train>` | `exam_frames` with its index |
+| 3, optional | `clip --split train` | `exam_clip` |
+| 4 | `train --output artifacts/exam_cheating/<name>` | model, `report.txt`, `oof_predictions.csv` |
 | 5 | `pose`, `frames` (and `clip` if the model uses it) with `--split test --root <test>` | the same names with `_test` |
 | 6 | `predict --model <name> --output <file.csv>` | submission |
 
-Steps 1 to 3 keep finished files, so they can be stopped and continued. The folders and file names match the first DATASLAYER scripts: arrays that were already extracted are used as they are.
+Steps 1 to 3 keep finished files, so they can be stopped and continued. The folders and file names match the first scripts. If the work folder already holds a set under another name (`<name>_pose_rapat`), that set is used as it is.
 
 ## Speed
 
@@ -20,7 +20,7 @@ Steps 1 to 3 keep finished files, so they can be stopped and continued. The fold
 
 ## Turned videos
 
-Phones store a turned video as it was filmed, with a flag that says how to show it. Older versions of the `pose` step ignored that flag, so people were seen sideways or upside down. Poses extracted before this was fixed stay as they are, because finished files are kept. If some videos carry the flag, rename `dataslayer_pose_rapat` (and `dataslayer_pose_rapat_test`), run `pose` again and train again. Folders of pictures are not affected.
+Phones store a turned video as it was filmed, with a flag that says how to show it. Older versions of the `pose` step ignored that flag, so people were seen sideways or upside down. Poses extracted before this was fixed stay as they are, because finished files are kept. If some videos carry the flag, rename `exam_pose_rapat` (and `exam_pose_rapat_test`), run `pose` again and train again. Folders of pictures are not affected.
 
 ## Environments
 
@@ -44,7 +44,7 @@ Step 3 needs `transformers` in `.venv` and downloads a pretrained CLIP model. Ch
 A folder of pictures has no frame rate and does not tell the camera view. A model that measures seconds, such as "looks away for 1.5 s", cannot be used on it, so `predict` stops with a message. Train with `--for-sequences` instead:
 
 ```powershell
-python -m src.dataslayer train --output artifacts/dataslayer/<name> --for-sequences
+python -m src.exam_cheating train --output artifacts/exam_cheating/<name> --for-sequences
 ```
 
 Every clip then keeps 16 pose steps spread over its length, time is measured as a share of the clip, and the camera view is left out. The arrays of steps 1 to 3 are used as they are; only step 4 runs again. The report shows what this costs on unseen subjects.

@@ -62,8 +62,8 @@ def statuses(decision):
 
 class LoadPolicyTests(unittest.TestCase):
     def test_template_is_all_unknown(self):
-        template = policy_template({"name": "DAC 2026"})
-        self.assertEqual(template["competition"], "DAC 2026")
+        template = policy_template({"name": "Claim audit"})
+        self.assertEqual(template["competition"], "Claim audit")
         self.assertFalse(template["verified_by_user"])
         policy = policy_from_dict(template)
         decision = evaluate_model(hub(), policy)

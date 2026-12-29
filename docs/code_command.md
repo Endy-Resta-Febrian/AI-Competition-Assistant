@@ -166,7 +166,7 @@ Sebutkan di permintaan, misalnya "pakai stepwise", "forward selection", atau "ba
 
 ## Skor dari log target
 
-Untuk lomba yang menilai RMSE dari log harga, misalnya House Prices, minta "metrik rmsle":
+Untuk lomba yang menilai RMSE dari log harga, misalnya prediksi harga rumah, minta "metrik rmsle":
 
 ```
 /code --train train.csv --test test.csv --sample-submission sample_submission.csv --target SalePrice Buat submission dengan metrik rmsle

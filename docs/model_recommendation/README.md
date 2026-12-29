@@ -115,7 +115,7 @@ Output (new or empty folder): `model_recommendation.json` and
 
 ```powershell
 # 1. Stage 10 report (needs a verified policy file to clear any model)
-.\.venv\Scripts\python.exe -m src.model_discovery report --modality image --task classification --num-samples 1200 --policy config\competitions\dac_2026.model_policy.json --output-dir reports\model_discovery\image_cls
+.\.venv\Scripts\python.exe -m src.model_discovery report --modality image --task classification --num-samples 1200 --policy config\competitions\audit_priority.model_policy.json --output-dir reports\model_discovery\image_cls
 # 2. recommendation (offline)
 .\.venv\Scripts\python.exe -m src.model_recommendation recommend --report reports\model_discovery\image_cls
 .\.venv\Scripts\python.exe -m src.model_recommendation recommend --report reports\model_discovery\image_cls --objective speed --mode finetune_head --output-dir reports\model_recommendation\image_cls
@@ -426,7 +426,7 @@ The decision stays your own explicit step (`decide`, Phase 11.5).
 Nothing is chosen, downloaded, or installed by `report`.
 
 ```powershell
-.\.venv\Scripts\python.exe -m src.model_recommendation report --modality image --task classification --num-samples 1200 --policy config\competitions\dac_2026.model_policy.json --target-mode finetune_full --evidence-root artifacts --output-dir reports\stage11\image_cls
+.\.venv\Scripts\python.exe -m src.model_recommendation report --modality image --task classification --num-samples 1200 --policy config\competitions\audit_priority.model_policy.json --target-mode finetune_full --evidence-root artifacts --output-dir reports\stage11\image_cls
 # or from an existing Stage 10 report
 .\.venv\Scripts\python.exe -m src.model_recommendation report --from-discovery-report reports\model_discovery\image_cls --output-dir reports\stage11\image_cls_2
 ```

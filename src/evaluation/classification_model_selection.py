@@ -19,7 +19,7 @@ class ClassificationModelSelectionResult:
 
 class ClassificationModelSelector:
     """
-    Select a binary classification model using the DAC ranking policy.
+    Select a binary classification model using the audit priority ranking policy.
 
     Selection uses validation metrics only. This class does not train
     models, predict on test data, or access test labels.
@@ -51,7 +51,7 @@ class ClassificationModelSelector:
     def select(self, comparison_result):
         if getattr(comparison_result, "task_type", None) != "binary":
             raise ValueError(
-                "DAC model selection hanya mendukung klasifikasi biner."
+                "Pemilihan model prioritas audit hanya mendukung klasifikasi biner."
             )
 
         table = getattr(

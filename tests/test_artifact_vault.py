@@ -88,11 +88,11 @@ def test_refresh_all_through_config(tmp_path, capsys):
 def test_short_names_links_and_legacy_migration(tmp_path):
     root = make_artifacts(tmp_path)
     for n in ("run_a", "run_b"):
-        d = root / "artifacts" / "arkavidia11" / "task1" / n
+        d = root / "artifacts" / "shipment_status" / n
         d.mkdir(parents=True)
         (d / "metrics.json").write_text(json.dumps({"score": 1}))
     vault = tmp_path / "v"
-    roots = ["artifacts/arkavidia11", "artifacts/vision"]
+    roots = ["artifacts/shipment_status", "artifacts/vision"]
     avt.refresh_artifacts(root, vault, roots)
     names = sorted(p.stem for p in (vault / "Artifacts").glob("*.md"))
     assert "run_a" in names and "run_b" in names and all("__" not in n for n in names)
@@ -100,9 +100,19 @@ def test_short_names_links_and_legacy_migration(tmp_path):
     assert "Next: [[run_b|run_b]]" in text_a and "Index: [[Artifacts Index]]" in text_a
     assert "Previous: [[run_a|run_a]]" in (vault / "Artifacts" / "run_b.md").read_text()
     # legacy full-path notes: pristine one is removed, one with my text is kept
-    legacy_ok = vault / "Artifacts" / "artifacts__arkavidia11__task1__run_a.md"
+    legacy_ok = vault / "Artifacts" / "artifacts__shipment_status__run_a.md"
     legacy_ok.write_text("x\n<!-- aica:managed:start -->\nold\n<!-- aica:managed:end -->\n\n## My notes\n\n")
-    legacy_mine = vault / "Artifacts" / "artifacts__arkavidia11__task1__run_b.md"
+    legacy_mine = vault / "Artifacts" / "artifacts__shipment_status__run_b.md"
     legacy_mine.write_text("x\n<!-- aica:managed:start -->\nold\n<!-- aica:managed:end -->\n\n## My notes\nmy text\n")
     res = avt.refresh_artifacts(root, vault, roots)
     assert not legacy_ok.exists() and legacy_mine.exists() and res["legacy_removed"] == 1
+
+
+def test_a_root_with_a_wildcard(tmp_path):
+    for name in ("comp/task1/run_c", "comp/other/run_d"):
+        d = tmp_path / "artifacts" / name
+        d.mkdir(parents=True)
+        (d / "metrics.json").write_text(json.dumps({"score": 1}))
+    avt.refresh_artifacts(tmp_path, tmp_path / "v", ["artifacts/*/task*", "artifacts/none"])
+    names = {p.stem for p in (tmp_path / "v" / "Artifacts").glob("*.md")}
+    assert "run_c" in names and "run_d" not in names

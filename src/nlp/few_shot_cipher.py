@@ -3,7 +3,7 @@
     python -m src.nlp.few_shot_cipher train --train train.csv --output runs/cipher
     python -m src.nlp.few_shot_cipher predict --run runs/cipher --train train.csv --test test.csv --sample sample_submission.csv --output submission.csv
 
-Made for ARKAVIDIA task 3. Every ``task_id`` is one machine with its own rules, so
+Every ``task_id`` is one machine with its own rules, so
 the rules cannot be stored in the weights. A small Transformer, trained from
 scratch, reads the examples of a machine and continues them:
 

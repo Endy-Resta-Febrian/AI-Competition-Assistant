@@ -23,7 +23,7 @@ print(result.status, result.submission_path, result.errors)
 
 Dari terminal: `/competition config/competitions/lomba.json`. Spesifikasi
 klasifikasi dengan metrik `normalized_recall_at_k` (atau tanpa metrik) memakai
-alur DAC 2026; metrik lain memakai alur umum ini.
+alur prioritas audit; metrik lain memakai alur umum ini.
 
 Jenisnya ditentukan dari metrik dan `positive_label`. Untuk menyatakannya secara
 eksplisit, isi `metadata.classification_type` dengan `"binary"` atau
@@ -81,10 +81,10 @@ Kolom yang menyalin target sebaiknya dikeluarkan lewat `excluded_columns`; alasa
 di `potential_leakage` membukanya kalau kolom itu memang sah. Kolom di `excluded_columns` boleh tetap
 ada di file test, tetapi jangan ditulis juga di daftar fitur atau `feature_roles`.
 
-## DAC 2026
+## Prioritas audit klaim
 
-`notebooks/dac_2026.ipynb` berdiri sendiri dan hanya memakai data panitia. Isinya
+`notebooks/audit_priority.ipynb` berdiri sendiri dan hanya memakai data panitia. Isinya
 pemeriksaan data, LightGBM dengan validasi 5 fold (klaim dengan profil sama
 selalu satu fold), kalibrasi, kapasitas audit 3/5/7%, porsi klaim sah yang ikut
 diaudit per kelompok, dan `submission.csv`. Tabel dan gambar untuk laporan
-ditulis ke `runs/dac_2026`. Skor luar-fold: NormalizedRecall@5% 0,970.
+ditulis ke `runs/audit_priority`. Skor luar-fold: NormalizedRecall@5% 0,970.

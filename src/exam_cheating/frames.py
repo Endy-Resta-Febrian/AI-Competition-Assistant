@@ -5,7 +5,7 @@ video, and only what is missing is decoded here.
 """
 from pathlib import Path
 
-from src.dataslayer.videos import extract_arrays, pictures, spread
+from src.exam_cheating.videos import extract_arrays, pictures, spread
 
 NUM_FRAMES = 16
 SIZE = (180, 320)          # 16:9, so no black bars

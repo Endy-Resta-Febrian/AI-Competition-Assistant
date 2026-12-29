@@ -19,7 +19,7 @@ Status: DRAFT (becomes final when the full regression passes on the project mach
 
 - Container run: the 38 new tests pass; agent/orchestrator/UI tests that could
   be imported in the container pass.
-- ARKAVIDIA 11 Task 1 data map and builder results: see
+- Shipment status data map and builder results: see
   `docs/task_intelligence/README.md`.
 
 ## Not yet verified

@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / "docs" / "MODELS.md"
 # Files that name the pretrained models they load, as "owner/model".
 SOURCES = ("src/pretrained/models.py", "src/vision/fold_finetune.py", "src/vision/panoptic_finetune.py",
-           "src/vision/zero_shot_pairs.py", "src/notebook/zero_shot_images.py", "src/dataslayer/clip.py")
+           "src/vision/zero_shot_pairs.py", "src/notebook/zero_shot_images.py", "src/exam_cheating/clip.py")
 OWNERS = "BiliSakura|LazarusNLP|facebook|google|indobenchmark|indolem|nvidia|openai|openmmlab"
 
 

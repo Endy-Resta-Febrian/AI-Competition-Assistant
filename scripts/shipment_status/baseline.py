@@ -1,4 +1,4 @@
-"""ARKAVIDIA 11 Task 1 - multi-table features + LightGBM baseline (Macro F1). v2
+"""Shipment status - multi-table features + LightGBM baseline (Macro F1). v2
 
 Langkah:
   features : gabungkan 9 tabel per shipment_id -> cache fitur (pickle)
@@ -7,7 +7,7 @@ Langkah:
   predict  : model -> submission.csv (urutan shipment_id = sample_submission)
 
 Pemakaian:
-  python task1_baseline.py --data data/real/arkavidia11/task1 --out artifacts/arkavidia11/task1 [--sample-rows N] [--refit]
+  python baseline.py --data data/real/shipment_status --out artifacts/shipment_status [--sample-rows N] [--refit]
 
 Semua prediksi dihasilkan model (tidak ada label manual). Tidak memakai LLM/AutoML.
 """

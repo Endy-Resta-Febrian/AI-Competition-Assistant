@@ -63,3 +63,15 @@ def test_export_refuses_foreign_nonempty_vault(tmp_path):
     with pytest.raises(gb.BridgeError):
         gb.export_vault(cfg, str(g), str(v))
     assert (v / "my note.md").read_text() == "mine"
+
+
+def test_task_folders_are_refused_as_a_scope(tmp_path):
+    from src.integrations import graphify_bridge as gb, settings
+    folder = tmp_path / "task-1-anything"
+    folder.mkdir()
+    try:
+        gb.check_scope(folder, settings.DEFAULTS)
+    except gb.BridgeError as error:
+        assert "task-1-anything" in str(error)
+    else:
+        raise AssertionError("a data folder was accepted")

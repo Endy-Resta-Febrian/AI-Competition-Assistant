@@ -6,10 +6,10 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from src.competition.workflow import DACCompetitionWorkflow
+from src.competition.workflow import AuditPriorityWorkflow
 
 
-class TestDACCompetitionWorkflow(unittest.TestCase):
+class TestAuditPriorityWorkflow(unittest.TestCase):
 
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -49,8 +49,8 @@ class TestDACCompetitionWorkflow(unittest.TestCase):
             },
         }
 
-        self.workflow = DACCompetitionWorkflow(
-            self.base / "dac_2026.json"
+        self.workflow = AuditPriorityWorkflow(
+            self.base / "audit_priority.json"
         )
 
     def tearDown(self):

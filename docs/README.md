@@ -21,7 +21,7 @@ Technical documentation for AI Competition Assistant v3.0. Start with the [proje
 | [CSV tools for `/agent`](agent_data_tools.md) | Read-only questions about a CSV (Indonesian) |
 | [Run log and error report](run_log/README.md) | Automatic table of scores, settings and submissions; checks before a run; one error file to send (Indonesian) |
 | [General competition workflow](competition/README.md) | Regression, binary and multiclass from one JSON specification (Indonesian) |
-| [DATASLAYER](dataslayer/README.md) | Cheating detection from exam videos: features, training, submission |
+| [Exam cheating](exam_cheating/README.md) | Cheating detection from exam videos: features, training, submission |
 | [Obsidian and Graphify](integrations/README.md) | Vaults, code maps, and setup |
 
 ## Stage documentation
@@ -57,8 +57,8 @@ Work after the 18 stages:
 ## Real-data results
 
 * [Simulation log](real_data_tests/SIMULASI.md): the recorded trials on datasets that have a Kaggle score, with validation and leaderboard scores (Indonesian)
-* [Task 1 results](task_intelligence/ARKAVIDIA11_TASK1_HASIL.md): scores and the inference notebook (Indonesian)
-* [Tests on real competition data](real_data_tests/README.md) and the [hand-written Task 1 baseline](real_data_tests/ARKAVIDIA11_TASK1.md) (Indonesian)
+* [Shipment status results](task_intelligence/STATUS_PENGIRIMAN_HASIL.md): scores and the inference notebook (Indonesian)
+* [Tests on real competition data](real_data_tests/README.md) and the [hand-written shipment status baseline](real_data_tests/STATUS_PENGIRIMAN.md) (Indonesian)
 
 ## Agent
 

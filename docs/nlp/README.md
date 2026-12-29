@@ -15,11 +15,11 @@ module lives in `src/nlp/` and is covered by `tests/test_nlp_*.py`.
 | 6.7 | `text_evaluation.py` | Competition metrics with aliases, majority-class reference, model recommendation, submission build/validate/save. |
 | 6.7 | `text_pipeline.py` | End-to-end orchestration, JSON report, text summary, command line. |
 | | `fold_finetune.py` | K-fold training of TF-IDF, IndoBERT or NusaBERT, blending, submission. |
-| | `few_shot_cipher.py` | Learns the rules of a cipher machine from a few example sentences (ARKAVIDIA task 3). |
+| | `few_shot_cipher.py` | Learns the rules of a cipher machine from a few example sentences. |
 
-## Cipher machines from a few examples (ARKAVIDIA task 3)
+## Cipher machines from a few examples
 
-Notebook: [`notebooks/arkavidia_task3.ipynb`](../../notebooks/arkavidia_task3.ipynb). The same from the terminal:
+Notebook: [`notebooks/cipher_machines.ipynb`](../../notebooks/cipher_machines.ipynb). The same from the terminal:
 
 ```powershell
 python -m src.nlp.few_shot_cipher train --train train.csv --output runs\cipher
