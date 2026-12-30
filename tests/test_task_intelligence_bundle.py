@@ -105,7 +105,7 @@ class Core3NotebookTests(BundleBase):
         with self.assertRaises(RuntimeError):
             notebook_cross_source("import numpy as np\n")
         with self.assertRaises(RuntimeError):
-            notebook_cross_source("from src.task_intelligence.pipeline_core import table_path\n"
+            notebook_cross_source("from src.task_intelligence.pipeline_core import duck_event_sums, table_path, use_duckdb\n"
                                   "from src.task_intelligence import schema\n")
 
 

@@ -9,6 +9,7 @@
   python -m src.task_intelligence train --out DIR [--data DIR] [--sample-rows N] [--threads N] [--refit] [--rebuild]
                                    [--rounds N] [--lr X] [--leaves N] [--min-leaf N] [--max-bin N] [--pause SEC]
   python -m src.task_intelligence predict --run RUN_DIR --data DIR --out submission.csv [--sample-rows N]
+  (build, train, cv and predict also take --engine auto|duckdb|pandas: how the child tables are summarised)
   python -m src.task_intelligence notebook --run RUN_DIR --out BUNDLE_DIR [--data DIR] [--execute]
   python -m src.task_intelligence check-llm
 
@@ -132,6 +133,9 @@ def _parser():
     pr.add_argument("--data", required=True)
     pr.add_argument("--out", required=True)
     pr.add_argument("--sample-rows", type=int)
+    for command in (b, t, cv, pr):
+        command.add_argument("--engine", choices=["auto", "duckdb", "pandas"], default="auto",
+                             help="summarise the child tables with DuckDB (SQL, fast) or pandas; auto = DuckDB if installed")
     nbk = sub.add_parser("notebook", help="bundle a run with a generated inference notebook")
     nbk.add_argument("--run", required=True)
     nbk.add_argument("--out", required=True)
@@ -321,6 +325,9 @@ def cmd_check_llm(client=None):
 
 def main(argv=None, client=None):
     a = _parser().parse_args(argv)
+    if getattr(a, "engine", None):
+        from src.task_intelligence.pipeline_core import set_engine
+        set_engine(a.engine)
     if a.command == "map":
         return cmd_map(a)
     if a.command == "context":

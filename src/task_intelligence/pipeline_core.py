@@ -1,7 +1,7 @@
 """Self-contained multi-table pipeline (Phase 19.4).
 
-This file imports only pandas, numpy and (inside functions) lightgbm, sklearn
-and joblib. It is used by ``src.task_intelligence`` AND pasted unchanged into
+This file imports only pandas, numpy and (inside functions) lightgbm, sklearn,
+joblib and, when it is installed, duckdb. It is used by ``src.task_intelligence`` AND pasted unchanged into
 the generated competition notebook, so the notebook shows the exact code that
 built the features, trained the model and made the predictions.
 
@@ -215,6 +215,232 @@ def aggregate_blocks(df, key, prefix, order_col=None, block_ids=BLOCK_IDS, level
     return pd.concat(outs)
 
 
+# ---------------------------------------------------------------- aggregation in SQL (DuckDB, optional)
+
+ENGINE = "auto"                 # auto: DuckDB when it is installed, else pandas. Or "duckdb" / "pandas"
+DUCK_MEMORY = "4GB"             # DuckDB writes to a temporary folder when it needs more
+DUCK_SAMPLE = 20000             # rows read by pandas to choose the column types
+PANDAS_NA = ["", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "1.#IND", "1.#QNAN", "<NA>",
+             "N/A", "NA", "NULL", "NaN", "None", "n/a", "nan", "null"]
+
+
+def set_engine(name):
+    global ENGINE
+    if name not in ("auto", "duckdb", "pandas"):
+        raise ValueError(f"unknown engine {name!r}")
+    ENGINE = name
+
+
+def use_duckdb():
+    if ENGINE == "pandas":
+        return False
+    try:
+        import duckdb  # noqa: F401
+        return True
+    except ImportError:
+        if ENGINE == "duckdb":
+            raise RuntimeError("The duckdb engine needs: pip install duckdb") from None
+        return False
+
+
+def _q(name):
+    return '"' + str(name).replace('"', '""') + '"'
+
+
+def _lit(text):
+    return "'" + str(text).replace("'", "''") + "'"
+
+
+class DuckTable:
+    """One CSV file loaded into a temporary DuckDB database, limited to the wanted ids.
+
+    Table ``child`` has the CSV columns plus ``__kid`` (position in ``ids``), ``__row`` (row number in the file) and
+    ``__ord`` (the same, or the rank by the order column inside each id). The types follow pandas; anything that does not fit raises an error."""
+
+    def __init__(self, path, key, ids, order_col=None, threads=0, columns=None):
+        import tempfile
+        self.key = key
+        self.ids = pd.Index(pd.unique(pd.Series(ids).dropna()))
+        self.tmp = tempfile.TemporaryDirectory(prefix="task_duckdb_", ignore_cleanup_errors=True)
+        self.con = None
+        try:
+            self._load(path, order_col, threads, columns)
+        except BaseException:
+            self.close()
+            raise
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def close(self):
+        if self.con is not None:
+            self.con.close()
+            self.con = None
+        self.tmp.cleanup()
+
+    def _rows(self, sql):
+        """Run one statement to its end and return its rows (DuckDB 2 leaves a result open otherwise)."""
+        return self.con.execute(sql).fetchall()
+
+    def _load(self, path, order_col, threads, columns):
+        import duckdb
+        key = self.key
+        sample = pd.read_csv(path, nrows=DUCK_SAMPLE, low_memory=False)
+        if sample.empty:
+            raise ValueError("the table is empty")
+        self.columns = [c for c in sample.columns if columns is None or c in columns]
+        self.order_col = order_col if order_col in self.columns and order_col != key else None
+        self.id_cols = [c for c in self.columns if _id_like(c, key)]
+        self.numeric, self.whole, self.flags, types = [], [], [], {}
+        for c in sample.columns:
+            s = sample[c]
+            integer, number = pd.api.types.is_integer_dtype(s), pd.api.types.is_numeric_dtype(s)
+            if pd.api.types.is_bool_dtype(s) or s.dropna().map(type).eq(bool).any():
+                self.flags.append(c)
+                types[c] = "VARCHAR"
+            elif number:
+                types[c] = "BIGINT" if integer and (c == key or c in self.id_cols) else "DOUBLE"
+                self.numeric.append(c)
+                if integer:
+                    self.whole.append(c)
+            else:
+                types[c] = "VARCHAR"
+        ids_int, ids_text = pd.api.types.is_integer_dtype(self.ids), not pd.api.types.is_numeric_dtype(self.ids)
+        if not ((ids_int and types[key] == "BIGINT") or (ids_text and types[key] == "VARCHAR" and key not in self.flags)):
+            raise TypeError(f"the type of {key} differs between the tables")
+        skip = {key, self.order_col, *self.id_cols}
+        self.num_cols = [c for c in self.columns if c not in skip and c in self.numeric]
+        self.cat_cols = [c for c in self.columns if c not in skip and c not in self.numeric]
+        cores = os.cpu_count() or 2
+        self.con = con = duckdb.connect(os.path.join(self.tmp.name, "child.duckdb"), config={
+            "threads": min(threads, cores) if threads > 0 else max(1, cores // 2), "memory_limit": DUCK_MEMORY,
+            "temp_directory": os.path.join(self.tmp.name, "spill"), "autoinstall_known_extensions": False})
+        self._rows("SET enable_progress_bar = false")
+        spec = ", ".join(f"{_lit(c)}: {_lit(t)}" for c, t in types.items())
+        self._rows(f"CREATE TABLE raw AS SELECT {', '.join(_q(c) for c in self.columns)} FROM read_csv({_lit(path)}, "
+                    f"columns = {{{spec}}}, auto_detect = false, header = true, delim = ',', quote = '\"', "
+                    f"escape = '\"', nullstr = [{', '.join(_lit(v) for v in PANDAS_NA)}])")
+        self.rows_read = self._rows("SELECT count(*) FROM raw")[0][0]
+        for c in (c for c in self.flags if c in self.columns):
+            if self._rows(f"SELECT count(*) FROM raw WHERE {_q(c)} NOT IN ('True', 'TRUE', 'true', 'False', 'FALSE', "
+                           "'false')")[0][0]:
+                raise TypeError(f"{c} mixes true/false with other values")
+        con.register("ids_frame", pd.DataFrame({"kid": np.arange(len(self.ids)), "id": self.ids}))
+        self._rows(f"CREATE TABLE ids AS SELECT kid, CAST(id AS {types[key]}) AS id FROM ids_frame")
+        order = "raw.rowid"
+        if self.order_col:
+            order = f"row_number() OVER (PARTITION BY ids.kid ORDER BY raw.{_q(self.order_col)} NULLS LAST, raw.rowid)"
+        cols = [f"upper(raw.{_q(c)}[1]) || lower(raw.{_q(c)}[2:]) AS {_q(c)}" if c in self.flags else f"raw.{_q(c)}"
+                for c in self.columns if c != key and (c != self.order_col or c in self.id_cols)]
+        self._rows(f"CREATE TABLE child AS SELECT {', '.join(['ids.kid AS __kid', order + ' AS __ord', 'raw.rowid AS __row'] + cols)} "
+                    f"FROM raw JOIN ids ON raw.{_q(key)} = ids.id")
+        self._rows("DROP TABLE raw")
+        self.rows_used = self._rows("SELECT count(*) FROM child")[0][0]
+        self._check_whole_numbers()
+
+    def _check_whole_numbers(self):
+        """Keep the integer type only where pandas would: no missing value and no fraction."""
+        cols = [c for c in self.whole if c in self.num_cols]
+        if not cols:
+            self.whole = []
+            return
+        row = self._rows("SELECT " + ", ".join(
+            f"count({_q(c)}) = count(*) AND bool_and({_q(c)} = trunc({_q(c)})), coalesce(sum(abs({_q(c)})), 0)"
+            for c in cols) + " FROM child")[0]
+        if any(v >= 2 ** 53 for v in row[1::2]):
+            raise OverflowError("integers too large for exact sums")
+        self.whole = [c for c, ok in zip(cols, row[0::2]) if ok]
+
+    def category_levels(self, columns=None, max_levels=MAX_CAT_LEVELS):
+        """Most frequent levels per text column. Like the pandas version it leaves out complete true/false columns."""
+        if columns is None:
+            columns = [c for c in self.cat_cols if c not in self.flags
+                       or self._rows(f"SELECT count(*) FROM child WHERE {_q(c)} IS NULL")[0][0]]
+        return {c: [r[0] for r in self._rows(
+            f"SELECT coalesce({_q(c)}, 'NA') AS v FROM child GROUP BY v ORDER BY count(*) DESC, min(__row) "
+            f"LIMIT {int(max_levels)}")] for c in columns}
+
+    def aggregate(self, prefix, levels):
+        """The same columns as ``aggregate_child``, computed by one SQL query plus one count query per text column."""
+        sql, names, ints = [], [], []
+
+        def add(name, expression, integer=False):
+            names.append(prefix + name)
+            sql.append(expression)
+            if integer:
+                ints.append(prefix + name)
+
+        def edge(c, fn):
+            return f"{fn}({_q(c)}, __ord) FILTER ({_q(c)} IS NOT NULL)"
+
+        add("n", "count(*)", True)
+        for c in self.num_cols:
+            q, w = _q(c), c in self.whole
+            total = f"coalesce(fsum({q}), 0)"
+            add(f"{c}_mean", f"fsum({q}) / count({q})")
+            add(f"{c}_sum", total, w)
+            add(f"{c}_max", f"max({q})", w)
+            add(f"{c}_min", f"min({q})", w)
+            add(f"{c}_std", f"stddev_samp({q})")
+        for c in self.num_cols:
+            add(f"{c}_last", edge(c, "arg_max"), c in self.whole)
+        for c in self.id_cols:
+            add(f"{c}_nunique", f"count(DISTINCT {_q(c)})", True)
+        for c in self.cat_cols:
+            add(f"{c}_first", edge(c, "arg_min"))
+            add(f"{c}_last", edge(c, "arg_max"))
+            add(f"{c}_nunique", f"count(DISTINCT {_q(c)})", True)
+        body = ", ".join(f"{e} AS c{i}" for i, e in enumerate(sql))
+        res = self.con.execute(f"SELECT __kid, {body} FROM child GROUP BY __kid ORDER BY __kid").df()
+        kid = res.pop("__kid").to_numpy()
+        res.columns = names
+        res = res.astype({c: "int64" for c in ints})
+        blocks, start = [], len(names) - 3 * len(self.cat_cols)
+        blocks.append(res.iloc[:, :start])
+        row_of = np.full(len(self.ids), -1, dtype=np.int64)
+        row_of[kid] = np.arange(len(kid))
+        for i, c in enumerate(self.cat_cols):
+            top = levels[c] if c in levels else self.category_levels([c])[c]
+            cats = sorted(set(top) | {"OTHER"})
+            self.con.register("level_frame", pd.DataFrame({"code": np.arange(len(cats)), "level": cats}))
+            cell = self.con.execute(
+                f"SELECT __kid, coalesce(l.code, {cats.index('OTHER')}) AS code, sum(n)::BIGINT AS n FROM "
+                f"(SELECT __kid, coalesce({_q(c)}, 'NA') AS v, count(*) AS n FROM child GROUP BY __kid, v) "
+                "LEFT JOIN level_frame l ON l.level = v GROUP BY ALL").fetchnumpy()
+            self.con.unregister("level_frame")
+            counts = np.zeros((len(kid), len(cats)), dtype=np.int64)
+            counts[row_of[cell["__kid"]], cell["code"]] = cell["n"]
+            blocks.append(pd.DataFrame(counts, columns=[f"{prefix}{c}={v}" for v in cats]))
+            text = res.iloc[:, start + 3 * i:start + 3 * i + 3].copy()
+            blocks.append(text.astype({t: "string" for t in text.columns[:2]}))
+        out = pd.concat(blocks, axis=1)
+        out.index = pd.Index(self.ids[kid], name=self.key)
+        return out
+
+
+def duck_child(path, key, ids, prefix, order_col=None, levels=None, threads=0):
+    """SQL version of read_filtered + category_levels + aggregate_child: (table per id, rows read, rows used, levels)."""
+    with DuckTable(path, key, ids, order_col, threads) as t:
+        levels = levels if levels is not None else t.category_levels()
+        return t.aggregate(prefix, levels), t.rows_read, t.rows_used, levels
+
+
+def duck_event_sums(path, key, ids, event, sums, threads=0):
+    """Sums of the columns ``sums`` ({name: column}) and row count ``c`` per (id, event), indexed by (id, event)."""
+    with DuckTable(path, key, ids, None, threads, [key, event, *sums.values()]) as t:
+        if set(sums.values()) - set(t.num_cols) or event not in t.cat_cols:
+            raise TypeError("unexpected column types")
+        body = ", ".join(f"coalesce(fsum({_q(c)}), 0) AS {_q(n)}" for n, c in sums.items())
+        out = t.con.execute(f"SELECT __kid, coalesce({_q(event)}, 'NA') AS event, {body}, count(*) AS c FROM child "
+                            "GROUP BY __kid, event ORDER BY __kid, event").df()
+        out[key] = t.ids[out.pop("__kid").to_numpy()]
+        out[event] = out.pop("event").astype("string")
+        return out.set_index([key, event])
+
+
 # ---------------------------------------------------------------- derived columns (configuration driven)
 
 def _col(df, name, scale=1.0):
@@ -309,22 +535,33 @@ def build_frame(cfg, split, nrows=None, levels=None, data_dir=None, chunk_rows=C
             say(f"  merge {step['table']} on {left}: +{lk.shape[1] - 1} columns, matched {hit:.1%}")
         else:
             ck = step["key"]
-            child, total = read_filtered(table_path(cfg, step["table"], split, data_dir), ck, set(main[key]),
-                                         chunk_rows)
-            lv = levels.get(step["table"])
-            if lv is None:
-                lv = category_levels(child, ck, step.get("order_column"))
-                levels[step["table"]] = lv
-            agg = aggregate_blocks(child, ck, step["prefix"], step.get("order_column"), block_ids, lv, pause,
-                                   cfg.get("feature_set", "core-1"))
+            path, lv, order = table_path(cfg, step["table"], split, data_dir), levels.get(step["table"]), step.get("order_column")
+            features, agg = cfg.get("feature_set", "core-1"), None
+            if features != "core-2" and use_duckdb():       # the sequence features of core-2 need pandas
+                try:
+                    agg, total, used, lv = duck_child(path, ck, main[key], step["prefix"], order, lv, 1 if pause else 0)
+                    engine = "duckdb"
+                except Exception as err:                    # an unusual file: pandas reads it
+                    if ENGINE == "duckdb":
+                        raise
+                    say(f"  {step['table']}: DuckDB could not be used ({str(err).splitlines()[0][:120]}); using pandas")
+            if agg is None:
+                engine = "pandas"
+                child, total = read_filtered(path, ck, set(main[key]), chunk_rows)
+                lv = lv if lv is not None else category_levels(child, ck, order)
+                agg = aggregate_blocks(child, ck, step["prefix"], order, block_ids, lv, pause, features)
+                used = len(child)
+                del child
+            levels[step["table"]] = lv
             main = main.merge(agg, left_on=key, right_index=True, how="left")
             fill = {c: 0 for c in agg.columns if "=" in c or c == step["prefix"] + "n" or zero_fill_column(c)}
             main = main.fillna(fill)
             covered = float((main[step["prefix"] + "n"] > 0).mean())
-            report["steps"].append({**step, "status": "ok", "rows_read": total, "rows_used": len(child),
-                                    "added_columns": agg.shape[1], "id_coverage": round(covered, 4)})
-            say(f"  aggregate {step['table']}: {len(child):,}/{total:,} rows, +{agg.shape[1]} columns")
-            del child, agg
+            report["steps"].append({**step, "status": "ok", "rows_read": total, "rows_used": used,
+                                    "added_columns": agg.shape[1], "id_coverage": round(covered, 4),
+                                    "engine": engine})
+            say(f"  aggregate {step['table']}: {used:,}/{total:,} rows, +{agg.shape[1]} columns ({engine})")
+            del agg
     if len(main) != n_main or not main[key].is_unique:
         raise AssertionError("feature frame must keep one row per id")
     if cfg.get("derived"):
