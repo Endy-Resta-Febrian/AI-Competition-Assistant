@@ -143,8 +143,8 @@ def describe_table(name, frame, rows=None):
     return "\n".join(lines)
 
 
-def describe_data(tables, target=None, id_column=None):
-    """The data part of the first message; ``tables`` maps a name to a DataFrame."""
+def describe_data(tables, target=None, id_column=None, links=()):
+    """The data part of the first message; ``tables`` maps a name to a DataFrame, ``links`` tells how extra tables were joined."""
     parts = []
     if "train" in tables:
         parts.append(describe_table("train", tables["train"]))
@@ -166,6 +166,11 @@ def describe_data(tables, target=None, id_column=None):
         sample = tables["sample_submission"]
         parts.append(f'Table "sample_submission": {len(sample)} rows, columns {list(sample.columns)}, '
                      f"first row {[str(v)[:MAX_EXAMPLE] for v in sample.iloc[0]] if len(sample) else []}")
+    if links:
+        extra = [name for name in tables if name not in ("train", "test", "sample_submission")]
+        parts.append(f"The extra tables {extra} are already joined into train and test when kit.load reads them: columns that "
+                     "start with a table name and __ come from that table. Do not merge or aggregate these tables yourself, "
+                     "unless the request asks for a feature that is missing.\n" + "\n".join(links))
     if target:
         parts.append(f'Target column: "{target}"')
     if id_column:

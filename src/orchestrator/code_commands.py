@@ -13,6 +13,7 @@ from src.router.factory import create_llm_client
 from src.run_log import tracker
 
 TABLE_OPTIONS = {"--train": "train", "--test": "test", "--sample-submission": "sample_submission"}
+MANY_OPTIONS = {"--table": "extra", "--key": "keys"}      # may be given more than once
 NUMBER_OPTIONS = {"--rounds": (0, 6), "--timeout": (1, 1440)}
 ANSWER_SECONDS = 900        # a 9B model that is partly on the CPU needs minutes for a script
 
@@ -23,6 +24,8 @@ Opsi (ditulis sebelum permintaan):
   --train FILE               Data latih (csv, tsv, xlsx, xls, parquet), wajib kecuali saat melanjutkan
   --test FILE                Data test, wajib kalau mau submission
   --sample-submission FILE   Contoh format submission
+  --table FILE               Tabel tambahan yang disambungkan ke train dan test, boleh diulang
+  --key TABEL=KOLOM          Kolom kunci tabel tambahan, kalau tidak ketemu otomatis
   --target KOLOM             Kolom jawaban
   --id KOLOM                 Kolom ID
   --rounds N                 Batas perbaikan otomatis (bawaan 3)
@@ -33,6 +36,7 @@ Opsi (ditulis sebelum permintaan):
 Contoh:
   /code --train train.csv --target harga Bandingkan semua model dengan metrik mae
   /code --train train.csv --test test.csv --sample-submission contoh.csv --target label Buat submission dengan macro_f1
+  /code --train train.csv --table transaksi.csv --table produk.csv --target label Bandingkan semua model
 Hasil ada di artifacts\\code\\TANGGAL_NAMA: notebook.ipynb, notebook_kaggle.ipynb, script.py, output.txt, submission.csv. Data asli hanya dibaca."""
 
 
@@ -47,12 +51,12 @@ class CodeFailed(RuntimeError):
 def parse_code_arguments(arguments):
     """Return a dictionary of options and the request. Options come first."""
     options = {"tables": {}, "target": None, "id_column": None, "rounds": 3, "timeout": 30, "sample_only": False,
-               "continue": False, "from": None}
+               "continue": False, "from": None, "extra": [], "keys": []}
     rest = (arguments or "").strip()
     seen = set()
     while rest.startswith("--"):
         name, _, rest = rest.partition(" ")
-        if name in seen:
+        if name in seen and name not in MANY_OPTIONS:
             raise CodeCommandError(f"{name} hanya boleh sekali.")
         seen.add(name)
         if name == "--sample-only":
@@ -63,7 +67,7 @@ def parse_code_arguments(arguments):
             options["continue"] = True
             rest = rest.strip()
             continue
-        if name not in (*TABLE_OPTIONS, *NUMBER_OPTIONS, "--target", "--id", "--from"):
+        if name not in (*TABLE_OPTIONS, *MANY_OPTIONS, *NUMBER_OPTIONS, "--target", "--id", "--from"):
             raise CodeCommandError(f"Opsi tidak dikenal: {name}")
         value, rest = _take_value(rest)
         rest = rest.strip()
@@ -71,6 +75,8 @@ def parse_code_arguments(arguments):
             raise CodeCommandError(f"{name} butuh nilai.")
         if name in TABLE_OPTIONS:
             options["tables"][TABLE_OPTIONS[name]] = value
+        elif name in MANY_OPTIONS:
+            options[MANY_OPTIONS[name]].append(value)
         elif name in NUMBER_OPTIONS:
             low, high = NUMBER_OPTIONS[name]
             if not value.isdecimal() or not low <= int(value) <= high:
@@ -99,12 +105,19 @@ def continue_run(options, runs_dir):
     options["tables"] = {**earlier.settings["tables"], **options["tables"]}
     for key in ("target", "id_column"):
         options[key] = options[key] or earlier.settings.get(key)
+    options["old_keys"] = earlier.settings.get("keys") or {}
     return earlier
 
 
 def read_tables(options):
     """{name: DataFrame}; the paths in ``options`` become absolute."""
+    from src.code_assistant import tables
     from src.code_assistant.kit import read_table
+    given = {}                  # a table of the earlier run may be replaced, but not two new ones with one name
+    for text in options["extra"]:
+        given[tables.table_name(Path(text).expanduser().resolve(), given)] = text
+    options["tables"].update(given)
+    options["keys"] = {**options.get("old_keys", {}), **tables.parse_keys(options["keys"])}
     frames = {}
     for name, text in options["tables"].items():
         path = Path(text).expanduser().resolve()
@@ -126,12 +139,37 @@ def read_tables(options):
     return frames
 
 
+def join_tables(options, frames):
+    """Put the columns of the extra tables in train and test. Returns the notes about the connections."""
+    from src.code_assistant import tables
+    names = [name for name in frames if name not in tables.MAIN]
+    if not names:
+        if options["keys"]:
+            raise CodeCommandError("--key hanya untuk tabel yang diberikan dengan --table.")
+        return []
+    links = tables.Links(frames.__getitem__, names, options["target"], options["keys"])
+    for side in ("train", "test"):
+        if side in frames:
+            frames[side] = links.attach(frames[side], side)
+    return links.notes
+
+
 def _explain_missing_test(train):
     """Say before the model starts that there will be no submission, and how to get one."""
     print("Tanpa --test: model hanya dibandingkan, submission tidak dibuat.")
     beside = Path(train).with_name("test.csv")
     if beside.is_file() and beside != Path(train):
         print(f'Ada test.csv di folder yang sama. Untuk submission tambahkan: --test "{beside}"')
+
+
+def _mention_other_tables(options):
+    """The user may not know that files next to the training table can be used too."""
+    used = {Path(p) for p in options["tables"].values()}
+    folder = Path(options["tables"]["train"]).parent
+    others = [p.name for p in sorted(folder.glob("*.csv")) if p not in used
+              and not any(word in p.stem.lower() for word in ("submission", "train", "test"))]
+    if others and len(others) <= 10:
+        print(f"File lain di folder yang sama tidak dipakai: {', '.join(others)}. Tabel tambahan disambungkan dengan --table FILE")
 
 
 def _client(assistant):
@@ -187,10 +225,15 @@ def run_code(assistant, arguments, ask=None, runs_dir=None):
             print(f"\nMelanjutkan: {earlier.folder}")
         print("\nMembaca data...")
         frames = read_tables(options)
+        notes = join_tables(options, frames)
+        for note in notes:
+            print(f"[catatan] {note}")
+        if not notes:
+            _mention_other_tables(options)
     except (CodeCommandError, ReasonCommandError, OSError, ValueError, ImportError) as error:
         print(f"\nCode error: {error}")
         return None
-    data_text = prompt.describe_data(frames, options["target"], options["id_column"])
+    data_text = prompt.describe_data(frames, options["target"], options["id_column"], notes)
     sample = loop.SAMPLE_ROWS if options["sample_only"] or len(frames["train"]) > loop.SAMPLE_ROWS else None
     if "test" not in frames:
         _explain_missing_test(options["tables"]["train"])
@@ -203,6 +246,8 @@ def run_code(assistant, arguments, ask=None, runs_dir=None):
     try:
         ask = ask or _client(assistant).chat_messages
         saved = {key: options[key] for key in ("tables", "target", "id_column")}
+        if options["keys"]:
+            saved["keys"] = options["keys"]
         if earlier:
             saved["continued_from"] = str(earlier.folder)
         folder = loop.create_folder(request, saved, runs_dir)
