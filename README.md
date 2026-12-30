@@ -2,7 +2,7 @@
 
 A modular, local-first assistant for machine learning and data science competitions. It reads the rules and the data, builds and compares models, validates predictions, and keeps a searchable record of what was done. Language models run on your own computer through LM Studio.
 
-**Status (2026-12-27):** all 18 roadmap stages are READY. Later work added multi-table competitions, a chat page, a full-screen terminal, pretrained image, video and text models, a run log, and `/code`, which writes and runs short scripts. The full test suite runs on GitHub for every pull request. The assistant is still being proven on real competition data: one competition task has been taken through to a scored submission so far.
+**Status (2026-12-30):** all 18 roadmap stages are READY. Later work added multi-table competitions, a chat page, a full-screen terminal, pretrained image, video, audio and text models, a run log, and `/code`, which writes and runs short scripts. The full test suite runs on GitHub for every pull request. The assistant is still being proven on real competition data: four competitions have a leaderboard score so far, three of them practice competitions.
 
 [Quick start](#quick-start) · [What it can do](#what-it-can-do) · [Obsidian and Graphify](#obsidian-and-graphify) · [Results on real data](#results-on-real-data) · [Project status](#project-status) · [Documentation](#documentation)
 
@@ -19,7 +19,7 @@ A modular, local-first assistant for machine learning and data science competiti
 | Area | Capabilities | Documentation |
 |---|---|---|
 | Tabular data | Inspection, EDA, data quality and readiness checks, classification and regression baselines, model comparison | [Phase 04 checkpoint](reports/checkpoints/PHASE_04_TABULAR_INTELLIGENCE.md) |
-| Scripts on request | `/code` writes a short script on the tested modules, runs it, repairs its errors, and saves a notebook with charts, scores and the submission, plus a copy that runs on Kaggle without this repository. Tunes and blends models, chooses features stepwise, validates by time, builds features from earlier values for forecasting, uses date and text columns, and continues earlier scripts | [Code command](docs/code_command.md) |
+| Scripts on request | `/code` writes a short script on the tested modules, runs it, repairs its errors, and saves a notebook with charts, scores and the submission, plus a copy that runs on Kaggle without this repository. Tunes and blends models, chooses features stepwise, validates by time, builds features from earlier values for forecasting, uses date and text columns, warns when the test data differs from the training data, and continues earlier scripts | [Code command](docs/code_command.md) |
 | Multi-table competitions | Finds tables, keys and relations, reads the task description, summarises large tables with SQL (DuckDB), trains LightGBM and optional CatBoost or XGBoost, blends folds, and writes a self-contained inference notebook | [Task Intelligence](docs/task_intelligence/README.md) |
 | Images | Dataset and annotation checks, classification, detection, semantic and panoptic segmentation, K-fold fine-tuning of pretrained models, picture pairs without labels, label review with a local vision model | [Vision](docs/vision/README.md), [Pretrained features](docs/pretrained/README.md) |
 | Text, audio, video | Profiling, preprocessing, classical baselines, optional neural models, K-fold fine-tuning of IndoBERT and NusaBERT, validated submissions (classification) | [NLP](docs/nlp/README.md), [Audio](docs/audio/README.md), [Video](docs/video/README.md) |
@@ -167,10 +167,10 @@ All 18 stages are READY. The [roadmap](docs/ROADMAP.md) lists them with their te
 | Phase 19: Task Intelligence | Used on one real competition task. Next: a recorded full-data `cv` score. |
 | Chat page, model switching, `/vision`, `/reason`, `/auto` | Installed |
 | Phase 20: Obsidian and Graphify | Installed and checked on the project machine |
-| Pretrained models for images, video and text; notebooks for disaster images, cipher machines, panoptic segmentation and claim audits | Merged; no leaderboard score recorded yet |
+| Pretrained models for images, video, audio and text; notebooks for disaster images, cipher machines, panoptic segmentation and claim audits | Merged; no leaderboard score recorded yet |
 | Run log, terminal view, `/code` | Merged; tested on Linux and Windows by GitHub |
 
-The last full run on GitHub passed 3,237 tests with 12 skipped (Linux, 2026-12-27). The last recorded full run on the project machine (Windows) passed 2,738 with 10 skipped on 2026-12-18.
+The last full run on GitHub passed 3,387 tests with 12 skipped (Linux, 2026-12-30). The last recorded full run on the project machine (Windows) passed 2,738 with 10 skipped on 2026-12-18.
 
 ### Known limitations
 
@@ -178,7 +178,7 @@ The last full run on GitHub passed 3,237 tests with 12 skipped (Linux, 2026-12-2
 * Video splits keep each person on one side only when you ask for it, with `--group-from-folder` or `--group-column` ([guide](docs/video/README.md)). Without these options, scores can be too high when one person appears in several clips.
 * The panoptic segmentation pipeline was tested with synthetic images only, and it joins touching objects of one class.
 * Image and text fine-tuning and `src.pretrained` use pretrained weights only after you state that the competition rules allow them (`--pretrained-policy allowed` or a policy file).
-* `/code` handles one training table and does not make features from past values, such as the sales of last week. With OmniCoder it was used on three Kaggle practice competitions. The model can still write a wrong formula or skip part of a request, so read the script.
+* `/code` handles one training table; use `/task` for related tables. Its features from past values only cover the target, not other columns. The notebook for Kaggle has not been run on Kaggle itself yet. With OmniCoder it was used on three Kaggle practice competitions. The model can still write a wrong formula or skip part of a request, so read the script.
 * Most tests use small synthetic data, so passing tests say little about scores on real data.
 * Small local models can misread text and images. Check their output before you rely on it.
 

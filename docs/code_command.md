@@ -209,6 +209,32 @@ RMSE di periode akhir yang disembunyikan dari pelatihan (`ridge`, `lightgbm`, da
 | Suhu minimum per hari | 14 hari | 1,95 | 1,79 |
 | 20 deret per jam (tanpa `extra_trees`) | 48 jam | 2089 | 2089 (fitur ini tidak dipilih) |
 
+## Beda data train dan test
+
+Skor validasi hanya bisa dipercaya kalau data test mirip data train. Setelah model dilatih dan sebelum submission ditulis,
+fitur keduanya dibandingkan otomatis, tanpa memakai jawaban:
+
+```
+[catatan] Data test sangat berbeda dari data train (AUC 0.88, 0.50 = tidak bisa dibedakan), jadi skor leaderboard bisa jauh dari skor validasi
+  b: kosong 0% di train, 58% di test
+  kota: 'Surabaya' 0% di train, 42% di test
+```
+
+| AUC | Artinya |
+|---|---|
+| Sekitar 0,50 | Model kecil tidak bisa membedakan baris train dan test. Datanya mirip |
+| Di atas 0,60 | Berbeda. Skor leaderboard bisa jauh dari skor validasi |
+| Di atas 0,80 | Sangat berbeda. Cek dulu kolom yang disebut |
+
+* Kolom yang disebut bisa dicoba tanpa dipakai: `/code lanjutkan, jangan pakai kolom kota`. Kalau skor validasinya hampir
+  sama, lebih aman tidak memakainya. Kalau skornya turun jauh, kolom itu penting, jadi pertimbangkan dulu.
+* **Mirip bukan jaminan.** Di data kecil, skor leaderboard tetap bisa lebih rendah karena kebetulan, atau karena fitur dan
+  model dipilih dari skor validasi yang sama.
+* Kolom tanggal dan nilai dari waktu sebelumnya tidak dibandingkan, karena memang berbeda di lomba yang menebak masa depan.
+* Paling banyak 10.000 baris per tabel yang dipakai, jadi hanya butuh beberapa detik. Tabel di bawah 100 baris dan percobaan
+  di sampel tidak diperiksa.
+* Angkanya juga disimpan di `validation_summary.json`, bagian `train_and_test`.
+
 ## Kolom tanggal dan teks
 
 | Kolom | Menjadi |

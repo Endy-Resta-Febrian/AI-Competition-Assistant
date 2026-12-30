@@ -22,7 +22,7 @@ from sklearn.model_selection import GroupKFold, KFold, StratifiedGroupKFold, Str
 
 from src.cleaning.classification_preprocessing import ClassificationPreprocessor
 from src.cleaning.preprocessing import RegressionPreprocessor
-from src.code_assistant import KIT_FUNCTIONS, columns, lags as past, selection as feature_selection
+from src.code_assistant import KIT_FUNCTIONS, columns, lags as past, selection as feature_selection, shift
 from src.code_assistant.improve import MAX_TRIALS, Run, clearly_better, improve
 from src.dataset.quality import DataQualityChecker
 from src.dataset.readiness_integration import create_readiness_certificate
@@ -47,16 +47,19 @@ LOG_METRIC = "rmsle"        # RMSE of the logarithm: the models learn log(1 + ta
 LOG_NAMES = (LOG_METRIC, "rmse_log", "log_rmse", "root_mean_squared_log_error")
 MAX_LOG = 50.0              # a wild prediction of a linear model must stay a finite number
 
-_run = {"tables": {}, "target": None, "id_column": None, "output": None, "sample": None, "deadline": None, "answers": None}
+_run = {"tables": {}, "target": None, "id_column": None, "output": None, "sample": None, "deadline": None, "answers": None,
+        "test_rows": None, "compared": False}
 SAMPLE_IMPROVE = (20, 3)    # seconds and trials of improve() on the sample: only to see that the script works
 SELECTION_SECONDS = 600     # for choosing features, over all folds and methods
+COMPARE_SECONDS = 60        # with less time left, the test table is not compared with the training table
 
 
 def configure(settings, output, sample=None, seconds=None):
     """Called by run_script before the script starts; not for the script itself. The script is stopped after ``seconds``."""
     _run.update(tables=dict(settings["tables"]), target=settings.get("target"),
                 id_column=settings.get("id_column"), output=Path(output), sample=sample,
-                deadline=time.monotonic() + seconds if seconds else None, answers=None)
+                deadline=time.monotonic() + seconds if seconds else None, answers=None,
+                test_rows=None, compared=False)
 
 
 # ---------------------------------------------------------------- reading
@@ -91,6 +94,8 @@ def load(name):
     frame = read_table(_run["tables"][name])
     if name == "train" and _run["target"] in frame.columns:
         _run["answers"] = frame[_run["target"]].copy()      # as they are in the file, before the script changes them
+    if name == "test":
+        _run["test_rows"] = len(frame)
     if _run["sample"] and name == "train":
         frame = _sample_rows(frame, _run["target"], _run["sample"])
     elif _run["sample"] and name == "test":
@@ -378,6 +383,29 @@ class _Trained:
         return _raw_prediction(model, features, problem.task, problem.n_classes)
 
 
+def _compare_with_test(problem, features):
+    """Once per run, for the features the script made for the test table: do they look like those of train?"""
+    if _run["compared"] or _run["sample"] or len(features) != _run["test_rows"] or features.equals(problem.X):
+        return
+    if _run["deadline"] is not None and _run["deadline"] - time.monotonic() < COMPARE_SECONDS:
+        return
+    _run["compared"] = True
+    made = problem.features         # dates and earlier target values differ by design when the test period comes later
+    skip = {part for date in made.dates for part in date.parts} | set(made.past.names if made.past else [])
+    used = [c for c in problem.X.columns if c not in skip]
+    try:
+        found = shift.compare(problem.X[used], features[used], made.categorical, SEED)
+    except Exception as error:      # only extra information; the submission must still be written
+        print(f"[catatan] Beda data train dan test tidak bisa diperiksa: {type(error).__name__}: {str(error)[:200]}")
+        return
+    if found is None:
+        return
+    print("\n".join(found.lines()))
+    path = _output("validation_summary.json")
+    summary = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**summary, "train_and_test": found.describe()}, indent=2), encoding="utf-8")
+
+
 class FittedModel:
     def __init__(self, members, problem, reader):
         self._members, self._problem, self._reader = members, problem, reader
@@ -385,6 +413,7 @@ class FittedModel:
     def _raw(self, frame):
         problem = self._problem
         features = problem.features.apply(frame)
+        _compare_with_test(problem, features)
         words = self._reader.transform(problem.features.texts(frame)) if self._reader else None
         return sum(weight * trained.raw(features, words) for weight, trained in self._members)
 
