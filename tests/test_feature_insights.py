@@ -43,6 +43,16 @@ class TestFeatureInsights(unittest.TestCase):
         self.assertEqual(set(found["interactions"][0]["features"]), {"a", "b"})
         self.assertGreater(found["interactions"][0]["effect_size"], 0.05)
 
+    def test_missing_values_do_not_stop_the_interactions(self):
+        rng = np.random.default_rng(0)
+        frame = pd.DataFrame({"a": rng.normal(size=400), "group": rng.choice(["x", "y"], 400)})
+        frame["y"] = frame["a"] * np.where(frame["group"] == "x", 2, -2) + rng.normal(0, 0.3, 400)
+        frame.loc[::9, "a"] = np.nan
+        frame.loc[::11, "group"] = None
+        found = summarize_features(frame, "y", "regression")
+        self.assertEqual(found["notes"], [])
+        self.assertEqual(set(found["interactions"][0]["features"]), {"a", "group"})
+
     def test_without_target_and_with_numbered_columns(self):
         frame, _ = table()
         frame.columns = range(frame.shape[1])

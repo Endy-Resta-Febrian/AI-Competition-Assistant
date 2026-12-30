@@ -701,6 +701,8 @@ def _write_summary(result):
     metrics = {m: float(best[m]) for m in result.table.columns if m != "model" and pd.notna(best[m])}
     summary = {"metrics": metrics, "primary": {"name": result.metric}, "model": result.best_model,
                "split": result._problem.split_name(), "folds": result._measured[result.best_model]}
+    rows = result.table.astype(object).where(result.table.notna(), None)
+    summary["candidates"] = rows.to_dict("records")
     if result.selected:
         summary["selected_features"] = result.selected
     if result._details:
