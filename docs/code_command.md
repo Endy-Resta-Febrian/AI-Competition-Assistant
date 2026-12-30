@@ -101,6 +101,7 @@ Semua ada di `src/code_assistant/kit.py`:
 | `selection=` | `src/code_assistant/selection.py`: memilih fitur selangkah demi selangkah |
 | `result.improve` | `src/code_assistant/improve.py`: menyetel dan menggabungkan model terbaik |
 | Tanggal, teks, urutan waktu | `src/code_assistant/columns.py` |
+| Nilai dari waktu sebelumnya | `src/code_assistant/lags.py` |
 | `kit.save_submission`, `kit.save_table` | `src/submission`, ditambah pemeriksaan ID, jumlah baris, dan nilai kosong |
 
 ## Melanjutkan hasil sebelumnya
@@ -157,7 +158,39 @@ Kalau tidak ada file test, sebutkan di permintaan: "validasi menurut waktu denga
 * Skornya biasanya lebih buruk daripada pembagian acak, tetapi lebih dekat dengan skor sebenarnya.
 * Kolom waktu tidak boleh kosong. Fold awal yang kelasnya belum lengkap dilewati.
 * Tidak bisa digabung dengan `group_column`. `time_column=False` mengembalikan pembagian acak.
-* Nilai masa lalu (misalnya penjualan minggu lalu) tidak dibuat otomatis.
+
+### Fitur dari waktu sebelumnya
+
+Kalau semua tanggal di `--test` sesudah `--train`, fitur dari target di masa lalu dibuat otomatis:
+
+| Fitur | Isinya |
+|---|---|
+| `lalu__terakhir` | Nilai terakhir yang sudah diketahui |
+| `lalu__14_hari_lalu`, `lalu__364_hari_lalu` | Nilai di hari yang sama beberapa minggu atau setahun sebelumnya |
+| `lalu__rerata_musim` | Rata-rata empat hari yang sama terakhir, misalnya empat Senin |
+| `lalu__rerata_7_hari`, `lalu__sebaran_28_hari` | Rata-rata bergerak dan naik turunnya |
+| `lalu__rerata_semua` | Rata-rata sejak awal data |
+
+Data per jam, minggu, atau bulan memakai satuannya sendiri. Kolom waktu berupa angka tidak punya fitur musiman.
+
+* **Tanpa kebocoran.** Kalau test mencakup 14 hari ke depan, hanya nilai yang umurnya minimal 14 hari yang dipakai, juga di
+  data latih dan validasi. Hari terakhir di test memang tidak bisa tahu nilai kemarin.
+* **Banyak deret.** Kalau ada beberapa baris per tanggal, misalnya per toko dan barang, kolom pembedanya dicari otomatis dan
+  ditulis di `[catatan]`. Kalau salah, sebutkan di permintaan: "deret per toko dan barang" (`lags=["toko", "barang"]`).
+* **Dibandingkan dulu.** Setiap model juga diuji tanpa fitur ini (`ridge+tanpa_lag`), dan yang skornya terbaik dipakai.
+  Karena itu pelatihannya kira-kira dua kali lebih lama. `lags=False` mematikannya.
+* Tanpa file test, sebutkan jangkauannya: "tebak 7 hari ke depan, pakai nilai sebelumnya" (`lags=True, horizon=7`).
+* Hanya untuk target angka atau dua kelas, dan paling banyak 30 juta sel (jumlah waktu dikali jumlah deret).
+
+RMSE di periode akhir yang disembunyikan dari pelatihan (`ridge`, `lightgbm`, dan `extra_trees`; data publik):
+
+| Data | Jangkauan | Tanpa | Dengan |
+|---|---|---|---|
+| Penjualan obat per bulan | 12 bulan | 5,33 | 2,47 |
+| Penumpang pesawat per bulan | 24 bulan | 75,7 | 14,7 |
+| Suhu minimum per hari | 90 hari | 3,29 | 2,79 |
+| Suhu minimum per hari | 14 hari | 1,95 | 1,79 |
+| 20 deret per jam (tanpa `extra_trees`) | 48 jam | 2089 | 2089 (fitur ini tidak dipilih) |
 
 ## Kolom tanggal dan teks
 

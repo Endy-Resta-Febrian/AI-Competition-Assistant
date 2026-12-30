@@ -20,7 +20,7 @@ code for that, and you call it through `kit`:
 
 from src.code_assistant import kit
 kit.load(name) -> DataFrame. {load_rule}
-kit.cross_validate(train, target, models=None, metric=None, folds=5, task=None, ignore=[], keep=[], group_column=None, time_column=None, selection=None) -> result
+kit.cross_validate(train, target, models=None, metric=None, folds=5, task=None, ignore=[], keep=[], group_column=None, time_column=None, selection=None, lags=None, horizon=None) -> result
     Fills missing values, encodes text columns, compares the models with K-fold and prints the scores.
     It has no leakage: everything is learned inside each fold. ID columns are skipped automatically.
     Date columns become month, day, weekday and so on, and free text becomes TF-IDF numbers, both automatically: leave
@@ -35,6 +35,10 @@ kit.cross_validate(train, target, models=None, metric=None, folds=5, task=None, 
       "rmsle" is the RMSE of the log of the target. It trains on the log, and predict() returns the original scale.
     ignore: columns to leave out. keep: columns to use although they were skipped (the printed notes say which). group_column: rows with the same value stay in the same fold.
     time_column: date column for forecasting; every fold trains on the past and is tested on the future.
+    lags: forecasting only. Features from earlier target values (last value, same weekday, moving averages) without leakage.
+      They are made automatically when the dates in test come after train. Give the columns that name one series, for
+      example lags=["store", "item"], when train has several rows per date. Never write shift() or rolling() on the target.
+    horizon: only without a test table: how many time steps ahead the prediction has to reach.
     selection: None, "stepwise", "forward", "backward", or a list of these. Use it only when the request asks for feature
       selection. It chooses features inside each fold, prints them, and compares every model with all features and with the
       chosen ones (the row "ridge+stepwise"). Never write feature selection yourself.
