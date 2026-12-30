@@ -1,4 +1,4 @@
-"""Run a frozen model over a folder of images or videos and save one vector per item.
+"""Run a frozen model over a folder of images, videos or sound files and save one vector per item.
 
 The output folder holds ``items.csv`` (one row per item), ``features.npy`` (same
 order) and ``meta.json``. A stopped run continues where it was.
@@ -14,11 +14,12 @@ from pathlib import Path
 import numpy as np
 
 from src.exam_cheating.videos import EXTENSIONS as VIDEO_SUFFIXES
+from src.pretrained import audio
 from src.pretrained.models import MODELS, features, load
 from src.vision.fold_finetune import IMAGE_SUFFIXES, _device, list_images
 
 FRAMES = 16
-CHUNK = {"images": 1024, "videos": 64}      # items saved together
+CHUNK = {"images": 1024, "videos": 64, "audio": 256}      # items saved together
 COLUMNS = ("item", "label", "group", "status")
 
 
@@ -69,14 +70,16 @@ def read_clip(path, size, frames):
 class _Items:
     """Decoded items (picklable for workers); an unreadable item gives its error."""
 
-    def __init__(self, paths, size, frames):
-        self.paths, self.size, self.frames = [str(p) for p in paths], size, frames
+    def __init__(self, paths, spec, frames):
+        self.paths, self.spec, self.size, self.frames = [str(p) for p in paths], spec, spec.size, frames
 
     def __len__(self):
         return len(self.paths)
 
     def __getitem__(self, i):
         try:
+            if self.spec.kind == "audio":
+                return audio.read_windows(self.paths[i], self.spec, self.frames), ""
             if self.frames == 0:
                 return read_image(self.paths[i], self.size)[None], ""
             return read_clip(self.paths[i], self.size, self.frames), ""
@@ -89,6 +92,10 @@ def _collate(batch):
     good = [a for a, _ in batch if a is not None]
     clips = torch.from_numpy(np.stack(good).copy()) if good else None
     return clips, [error for _, error in batch]
+
+
+def _collate_audio(batch):
+    return [a for a, _ in batch if a is not None] or None, [error for _, error in batch]
 
 
 def describe(paths, root, labeled, classes=None, group_from_folder=False):
@@ -119,19 +126,24 @@ def run_extract(root, output, model, media, labeled=False, classes=None, group_f
 
     if model not in MODELS:
         raise ValueError(f"Unknown model {model}; choose from {', '.join(MODELS)}")
-    if media not in ("images", "videos"):
-        raise ValueError("media must be images or videos")
+    if media not in CHUNK:
+        raise ValueError(f"media must be one of {', '.join(CHUNK)}")
     spec = MODELS[model]
     if spec.kind == "video" and media == "images":
         raise ValueError(f"{model} needs videos")
+    if (spec.kind == "audio") != (media == "audio"):
+        raise ValueError(f"{model} does not fit {media}; the audio models are "
+                         + ", ".join(n for n, m in MODELS.items() if m.kind == "audio"))
     if media == "images" and group_from_folder:
-        raise ValueError("--group-from-folder is for videos; copies of images are found automatically.")
+        raise ValueError("--group-from-folder is for videos and audio; copies of images are found automatically.")
     if media == "videos" and (frames < 2 or frames % 2):
         raise ValueError("frames must be an even number of at least 2.")
-    frames = frames if media == "videos" else 0
+    if media == "audio" and frames < 1:
+        raise ValueError("windows must be at least 1.")
+    frames = 0 if media == "images" else frames
     chunk = chunk or CHUNK[media]
     root, output, device = Path(root), Path(output), _device(device)
-    paths = list_images(root) if media == "images" else list_clips(root)
+    paths = {"images": list_images, "videos": list_clips, "audio": audio.list_audio}[media](root)
     rows = describe(paths, root, labeled, classes, group_from_folder)
     names = json.dumps([list(r.values()) for r in rows], ensure_ascii=False)
     settings = {"model": model, "repo": spec.repo, "weights": str(weights or ""), "media": media,
@@ -151,7 +163,7 @@ def run_extract(root, output, model, media, labeled=False, classes=None, group_f
     log(f"{len(paths)} {media}; loading {weights or spec.repo}")
     network, revision = loader(model, weights)
     network.to(device).eval()
-    batch_size = batch_size or (32 if frames == 0 else 2)
+    batch_size = batch_size or {"images": 32, "videos": 2, "audio": 8}[media]
     vectors, errors = [], []
     for start in range(0, len(paths), chunk):
         done = parts / f"{start:07d}.npz"
@@ -163,11 +175,12 @@ def run_extract(root, output, model, media, labeled=False, classes=None, group_f
                 errors += saved["errors"].tolist()
             continue
         block, block_errors = [], []
-        for clips, failed in DataLoader(_Items(paths[start:start + chunk], spec.size, frames),
-                                        batch_size=batch_size, num_workers=workers, collate_fn=_collate):
+        for clips, failed in DataLoader(_Items(paths[start:start + chunk], spec, frames),
+                                        batch_size=batch_size, num_workers=workers,
+                                        collate_fn=_collate_audio if media == "audio" else _collate):
             block_errors += failed
             if clips is not None:
-                block.append(features(network, spec, clips))
+                block.append((audio.features if media == "audio" else features)(network, spec, clips))
         found = np.concatenate(block).astype(np.float32) if block else np.zeros((0, 0), np.float32)
         if not np.isfinite(found).all():
             raise ValueError("The model returned numbers that are not finite; try --device cpu.")

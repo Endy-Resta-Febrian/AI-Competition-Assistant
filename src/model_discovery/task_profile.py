@@ -86,7 +86,7 @@ KNOWN_BACKBONES = {
     "image": ("facebook/dinov2-base", "google/siglip2-base-patch16-224", "facebook/dinov2-small",
               "timm/convnext_tiny.in12k_ft_in1k"),
     "text": ("microsoft/deberta-v3-base", "answerdotai/ModernBERT-base", "FacebookAI/roberta-base"),
-    "audio": ("MIT/ast-finetuned-audioset-10-10-0.4593", "facebook/w2v-bert-2.0",
+    "audio": ("MIT/ast-finetuned-audioset-10-10-0.4593", "openai/whisper-small", "facebook/w2v-bert-2.0",
               "facebook/wav2vec2-xls-r-300m", "facebook/hubert-base-ls960"),
     "video": ("facebook/vjepa2-vitl-fpc64-256", "MCG-NJU/videomae-base", "microsoft/xclip-base-patch32"),
 }

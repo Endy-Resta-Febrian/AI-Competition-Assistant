@@ -7,6 +7,7 @@ chosen for each fold on the other folds, so it does not flatter the score.
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import os
 from collections import Counter
@@ -108,6 +109,11 @@ def _groups(meta, rows, log):
         log("WARNING: every video counts as independent. If the same person or scene is in several "
             "videos, extract with --group-from-folder, otherwise the score is too high.")
         return list(range(len(rows))), "none"
+    if meta["media"] == "audio":
+        log("WARNING: every sound file counts as independent, only equal files stay together. If the same "
+            "speaker or recording is in several files, extract with --group-from-folder, otherwise the "
+            "score is too high.")
+        return [hashlib.sha256((Path(meta["root"]) / r["item"]).read_bytes()).hexdigest() for r in rows], "copies"
     from src.vision.image_groups import group_images
     log("Looking for copies of one photo ...")
     return group_images([Path(meta["root"]) / r["item"] for r in rows]).tolist(), "copies"
