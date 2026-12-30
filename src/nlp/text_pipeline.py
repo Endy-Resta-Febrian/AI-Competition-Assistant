@@ -4,6 +4,7 @@
 
     load -> profile -> readiness -> preprocess -> TF-IDF baselines
     -> optional local transformer -> comparison -> recommendation
+    -> refit of the recommended model on train + valid
     -> optional submission -> JSON report and text summary
 
 Rules kept from earlier phases:
@@ -13,7 +14,10 @@ Rules kept from earlier phases:
   ``torch``/``transformers`` are missing.
 * Test labels are never used. A target column in the test file is
   dropped by the Phase 6.4 preprocessor and recorded in the report.
-* The validation split is used for evaluation and model choice only.
+* The validation split is used for evaluation and model choice. After that the
+  recommended model is fitted again on train + valid for the test predictions
+  (``refit="train"`` keeps the train-only model). Scores always describe
+  models that did not see the scored rows.
 * Original files and DataFrames are not modified; artifacts are written
   to a new run folder and existing files are never overwritten.
 
@@ -45,13 +49,16 @@ from src.media_common.cross_validation import (
     fold_report,
     use_fold_scores,
 )
+from src.media_common.selection import REFIT_MODES
 from src.nlp.text_baseline import (
     DISCLAIMER,
     PREDICTION_COLUMN,
     SUPPORTED_METRICS as BASE_METRICS,
     SUPPORTED_MODELS as BASELINE_MODELS,
+    TextBaselineClassifier,
     TextBaselineConfig,
     _json_safe,
+    _prediction_frame,
     run_text_baseline,
     save_text_baseline_artifacts,
 )
@@ -76,6 +83,7 @@ from src.nlp.text_preprocessor import (
 )
 from src.nlp.text_profiler import profile_text_dataset
 from src.nlp.text_transformer import (
+    TextTransformerClassifier,
     TextTransformerConfig,
     TransformerDependencyError,
     check_transformer_dependencies,
@@ -113,6 +121,7 @@ class TextPipelineConfig:
     run_transformer: bool = False
     transformer: TextTransformerConfig | None = None
     min_improvement: float = 0.01
+    refit: str = "train_valid"
     submission: TextSubmissionConfig | None = None
 
     def __post_init__(self):
@@ -184,6 +193,8 @@ class TextPipelineConfig:
             or self.min_improvement < 0
         ):
             raise ValueError("min_improvement must be a number >= 0.")
+        if self.refit not in REFIT_MODES:
+            raise ValueError(f"refit must be one of {REFIT_MODES}.")
         if self.submission is not None:
             if not isinstance(self.submission, TextSubmissionConfig):
                 raise TypeError("submission must be a TextSubmissionConfig or None.")
@@ -207,6 +218,7 @@ class TextPipelineConfig:
                 "run_transformer": self.run_transformer,
                 "transformer": None if self.transformer is None else self.transformer.to_dict(),
                 "min_improvement": self.min_improvement,
+                "refit": self.refit,
                 "submission": None if self.submission is None else self.submission.to_dict(),
             }
         )
@@ -247,6 +259,7 @@ class TextPipelineResult:
     test_predictions: dict = field(default_factory=dict)
     submission_config: TextSubmissionConfig | None = None
     fold_predictions: dict = field(default_factory=dict)
+    final_test_predictions: pd.DataFrame | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -349,6 +362,25 @@ def _cross_validate(config, prepared, text_columns, metrics, transformer_results
         config.seed, run_fold,
         lambda true, predicted: evaluate_text_metrics(true, predicted, config.metrics)["metrics"],
         target_column=target)
+
+
+def _refit_final_model(config, prepared, text_columns, name, id_column):
+    """Fit model ``name`` again on train + valid; returns (test predictions, rows, fit warnings)."""
+    labelled = pd.concat([prepared.train, prepared.valid])
+    if name.startswith("tfidf_"):
+        classifier = TextBaselineClassifier(text_columns, TextBaselineConfig(
+            model=name.removeprefix("tfidf_"), seed=config.seed, **config.baseline_options))
+    else:
+        classifier = TextTransformerClassifier(
+            text_columns, config.transformer or TextTransformerConfig(seed=config.seed))
+    try:
+        classifier.fit(labelled, config.target_column)
+        test = prepared.test.drop(columns=[config.target_column], errors="ignore")
+        predictions = _prediction_frame(test, classifier.predict(test), id_column)
+    finally:
+        if hasattr(classifier, "release"):
+            classifier.release()
+    return predictions, int(len(labelled)), list(classifier.fit_warnings_)
 
 
 # ---------------------------------------------------------------------------
@@ -570,19 +602,54 @@ def run_text_pipeline(train, config, test=None, sample_submission=None):
     report["recommendation"] = recommendation
     _step(steps, "recommendation", "completed", recommended=recommendation["recommended"]["name"])
 
-    # 9. Submission
+    # 9. Final model: the recommended one, fitted again on every labelled row
+    chosen = recommendation["recommended"]["name"]
+    final_predictions = None
+    if prepared.test is None:
+        _step(steps, "refit_final_model", "skipped", reason="no test data")
+    else:
+        final_predictions = test_predictions[chosen]
+        final = {"model": chosen, "refit": config.refit, "fit_on": "train",
+                 "fit_rows": int(len(prepared.train)),
+                 "validation_metrics_refer_to": (
+                     "models fitted on the other folds (before refit)" if validated
+                     else "the model fitted on train only (before refit)")}
+        if config.refit == "train":
+            _step(steps, "refit_final_model", "skipped", reason="refit is 'train'")
+        else:
+            try:
+                predictions, rows, notes = _refit_final_model(
+                    config, prepared, text_columns, chosen, id_for_models)
+            except (MemoryError, ValueError, FileNotFoundError, RuntimeError, FloatingPointError) as error:
+                reason = f"{type(error).__name__}: {error}"
+                _step(steps, "refit_final_model", "failed", reason=reason)
+                warnings_list.append(
+                    f"The refit on train + valid failed ({reason}); the test predictions come "
+                    "from the model fitted on train only.")
+            else:
+                changed = (predictions[PREDICTION_COLUMN].map(str).to_numpy()
+                           != final_predictions[PREDICTION_COLUMN].map(str).to_numpy())
+                final.update(fit_on="train + valid", fit_rows=rows,
+                             changed_test_predictions=int(changed.sum()))
+                warnings_list.extend(f"Refit: {note}" for note in notes)
+                final_predictions = predictions
+                report["leakage_guards"]["valid_used_for"] = (
+                    "evaluation and model choice, then the refit of the chosen model")
+                _step(steps, "refit_final_model", "completed", model=chosen, rows=rows)
+        report["final_model"] = final
+
+    # 10. Submission
     submission = None
     if config.submission is None:
         _step(steps, "submission", "skipped", reason="no submission configuration")
     elif prepared.test is None:
         _step(steps, "submission", "skipped", reason="no test data")
     else:
-        chosen = recommendation["recommended"]["name"]
         sample = sample_submission
         if sample is not None and not isinstance(sample, pd.DataFrame):
             sample = pd.read_csv(sample, encoding="utf-8-sig")
         submission, submission_report = build_text_submission(
-            prepared.test, test_predictions[chosen], config.submission, sample_submission=sample
+            prepared.test, final_predictions, config.submission, sample_submission=sample
         )
         submission_report["model"] = chosen
         report["submission"] = submission_report
@@ -599,6 +666,7 @@ def run_text_pipeline(train, config, test=None, sample_submission=None):
         test_predictions=test_predictions,
         submission_config=config.submission if submission is not None else None,
         fold_predictions=validated["predictions"] if validated else {},
+        final_test_predictions=final_predictions,
     )
 
 
@@ -643,6 +711,9 @@ def format_text_pipeline_summary(report):
         lines.append(f"Reason          : {recommendation['reason']}")
         for caution in recommendation.get("cautions", []):
             lines.append(f"Caution         : {caution}")
+    final = report.get("final_model")
+    if final:
+        lines.append(f"Final model     : fitted on {final['fit_on']} ({final['fit_rows']} rows)")
     submission = report.get("submission")
     if submission:
         lines.append(
@@ -679,6 +750,10 @@ def save_text_pipeline_artifacts(result, output_dir, run_name=None):
         for name, frame in result.fold_predictions.items():
             frame.to_csv(folder / f"{name}.csv", index=False, encoding="utf-8")
         paths["fold_predictions"] = str(folder)
+    if result.final_test_predictions is not None:
+        path = run_dir / "test_predictions.csv"
+        result.final_test_predictions.to_csv(path, encoding="utf-8")
+        paths["test_predictions"] = str(path)
     if result.submission is not None:
         paths["submission"] = save_text_submission(
             result.submission, run_dir / "submission.csv", result.submission_config
@@ -726,6 +801,8 @@ def build_argument_parser():
     parser.add_argument("--transformer-epochs", type=int, default=3)
     parser.add_argument("--device", default="auto")
     parser.add_argument("--min-improvement", type=float, default=0.01)
+    parser.add_argument("--refit", choices=REFIT_MODES, default="train_valid",
+                        help="Rows for the final model that predicts the test file.")
     parser.add_argument("--submission-target-column",
                         help="Target column name in the submission file (enables submission).")
     parser.add_argument("--submission-id-column", help="ID column name in the submission file.")
@@ -767,6 +844,7 @@ def main(argv=None):
         run_transformer=args.transformer,
         transformer=transformer,
         min_improvement=args.min_improvement,
+        refit=args.refit,
         submission=submission,
     )
     result = run_text_pipeline(

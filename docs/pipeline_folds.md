@@ -11,6 +11,8 @@ valid together) is predicted once by a model that did not see it, and that score
 .\.venv\Scripts\python.exe -m src.multimodal.multimodal_pipeline train.csv --output D:\work\mm_folds --folds 5
 ```
 
+* The folds only score and choose the model. The model that predicts the test files is then fitted once more
+  on every labelled file (`--refit train_valid`, the default in all four pipelines).
 * All models get the same folds, the neural model included. Training takes about as many times longer
   as there are folds; switch the neural model off (`--neural off`, `--temporal off`) for a quick look.
 * Files of one group (`--group-from-folder`, `--group-column`) and identical content stay in one fold.

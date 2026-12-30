@@ -677,9 +677,12 @@ written to a NEW or empty folder and the inputs are only read.
    without the modality, modality blanked on VALID), and metrics per
    combination of available modalities (for example `text+image` vs.
    `image`).
-6. Test predictions from the chosen strategy (fitted on TRAIN only; no
-   refit in this phase). Test samples listed by Phase 9.2 but without
-   features get the most frequent TRAIN label with `fallback=True`
+6. Refit of the chosen strategy on TRAIN + VALID (`--refit train_valid`,
+   default) or the TRAIN-only models (`--refit train`), then test
+   predictions. A refitted neural model is saved in `final_model/`. If the
+   refit fails, the TRAIN-only models are used and a warning says so. Test
+   samples listed by Phase 9.2 but without
+   features get the most frequent label with `fallback=True`
    (`--missing-test majority`) or stop the run (`--missing-test error`).
 7. Submission with the Stage 7.6 submission code, the same layout as the
    Stage 7/8 pipelines: id from the sample id (`--id-source auto`
@@ -727,8 +730,9 @@ Outputs: `pipeline_report.json`, `summary.txt`, `evaluation.json`,
 
 - Classification only (one label per sample); one validation split, no
   cross-validation or hyperparameter search.
-- No refit on train + valid: VALID scores describe the submitted
-  models, but the models never saw VALID labels.
+- VALID scores describe the models fitted on TRAIN only; the refitted model
+  has no held-out score. The text vocabulary and the scaling of Phase 9.2/9.3
+  stay fitted (without labels) on the original TRAIN rows.
 - The neural path of the pipeline needs PyTorch and is covered by a
   test that is skipped without PyTorch.
 - The agent tools are read-only; the pipeline is started by the user.

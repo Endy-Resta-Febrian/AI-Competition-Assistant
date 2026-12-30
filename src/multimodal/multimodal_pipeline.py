@@ -18,8 +18,8 @@ One entry point goes from data to a submission file:
    report, confusion matrix, top confusions, misclassified samples,
    per-modality scores (single-modality models, ablations, blanking),
    and an error analysis per combination of available modalities.
-6. Test predictions of the chosen strategy (models fitted on TRAIN only;
-   there is no refit in this phase) and a submission file written with
+6. Refit of the chosen strategy on TRAIN + VALID (``refit="train"`` keeps
+   the models fitted on TRAIN only), test predictions, and a submission file written with
    the Stage 7.6 submission code (same layout as Stage 7/8: id from the
    sample id, its stem, or the row; sample-submission order; label
    mapping; validation and read-back).
@@ -55,6 +55,7 @@ from src.media_common.cross_validation import (
     use_fold_scores,
 )
 from src.media_common.selection import (
+    REFIT_MODES,
     _confusion_frame,
     _per_class_frame,
     resolve_metric,
@@ -95,7 +96,8 @@ SOURCE_KINDS = ("raw", "prepared", "features")
 STATUS_COMPLETED = "COMPLETED"
 STATUS_NO_TEST = "COMPLETED_NO_TEST_SPLIT"
 DISCLAIMER = (
-    "Validation metrics describe models fitted on TRAIN only and the "
+    "Validation metrics describe models fitted on TRAIN only (before the "
+    "refit) and the "
     "strategy is chosen on the same VALID split. They are not a claim "
     "about real-world or leaderboard performance."
 )
@@ -161,6 +163,7 @@ class MultimodalPipelineConfig:
     audio_sample_rate: int = 16000
     audio_seconds: float = 1.0
     folds: int = 0
+    refit: str = "train_valid"
     submission_id_column: str = "id"
     submission_target_column: str = "label"
     id_source: str = "auto"
@@ -182,6 +185,9 @@ class MultimodalPipelineConfig:
         if self.neural not in NEURAL_MODES:
             raise MultimodalPipelineError(
                 f"neural must be one of {NEURAL_MODES}.")
+        if self.refit not in REFIT_MODES:
+            raise MultimodalPipelineError(
+                f"refit must be one of {REFIT_MODES}.")
         if self.missing_test not in MISSING_TEST_MODES:
             raise MultimodalPipelineError(
                 f"missing_test must be one of {MISSING_TEST_MODES}.")
@@ -419,6 +425,56 @@ def _cross_validate(config, features_dir, table, late_and_early, best_fusion):
             true, predicted, config.metrics)["metrics"])
 
 
+def _refit_final_model(config, features_dir, table, chosen, model_dir):
+    """Fit strategy ``chosen`` again on TRAIN + VALID and predict TEST.
+
+    The fusion code needs VALID rows to report on, so copies of the VALID rows
+    stay in that split; their scores are optimistic and are thrown away with
+    the temporary folder. Returns (test frame, number of fitted rows).
+    """
+    split = table["split"].fillna("").astype(str).str.lower()
+    held = split.isin(["valid", "val", "validation", "dev"])
+    copies = table[held].copy()
+    copies["split"] = "valid"
+    copies["sample_id"] = "__refit_copy_" + copies["sample_id"].astype(str)
+    part = table.copy()
+    part.loc[held, "split"] = "train"
+    with tempfile.TemporaryDirectory() as folder:
+        features = Path(folder) / "features"
+        features.mkdir()
+        for name in ("feature_manifest.json", "feature_state.json"):
+            shutil.copy(Path(features_dir) / name, features / name)
+        pd.concat([part, copies]).to_csv(features / "features.csv", index=False,
+                                         encoding="utf-8")
+        if chosen.startswith("neural:"):
+            fusion = chosen.split(":", 1)[1]
+            result = run_neural_fusion(
+                features, Path(folder) / "neural",
+                replace(config.neural_config(), fusions=(fusion,),
+                        missing_robustness=False),
+                metrics=config.metrics, primary_metric=config.primary_metric)
+            frame = result.test_predictions.copy()
+            shutil.copytree(Path(folder) / "neural" / "models" / fusion, model_dir)
+        else:
+            fusion_config = config.fusion_config()
+            models = ((chosen.split(":", 1)[1],) if chosen.startswith("early:")
+                      else fusion_config.models[:1])
+            result = run_multimodal_fusion(
+                features, Path(folder) / "fusion",
+                replace(fusion_config, models=models, ablation=False,
+                        missing_robustness=False))
+            if chosen not in result.probabilities:
+                raise MultimodalPipelineError(f"{chosen} could not be refitted.")
+            classes = list(result.report["classes"])
+            probs = result.probabilities[chosen]["test"]
+            frame = pd.DataFrame({
+                "sample_id": table.loc[(split == "test"), "sample_id"].astype(str).to_numpy(),
+                "prediction": [classes[i] for i in probs.argmax(1)]})
+            for index, label in enumerate(classes):
+                frame[f"prob_{label}"] = probs[:, index]
+    return frame, int((part["split"].fillna("").astype(str).str.lower() == "train").sum())
+
+
 def _top_confusions(frame, limit=10):
     errors = frame[frame["label"] != frame["prediction"]]
     if errors.empty:
@@ -591,6 +647,25 @@ def run_multimodal_pipeline(source, output_dir, config=None,
         family = "baseline"
     valid_frame["sample_id"] = valid_frame["sample_id"].astype(str)
     test_frame["sample_id"] = test_frame["sample_id"].astype(str)
+    paths = {}
+    final = {"model": chosen, "refit": config.refit, "fit_on": "train",
+             "fit_rows": int((split == "train").sum()),
+             "validation_metrics_refer_to": (
+                 "models fitted on the other folds (before refit)" if validated
+                 else "the models fitted on train only (before refit)")}
+    if config.refit == "train_valid" and len(test_frame):
+        try:
+            refitted, fit_rows = step("refit_final_model", _refit_final_model, config,
+                                      features_dir, table, chosen, output / "final_model")
+        except (MemoryError, ValueError, RuntimeError) as error:
+            run_warnings.append(f"refit_failed_train_only_model_used:{type(error).__name__}: {error}")
+        else:
+            refitted["sample_id"] = refitted["sample_id"].astype(str)
+            final.update(fit_on="train + valid", fit_rows=fit_rows, changed_test_predictions=int(
+                (refitted["prediction"].to_numpy() != test_frame["prediction"].to_numpy()).sum()))
+            test_frame = refitted
+            if (output / "final_model").is_dir():
+                paths["final_model"] = str(output / "final_model")
 
     if validated:           # every labelled sample, each predicted by a model that did not see it
         valid_frame = validated["predictions"][chosen].copy()
@@ -622,7 +697,8 @@ def run_multimodal_pipeline(source, output_dir, config=None,
             raise MultimodalPipelineError(
                 f"{len(fallback_ids)} test sample(s) have no features: "
                 f"{fallback_ids[:5]}")
-        train_labels = table.loc[split == "train", "label"].astype(str)
+        train_labels = table.loc[np.isin(
+            split, ["train"] if final["fit_on"] == "train" else ["train", "valid"]), "label"].astype(str)
         majority = train_labels.value_counts().sort_index().idxmax()
         extra = pd.DataFrame({"sample_id": fallback_ids,
                               "prediction": majority})
@@ -632,7 +708,6 @@ def run_multimodal_pipeline(source, output_dir, config=None,
         run_warnings.append(f"test_fallback_majority:{len(fallback_ids)}")
     elif len(test_frame):
         test_frame["fallback"] = False
-    paths = {}
     if len(test_frame) == 0:
         status = STATUS_NO_TEST
         run_warnings.append("no_test_split:no_submission_written")
@@ -685,8 +760,8 @@ def run_multimodal_pipeline(source, output_dir, config=None,
         "cross_validation": fold_report(validated) if validated else None,
         "chosen_strategy": chosen,
         "chosen_family": family,
-        "fitted_on": "train",
-        "refit": "none (models fitted on TRAIN only)",
+        "fitted_on": final["fit_on"],
+        "final_model": final,
         "valid_evaluation": evaluation["metrics"],
         "top_confusions": _top_confusions(valid_frame),
         "missing_combinations": combo_table.to_dict(orient="records"),
@@ -743,6 +818,9 @@ def format_multimodal_pipeline_summary(report):
     for row in report["missing_combinations"]:
         lines.append(f"    {row['available_modalities']:<40} rows "
                      f"{row['rows']:>4}  {metric} {row.get(metric, 0):.4f}")
+    if report["test_rows"]:
+        lines.append(f"  final     : fitted on {report['final_model']['fit_on']} "
+                     f"({report['final_model']['fit_rows']} rows)")
     if report.get("submission"):
         lines.append(f"  submission: {report['paths'].get('submission')} "
                      f"({report['submission']['rows']} rows, id source "
@@ -785,6 +863,8 @@ def build_parser():
     parser.add_argument("--primary-metric", default="macro_f1")
     parser.add_argument("--neural", default="auto", choices=NEURAL_MODES)
     parser.add_argument("--min-improvement", type=float, default=0.01)
+    parser.add_argument("--refit", choices=REFIT_MODES, default="train_valid",
+                        help="Rows for the final model that predicts the test samples.")
     parser.add_argument("--missing-test", default="majority",
                         choices=MISSING_TEST_MODES)
     parser.add_argument("--models", default="logistic_regression,lightgbm")
@@ -816,7 +896,7 @@ def main(argv=None):
         config = MultimodalPipelineConfig(
             primary_metric=args.primary_metric, neural=args.neural,
             min_improvement=args.min_improvement,
-            missing_test=args.missing_test, fusion_models=csv(args.models),
+            refit=args.refit, missing_test=args.missing_test, fusion_models=csv(args.models),
             neural_fusions=csv(args.fusions), device=args.device,
             epochs=args.epochs, seed=args.seed, image_size=args.image_size,
             video_num_frames=args.video_frames,
