@@ -75,7 +75,7 @@ python -m src.nlp.fold_finetune predict --run runs\blend --test test.csv --id-co
 ```
 load -> profile -> readiness -> preprocess -> TF-IDF baselines
      -> optional local transformer -> comparison -> recommendation
-     -> optional submission -> pipeline_report.json + summary.txt
+     -> refit of the recommended model on train + valid -> optional submission -> pipeline_report.json + summary.txt
 ```
 
 Command line, from the repository root:
@@ -128,6 +128,21 @@ yet.
 
 `--folds 5` scores every labelled file instead of one split: see [K-fold scores](../pipeline_folds.md).
 
+With a test file the recommended model is fitted again on every labelled row
+(train and valid) before it predicts, so no label is left unused. The scores
+still describe the model that did not see the scored rows. `--refit train`
+keeps the train-only model. The refit costs one more training of that model;
+if it fails, the train-only predictions are used and a warning says so.
+
+Macro F1 on 1,260 held-out reviews (IndoNLU SmSA sentiment, TF-IDF models, mean
+of 8 random training samples per size):
+
+| Labelled rows | Train only (80%) | Refit on all |
+|---|---|---|
+| 500 | 0.598 | 0.629 |
+| 2,000 | 0.749 | 0.770 |
+| 8,000 | 0.837 | 0.845 |
+
 ### Recommendation rule
 
 1. Rank candidates by the primary validation metric.
@@ -158,6 +173,7 @@ after writing; existing files are never overwritten.
   summary.txt               short text summary
   preprocessing/            Phase 6.4 report, audit log, quarantine, split manifest
   models/<name>/            per-model report and prediction CSVs
+  test_predictions.csv      predictions of the final (refitted) model
   submission.csv            when a submission was requested
 ```
 

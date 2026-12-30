@@ -12,6 +12,7 @@ from unittest import mock
 import pandas as pd
 
 from src.competition.spec import CompetitionSpec
+from src.nlp.text_baseline import TextBaselineClassifier
 from src.nlp.text_evaluation import TextSubmissionConfig
 from src.nlp.text_pipeline import (
     STATUS_BLOCKED,
@@ -128,7 +129,7 @@ class PipelineRunTests(unittest.TestCase):
         self.assertEqual(
             names,
             ["load", "profile", "readiness", "preprocess", "baseline", "transformer",
-             "comparison", "recommendation", "submission"],
+             "comparison", "recommendation", "refit_final_model", "submission"],
         )
         self.assertEqual(report["steps"][5]["status"], "skipped")
         self.assertEqual(len(report["candidates"]), 2)
@@ -139,6 +140,61 @@ class PipelineRunTests(unittest.TestCase):
         self.assertFalse(report["leakage_guards"]["test_labels_used"])
         self.assertIn("majority_reference", report)
         json.dumps(report)
+
+    def test_final_model_is_refitted_on_all_labelled_rows(self):
+        train, test = _write_data(self.folder)
+        frame = pd.read_csv(train)
+        frame["text"] += [f" nomor{i}" for i in range(len(frame))]        # no duplicates
+        frame.to_csv(train, index=False)
+        fitted = []
+        original = TextBaselineClassifier.fit
+
+        def spy(classifier, rows, target):
+            fitted.append((classifier.config.model, len(rows)))
+            return original(classifier, rows, target)
+
+        with mock.patch.object(TextBaselineClassifier, "fit", spy):
+            result = run_text_pipeline(train, _config(), test=test)
+        chosen = result.report["recommendation"]["recommended"]["name"]
+        self.assertEqual([rows for _, rows in fitted], [64, 64, 80])
+        self.assertEqual("tfidf_" + fitted[-1][0], chosen)
+        final = result.report["final_model"]
+        self.assertEqual((final["model"], final["fit_on"], final["fit_rows"]), (chosen, "train + valid", 80))
+        self.assertEqual(result.submission["label"].tolist(),
+                         result.final_test_predictions["prediction"].tolist())
+        self.assertIn("fitted on train + valid (80 rows)", format_text_pipeline_summary(result.report))
+        saved = save_text_pipeline_artifacts(result, self.folder / "out")
+        self.assertEqual(len(pd.read_csv(saved["test_predictions"])), 20)
+
+    def test_refit_can_be_switched_off(self):
+        train, test = _write_data(self.folder)
+        result = run_text_pipeline(train, _config(refit="train"), test=test)
+        chosen = result.report["recommendation"]["recommended"]["name"]
+        self.assertEqual(result.report["final_model"]["fit_on"], "train")
+        self.assertIs(result.final_test_predictions, result.test_predictions[chosen])
+        with self.assertRaises(ValueError):
+            _config(refit="all")
+
+    def test_failed_refit_keeps_the_train_only_model(self):
+        train, test = _write_data(self.folder)
+        with mock.patch("src.nlp.text_pipeline._refit_final_model", side_effect=MemoryError("full")):
+            result = run_text_pipeline(train, _config(), test=test)
+        self.assertEqual(result.status, STATUS_COMPLETED)
+        self.assertEqual(result.report["final_model"]["fit_on"], "train")
+        self.assertEqual(len(result.submission), 20)
+        self.assertTrue(any("refit on train + valid failed" in w for w in result.report["warnings"]))
+
+    @unittest.skipUnless(HAS_TORCH, "PyTorch is not installed")
+    def test_transformer_can_be_the_refitted_model(self):
+        train, test = _write_data(self.folder)
+        config = _config(run_transformer=True, transformer=TextTransformerConfig(
+            epochs=1, device="cpu", early_stopping_patience=None))
+        name = f"transformer_{config.transformer.model_id}"
+        choice = {"recommended": {"name": name}, "reason": "", "ranking": [], "cautions": []}
+        with mock.patch("src.nlp.text_pipeline.recommend_text_model", return_value=choice):
+            result = run_text_pipeline(train, config, test=test)
+        self.assertEqual(result.report["final_model"]["fit_on"], "train + valid", result.report["warnings"])
+        self.assertEqual(len(result.submission), 20)
 
     def test_test_labels_are_ignored(self):
         folder_a = self.folder / "a"

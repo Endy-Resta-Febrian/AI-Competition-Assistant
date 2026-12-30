@@ -7,6 +7,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
 import pandas as pd
 
 from src.multimodal import multimodal_pipeline as mmp
@@ -132,7 +133,7 @@ class PipelineRawTest(unittest.TestCase):
         self.assertFalse(report["neural"]["ran"])
         self.assertEqual(report["chosen_family"], "baseline")
         self.assertFalse(report["test_labels_used"])
-        self.assertEqual(report["fitted_on"], "train")
+        self.assertEqual(report["fitted_on"], "train + valid")
         self.assertEqual(list(result.submission.columns), ["sample", "class"])
         self.assertEqual(result.submission["sample"].tolist(), ["s11", "s10"])
         self.assertTrue(set(result.submission["class"]) <= {"0", "1"})
@@ -198,6 +199,40 @@ class PipelineFeaturesTest(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def refit_every_strategy(self, names, **options):
+        table, _, _ = mmp.load_multimodal_features(self.features)
+        split = table["split"].str.lower()
+        test_ids = table.loc[split == "test", "sample_id"].tolist()
+        for name in names:
+            with self.subTest(strategy=name):
+                folder = self.base / f"model_{name.replace(':', '_')}"
+                frame, rows = mmp._refit_final_model(fast(**options), self.features, table, name, folder)
+                self.assertEqual(rows, int(split.isin(["train", "valid"]).sum()))
+                self.assertEqual(frame["sample_id"].tolist(), test_ids)
+                self.assertTrue(np.allclose(frame.filter(like="prob_").sum(axis=1), 1, atol=1e-4))
+                self.assertEqual(folder.is_dir(), name.startswith("neural:"))
+
+    def test_refit_of_classical_strategies(self):
+        self.refit_every_strategy(["early:logistic_regression", "late_mean", "late_weighted", "late_stacking"])
+
+    @unittest.skipUnless(mmp.torch_available(), "PyTorch is not installed")
+    def test_refit_of_a_neural_strategy(self):
+        self.refit_every_strategy(["neural:concat"], epochs=2)
+
+    def test_refit_options_and_failure(self):
+        result = run_multimodal_pipeline(self.features, self.base / "all", fast())
+        only = run_multimodal_pipeline(self.features, self.base / "train", fast(refit="train"))
+        self.assertGreater(result.report["final_model"]["fit_rows"], only.report["final_model"]["fit_rows"])
+        self.assertEqual(only.report["fitted_on"], "train")
+        self.assertEqual(result.report["valid_evaluation"], only.report["valid_evaluation"])
+        with mock.patch.object(mmp, "_refit_final_model", side_effect=MemoryError("full")):
+            failed = run_multimodal_pipeline(self.features, self.base / "failed", fast())
+        self.assertEqual(failed.report["fitted_on"], "train")
+        self.assertTrue(any(w.startswith("refit_failed") for w in failed.report["warnings"]))
+        pd.testing.assert_frame_equal(failed.submission, only.submission)
+        with self.assertRaises(MultimodalPipelineError):
+            fast(refit="all")
 
     def test_features_source_evaluation_and_neural_modes(self):
         result = run_multimodal_pipeline(self.features, self.base / "run",
