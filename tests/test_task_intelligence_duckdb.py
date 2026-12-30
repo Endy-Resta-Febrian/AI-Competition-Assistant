@@ -69,6 +69,8 @@ class DuckTests(EngineBase):
             df = child_table(text_key=text_key)
             path = self.write(df)
             ids = df["ship"].drop_duplicates().sample(frac=.7, random_state=1)
+            if not text_key:
+                ids = ids.astype("int32")               # what numpy's randint gives on Windows
             for order in (None, "event_id", "when", "qty", "hub_id"):
                 with self.subTest(text_key=text_key, order=order):
                     self.compare(path, ids, order=order)

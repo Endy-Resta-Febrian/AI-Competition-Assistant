@@ -261,6 +261,8 @@ class DuckTable:
         import tempfile
         self.key = key
         self.ids = pd.Index(pd.unique(pd.Series(ids).dropna()))
+        if pd.api.types.is_integer_dtype(self.ids):
+            self.ids = self.ids.astype("int64")             # the type read_csv gives, also for int32 ids
         self.tmp = tempfile.TemporaryDirectory(prefix="task_duckdb_", ignore_cleanup_errors=True)
         self.con = None
         try:
