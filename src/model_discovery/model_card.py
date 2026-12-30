@@ -287,6 +287,21 @@ def _tag_values(tags, prefix):
     ))
 
 
+def read_base_models(card_data, tags):
+    """(repo ids of the base models, how the model was made from them or None).
+
+    The Hub repeats a base model in tags such as
+    ``base_model:finetune:owner/name``; the relation is not part of the id.
+    """
+    names, relation = [], card_data.get("base_model_relation")
+    for value in _as_tuple(card_data.get("base_model")) + _tag_values(tags, "base_model"):
+        head, _, rest = str(value).partition(":")
+        if rest:
+            relation, value = relation or head, rest
+        names.append(value)
+    return _as_tuple(names), str(relation).lower() if relation and names else None
+
+
 @dataclass(frozen=True)
 class ModelCardRecord:
     source: str
@@ -303,6 +318,7 @@ class ModelCardRecord:
     license: str | None = None
     license_source: str = "missing"
     base_models: tuple = ()
+    base_model_relation: str | None = None
     datasets: tuple = ()
     languages: tuple = ()
     tags: tuple = ()
@@ -434,7 +450,7 @@ def normalize_hub_model(raw, *, requested_revision=None, retrieved_at=None,
     if raw.get("disabled") is True:
         warnings.append("model is disabled on the Hub")
 
-    base_models = _as_tuple(card_data.get("base_model")) or _tag_values(tags, "base_model")
+    base_models, relation = read_base_models(card_data, tags)
     datasets = _as_tuple(card_data.get("datasets")) or _tag_values(tags, "dataset")
     languages = _as_tuple(card_data.get("language"))
     architectures = _as_tuple(config.get("architectures"))
@@ -458,6 +474,7 @@ def normalize_hub_model(raw, *, requested_revision=None, retrieved_at=None,
         license=license_text,
         license_source=license_source,
         base_models=base_models,
+        base_model_relation=relation,
         datasets=datasets,
         languages=languages,
         tags=tags,

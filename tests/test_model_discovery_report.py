@@ -159,7 +159,7 @@ class ReportCliTests(unittest.TestCase):
                  "--ram-gb", "16", "--gpu-vram-gb", "8", "--disk-free-gb", "50", "--mode", "inference",
                  "--output-dir", str(out_dir)], transport)
             self.assertEqual(code, 0, err)
-            self.assertEqual(len(transport.calls), 4)
+            self.assertEqual(sum("/api/models?" in url for url in transport.calls), 5)
             for url in transport.calls:
                 self.assertNotIn("800", url)
             report = load_model_report(out_dir)

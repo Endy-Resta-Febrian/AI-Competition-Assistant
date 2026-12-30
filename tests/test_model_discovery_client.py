@@ -65,7 +65,7 @@ class ClientTestCase(unittest.TestCase):
     def client(self, transport, online=True, **config):
         return HubDiscoveryClient(
             DiscoveryConfig(allow_network=online, cache_dir=self.cache_dir, **config),
-            transport=transport)
+            transport=transport, sleep=lambda seconds: None)
 
 
 class QueryTests(unittest.TestCase):
@@ -193,7 +193,7 @@ class SearchTests(ClientTestCase):
         HubDiscoveryClient(DiscoveryConfig(allow_network=True, cache_dir=self.cache_dir),
                            transport=ok, cache=cache).search("image-classification")
         clock[0] += 100
-        failing = FakeTransport({"/api/models": (503, {})})
+        failing = FakeTransport({"/api/models": (503, {})})  # an old answer exists: no waiting
         result = HubDiscoveryClient(DiscoveryConfig(allow_network=True, cache_dir=self.cache_dir),
                                     transport=failing, cache=cache).search("image-classification")
         self.assertEqual(len(failing.calls), 1)

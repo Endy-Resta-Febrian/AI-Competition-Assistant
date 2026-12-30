@@ -7,7 +7,14 @@
                (0.6, for example a fill-mask BERT for text
                classification), same modality (0.3), unknown tag (0.1),
                other modality (0.0, excluded unless ``strict_modality``
-               is False)
+               is False); 1.0 for a model of the known list
+* origin:      only for tasks that get a new last layer (classification,
+               regression, NER): general model (1.0 for the known list,
+               0.7 when a model for the asked language exists,
+               0.9 for a model without a finished head, 0.8 for one
+               trained on a general dataset such as ImageNet), finished
+               classifier with unknown labels (0.2), fine-tuned or
+               converted from another model (0.1)
 * family:      architecture family in the planned list (1.0 for the
                first, lower further down), other known family (0.3),
                unknown (0.0)
@@ -37,7 +44,7 @@ import argparse
 import json
 import math
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -45,6 +52,7 @@ from src.model_discovery.hub_client import (
     DEFAULT_CACHE_DIR,
     DiscoveryConfig,
     DiscoveryError,
+    DiscoveryNetworkError,
     DiscoveryOfflineError,
     HubDiscoveryClient,
     ModelNotFoundError,
@@ -53,11 +61,13 @@ from src.model_discovery.model_card import (
     MODALITIES,
     PIPELINE_TAG_MODALITY,
     POLICY_UNKNOWN,
+    SOURCE_HUGGINGFACE,
     ModelCardError,
     normalize_hub_model,
     utc_now_iso,
 )
 from src.model_discovery.task_profile import (
+    LANGUAGE_BACKBONES,
     PHASE_10_2,
     DiscoveryTaskProfile,
     TaskProfileError,
@@ -69,8 +79,12 @@ from src.model_discovery.task_profile import (
 
 DEFAULT_WEIGHTS = {
     "task": 0.35, "family": 0.15, "size": 0.15, "popularity": 0.10,
-    "recency": 0.05, "metadata": 0.10, "language": 0.05, "local": 0.05,
+    "recency": 0.05, "metadata": 0.10, "language": 0.05, "local": 0.05, "origin": 0.30,
 }
+HEADLESS_TAGS = ("image-feature-extraction", "feature-extraction", "fill-mask")
+GENERAL_DATASETS = {"imagenet-1k", "imagenet-12k", "imagenet-21k", "imagenet-22k", "laion-2b", "laion2b",
+                    "audioset", "agkphysics/audioset", "kinetics", "kinetics-400"}
+SIZE_LOOKUPS = 10
 DISCLAIMER = (
     "Relevance ranking only. Not a recommendation to use a model, not a "
     "license review, and not competition permission: competition_status is "
@@ -150,6 +164,24 @@ def _task_component(record, expected, related, modality):
     return 0.0, f"pipeline tag {tag} is a different modality ({tag_modality})"
 
 
+def _origin_component(record, profile, known):
+    """How well the model works as a starting point for a new set of labels."""
+    if known:
+        special = LANGUAGE_BACKBONES.get(profile.language) if profile.modality == "text" else None
+        if special and record.repo_id not in special:
+            return 0.7, f"general multilingual model; one made for '{profile.language}' comes first"
+        return 1.0, "general model, good to train further"
+    if record.base_models:
+        how = "fine-tuned" if record.base_model_relation in (None, "finetune") else record.base_model_relation
+        return 0.1, f"{how} from {record.base_models[0]}, probably for another task"
+    heads = [a for a in record.architectures if not a.endswith(("Model", "ForMaskedLM", "ForPreTraining"))]
+    if not heads and (record.architectures or record.pipeline_tag in HEADLESS_TAGS):
+        return 0.9, "general model without a finished head"
+    if (record.author or "").lower() == "timm" or GENERAL_DATASETS & {str(d).lower() for d in record.datasets}:
+        return 0.8, "trained on a general dataset"
+    return 0.2, "finished model, its labels are probably for another task"
+
+
 def _family_component(record, families):
     planned = match_families(record, families)
     if planned:
@@ -221,6 +253,15 @@ def score_record(record, profile, plan=None, weights=None, reference_time=None):
     reasons.append(reason)
     components["family"], _, reason = _family_component(record, profile.architecture_families())
     reasons.append(reason)
+    if profile.needs_new_head:
+        known = record.repo_id.lower() in {name.lower() for name in profile.backbones()}
+        components["origin"], reason = _origin_component(record, profile, known)
+        reasons.append(reason)
+        if known:
+            components["task"] = components["family"] = 1.0
+            reasons[:2] = [f"known starting point for {profile.modality} {profile.task}"]
+        elif components["origin"] <= 0.2:
+            flags.append("trained for other labels: check the model card")
     components["size"], reason = _size_component(record, profile, flags)
     reasons.append(reason)
     downloads = record.downloads or 0
@@ -299,9 +340,34 @@ class DiscoveryReport:
                 **self.ranking.to_dict()}
 
 
+def _unreachable(error):
+    """No connection, or still too many requests: more questions are useless."""
+    return isinstance(error, DiscoveryNetworkError) and error.status in (None, 429)
+
+
+def _look_up(client, names, warnings):
+    """Records of these models, by lower-case repo id. Problems become warnings."""
+    found, offline = {}, []
+    for name in names:
+        try:
+            found[name.lower()] = client.get_model(name)
+        except DiscoveryOfflineError:
+            offline.append(name)
+        except (DiscoveryError, ModelCardError) as error:
+            warnings.append(f"{name}: {error}")
+            if _unreachable(error):
+                break
+    if offline:
+        warnings.append(f"offline and not in the cache: {', '.join(offline)}")
+    return found
+
+
 def discover_for_task(client, profile, max_family_queries=3, limit=20, weights=None,
                       reference_time=None, strict_modality=True, top=None):
     """Plan queries for a profile, run them with ``client``, and rank the results.
+
+    The known general models are looked up by name, and so is the size of the
+    first models when the search did not say it.
 
     Offline clients answer from the cache and local folders only; queries
     without a cached answer are reported in ``warnings``.
@@ -310,13 +376,18 @@ def discover_for_task(client, profile, max_family_queries=3, limit=20, weights=N
         raise RankingError("client must be a HubDiscoveryClient")
     plan = plan_queries(profile, max_family_queries=max_family_queries, limit=limit)
     records, origin, warnings, network_used = [], {}, [], False
+    failure = None
     for index, query in enumerate(plan.queries):
         label = query.pipeline_tag + (f" + {query.keywords[0]}" if query.keywords else "")
         try:
             payload, source, fetch_warnings = client._fetch_json("/api/models", query.to_params())
-        except (DiscoveryOfflineError, ModelNotFoundError) as error:
+        except (DiscoveryOfflineError, ModelNotFoundError, DiscoveryNetworkError) as error:
             origin[label] = "none"
             warnings.append(f"{label}: {error}")
+            if isinstance(error, DiscoveryNetworkError):
+                failure = error
+                if _unreachable(error):
+                    break
             continue
         origin[label] = source
         network_used = network_used or source == "network"
@@ -330,6 +401,13 @@ def discover_for_task(client, profile, max_family_queries=3, limit=20, weights=N
                                                    endpoint=client.config.endpoint))
             except ModelCardError as error:
                 warnings.append(f"{label}: skipped malformed entry ({error})")
+    if not _unreachable(failure):
+        found = {r.repo_id.lower() for r in records}
+        known = _look_up(client, [name for name in plan.backbones if name.lower() not in found], warnings)
+        records.extend(known.values())
+        network_used = network_used or any(not r.from_cache for r in known.values())
+    if failure is not None and not records:
+        raise failure
     if client.local_source is not None:
         from src.model_discovery.local_source import mark_local_availability
 
@@ -339,6 +417,13 @@ def discover_for_task(client, profile, max_family_queries=3, limit=20, weights=N
         hub_ids = {r.repo_id.lower() for r in records}
         records.extend(r for r in local_records if r.repo_id.lower() not in hub_ids)
     ranking = rank_models(records, profile, plan, weights, reference_time, strict_modality, top)
+    unknown = [r.record.repo_id for r in ranking.ranked if r.record.hardware.estimated_memory_gb is None
+               and r.record.source == SOURCE_HUGGINGFACE][:SIZE_LOOKUPS]
+    sized = {} if _unreachable(failure) else _look_up(client, unknown, warnings)
+    if sized:
+        records = [replace(r, files=sized[r.repo_id.lower()].files, hardware=sized[r.repo_id.lower()].hardware)
+                   if r.repo_id.lower() in sized else r for r in records]
+        ranking = rank_models(records, profile, plan, weights, reference_time, strict_modality, top)
     return DiscoveryReport(plan=plan, ranking=ranking, origin=origin, warnings=warnings,
                            network_used=network_used)
 
