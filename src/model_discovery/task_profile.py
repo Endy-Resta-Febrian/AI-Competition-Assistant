@@ -75,6 +75,27 @@ RELATED_PIPELINE_TAGS = {
     "zero-shot-image-classification": ("image-text-to-text", "image-feature-extraction"),
     "image-text-to-text": ("zero-shot-image-classification", "visual-question-answering"),
 }
+# Tasks where the last layer is replaced by a new one for the competition labels.
+# A general model is the starting point there; a classifier that was finished for
+# other labels is not.
+NEW_HEAD_TASKS = ("classification", "regression", "ner")
+
+# General models that are always looked up for such a task, besides the search:
+# the Hub lists them under other task tags than the finished classifiers.
+KNOWN_BACKBONES = {
+    "image": ("facebook/dinov2-base", "google/siglip2-base-patch16-224", "facebook/dinov2-small",
+              "timm/convnext_tiny.in12k_ft_in1k"),
+    "text": ("microsoft/deberta-v3-base", "answerdotai/ModernBERT-base", "FacebookAI/roberta-base"),
+    "audio": ("MIT/ast-finetuned-audioset-10-10-0.4593", "facebook/w2v-bert-2.0",
+              "facebook/wav2vec2-xls-r-300m", "facebook/hubert-base-ls960"),
+    "video": ("facebook/vjepa2-vitl-fpc64-256", "MCG-NJU/videomae-base", "microsoft/xclip-base-patch32"),
+}
+MULTILINGUAL_BACKBONES = ("FacebookAI/xlm-roberta-base", "microsoft/mdeberta-v3-base")
+LANGUAGE_BACKBONES = {"id": ("indobenchmark/indobert-base-p1", "LazarusNLP/NusaBERT-base",
+                             "indolem/indobert-base-uncased")}
+# Tag under which the Hub lists the general models, for one more search.
+BACKBONE_TAGS = {"image": "image-feature-extraction", "text": "fill-mask"}
+
 # Extra task aliases not in Phase 10.1 (regression on images/audio/video
 # uses the classification models as backbones).
 EXTRA_TASK_TAGS = {
@@ -243,6 +264,18 @@ class DiscoveryTaskProfile:
             return extra
         return resolve_pipeline_tags(self.task, self.modality)
 
+    @property
+    def needs_new_head(self):
+        return self.task in NEW_HEAD_TASKS and self.modality in KNOWN_BACKBONES
+
+    def backbones(self):
+        """Repo ids of the general models for this task."""
+        if not self.needs_new_head:
+            return ()
+        if self.modality == "text" and self.language and self.language != "en":
+            return LANGUAGE_BACKBONES.get(self.language, ()) + MULTILINGUAL_BACKBONES
+        return KNOWN_BACKBONES[self.modality]
+
     def architecture_families(self):
         lists = ARCHITECTURE_FAMILIES.get((self.modality, self.task))
         if lists is None:
@@ -339,13 +372,15 @@ class QueryPlan:
     families: tuple = ()
     expected_pipeline_tags: tuple = ()
     related_pipeline_tags: tuple = ()
+    backbones: tuple = ()
 
     def to_dict(self):
         return {"phase": PHASE_10_2, "profile": self.profile.to_dict(),
                 "queries": [q.to_dict() for q in self.queries], "rationale": list(self.rationale),
                 "families": list(self.families),
                 "expected_pipeline_tags": list(self.expected_pipeline_tags),
-                "related_pipeline_tags": list(self.related_pipeline_tags)}
+                "related_pipeline_tags": list(self.related_pipeline_tags),
+                "backbones": list(self.backbones)}
 
 
 def plan_queries(profile, max_family_queries=3, limit=20, sort="downloads"):
@@ -370,10 +405,19 @@ def plan_queries(profile, max_family_queries=3, limit=20, sort="downloads"):
         except DiscoveryQueryError:
             continue
         rationale.append(f"{tags[0]} + '{family}': family suited to {profile.data_size} data")
+    backbones = profile.backbones()
+    if backbones and max_family_queries:
+        tag = BACKBONE_TAGS.get(profile.modality)
+        if tag and tag not in tags:
+            words = families[:1] if profile.language in LANGUAGE_FAMILIES else ()
+            queries.extend(build_queries(tag, keywords=words, sort=sort, limit=limit))
+            rationale.append(" + ".join([tag, *(f"'{w}'" for w in words)]) + ": general models to train further")
+        rationale.append("looked up by name: " + ", ".join(backbones))
     if profile.language and profile.modality == "text":
         rationale.append(f"language '{profile.language}' is used for ranking only, not sent")
     return QueryPlan(profile=profile, queries=tuple(queries), rationale=tuple(rationale),
-                     families=families, expected_pipeline_tags=tags, related_pipeline_tags=related)
+                     families=families, expected_pipeline_tags=tags, related_pipeline_tags=related,
+                     backbones=backbones if max_family_queries else ())
 
 
 def match_families(record, families=None):

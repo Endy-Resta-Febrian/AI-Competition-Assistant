@@ -56,6 +56,13 @@ DEFAULT_CACHE_DIR = Path(__file__).resolve().parents[2] / "cache" / "model_disco
 DEFAULT_TTL_SECONDS = 24 * 3600
 DEFAULT_TIMEOUT_SECONDS = 20
 MAX_RESPONSE_BYTES = 20 * 1024 * 1024
+# Answers worth asking again: too many requests, and errors that pass by themselves.
+RETRY_STATUSES = (429, 500, 502, 503, 504)
+RETRY_WAITS = (2, 5, 15, 30)
+MAX_RETRY_WAIT_SECONDS = 310  # the Hub counts requests in windows of five minutes
+# Fields asked for in a search. The size (safetensors) is only sent when it is named.
+SEARCH_FIELDS = ("author", "cardData", "config", "createdAt", "disabled", "downloads", "gated", "lastModified",
+                 "library_name", "likes", "pipeline_tag", "private", "safetensors", "sha", "siblings", "tags")
 MAX_LIMIT = 100
 MAX_KEYWORDS = 5
 SORT_FIELDS = ("downloads", "likes", "lastModified", "createdAt", "trendingScore")
@@ -194,8 +201,8 @@ class DiscoveryQuery:
             params.append(("author", self.author))
         if self.library:
             params.append(("filter", self.library))
-        params.extend([("sort", self.sort), ("direction", "-1"), ("limit", str(self.limit)),
-                       ("full", "true"), ("config", "true")])
+        params.extend([("sort", self.sort), ("direction", "-1"), ("limit", str(self.limit))])
+        params.extend(("expand[]", name) for name in SEARCH_FIELDS)
         return params
 
     def to_dict(self):
@@ -296,16 +303,28 @@ class DiscoveryCache:
 # ---------------------------------------------------------------------------
 
 def urllib_transport(url, headers, timeout):
-    """Default transport: GET with urllib. Returns (status, body bytes)."""
+    """Default transport: GET with urllib. Returns (status, body bytes, headers)."""
     request = urllib.request.Request(url, headers=headers, method="GET")
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 (https only)
             body = response.read(MAX_RESPONSE_BYTES + 1)
-            return response.status, body
+            return response.status, body, dict(response.headers)
     except urllib.error.HTTPError as error:
-        return error.code, b""
+        return error.code, b"", dict(error.headers or {})
     except (urllib.error.URLError, OSError, ValueError) as error:
         raise DiscoveryNetworkError(f"cannot reach the Hub: {error}") from error
+
+
+def retry_wait(headers, attempt):
+    """Seconds to wait before asking again: what the Hub says, else 2, 5, 15, 30."""
+    values = {str(k).lower(): str(v) for k, v in (headers or {}).items()}
+    after = values.get("retry-after", "").strip()
+    window = re.search(r"\br=0\b.*?\bt=(\d+)", values.get("ratelimit", ""))
+    if after.isdigit():
+        return int(after) + 1
+    if window:
+        return int(window.group(1)) + 1
+    return RETRY_WAITS[attempt]
 
 
 # ---------------------------------------------------------------------------
@@ -321,7 +340,7 @@ class DiscoveryConfig:
     cache_ttl_seconds: int = DEFAULT_TTL_SECONDS
     use_stale_cache_on_error: bool = True
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
-    max_requests: int = 30
+    max_requests: int = 60
     user_agent: str = DEFAULT_USER_AGENT
     download_weights: bool = False
 
@@ -357,9 +376,10 @@ class DiscoveryResult:
 class HubDiscoveryClient:
     """Read-only metadata client with cache and offline mode."""
 
-    def __init__(self, config=None, transport=None, cache=None, local_source=None):
+    def __init__(self, config=None, transport=None, cache=None, local_source=None, sleep=time.sleep):
         self.config = config or DiscoveryConfig()
         self.transport = transport or urllib_transport
+        self.sleep = sleep
         if cache is None and self.config.use_cache:
             cache = DiscoveryCache(self.config.cache_dir, self.config.cache_ttl_seconds)
         self.cache = cache if self.config.use_cache else None
@@ -375,6 +395,26 @@ class HubDiscoveryClient:
         if params:
             url += "?" + urllib.parse.urlencode(params)
         return url
+
+    def _request(self, url, patient=True):
+        """(status, body) of one GET, asked again when the Hub is busy and ``patient``."""
+        headers = {"Accept": "application/json", "User-Agent": self.config.user_agent}
+        waited = 0
+        for attempt in range(len(RETRY_WAITS) + 1):
+            if attempt and self.request_count >= self.config.max_requests:
+                break
+            self.request_count += 1
+            self.requested_urls.append(url)
+            status, body, *rest = self.transport(url, headers, self.config.timeout_seconds)
+            if not patient or status not in RETRY_STATUSES or attempt == len(RETRY_WAITS):
+                break
+            wait = retry_wait(rest[0] if rest else None, attempt)
+            if waited + wait > MAX_RETRY_WAIT_SECONDS:
+                break
+            waited += wait
+            print(f"The Hub answered HTTP {status}; asking again in {wait} s ...", file=sys.stderr, flush=True)
+            self.sleep(wait)
+        return status, body
 
     def _fetch_json(self, path, params):
         """Return (payload, origin, warnings). origin: network|cache|stale_cache."""
@@ -396,19 +436,19 @@ class HubDiscoveryClient:
         if self.request_count >= self.config.max_requests:
             raise DiscoveryError(f"request limit reached ({self.config.max_requests})")
         url = self._url(path, params)
-        self.request_count += 1
-        self.requested_urls.append(url)
+        # An older answer in the cache is good enough when the Hub is busy.
+        old = self.cache is not None and self.config.use_stale_cache_on_error \
+            and self.cache.get(key, allow_stale=True) is not None
         try:
-            status, body = self.transport(
-                url, {"Accept": "application/json", "User-Agent": self.config.user_agent},
-                self.config.timeout_seconds)
+            status, body = self._request(url, patient=not old)
             if status == 404:
                 raise ModelNotFoundError(f"not found on the Hub: {path}")
             if status in (401, 403):
                 raise DiscoveryNetworkError(
                     f"HTTP {status}: access denied (private or gated metadata; no token is sent)", status)
             if status != 200:
-                raise DiscoveryNetworkError(f"HTTP {status} from the Hub", status)
+                busy = " (too many requests; try again in five minutes)" if status == 429 else ""
+                raise DiscoveryNetworkError(f"HTTP {status} from the Hub{busy}", status)
             if body is None or len(body) > MAX_RESPONSE_BYTES:
                 raise DiscoveryNetworkError("response too large or empty")
             try:

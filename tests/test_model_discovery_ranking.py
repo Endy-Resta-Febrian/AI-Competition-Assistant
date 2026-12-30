@@ -110,13 +110,15 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(plan.expected_pipeline_tags, ("image-classification",))
         self.assertIn("image-feature-extraction", plan.related_pipeline_tags)
         keywords = [q.keywords for q in plan.queries]
-        self.assertEqual(keywords, [(), ("mobilenet",), ("efficientnet",), ("resnet",)])
-        self.assertTrue(all(q.pipeline_tag == "image-classification" for q in plan.queries))
+        self.assertEqual(keywords, [(), ("mobilenet",), ("efficientnet",), ("resnet",), ()])
+        self.assertEqual([q.pipeline_tag for q in plan.queries],
+                         ["image-classification"] * 4 + ["image-feature-extraction"])
+        self.assertIn("facebook/dinov2-base", plan.backbones)
 
     def test_large_data_and_family_limit(self):
         plan = plan_queries(build_task_profile("image", "classification", num_samples=100000),
                             max_family_queries=1)
-        self.assertEqual([q.keywords for q in plan.queries], [(), ("convnext",)])
+        self.assertEqual([q.keywords for q in plan.queries], [(), ("convnext",), ()])
         with self.assertRaises(TaskProfileError):
             plan_queries(build_task_profile("image", "classification"), max_family_queries=9)
 
@@ -163,7 +165,8 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(components["recency"], 1.0)
         self.assertEqual(components["local"], 0.0)
         self.assertNotIn("language", components)
-        self.assertGreater(score, 0.9)
+        self.assertEqual(components["origin"], 0.2)  # a finished classifier
+        self.assertLess(score, 0.8)
         self.assertIn("competition status UNKNOWN (not cleared)", flags)
         self.assertTrue(any("within the 1 GB budget" in r for r in reasons))
 
@@ -207,7 +210,7 @@ class ScoreTests(unittest.TestCase):
             score_record(record("a/b"), self.profile, weights={"task": -1})
         with self.assertRaises(RankingError):
             score_record(record("a/b"), self.profile, weights={k: 0 for k in
-                         ("task", "family", "size", "popularity", "recency", "metadata", "language", "local")})
+                         ("task", "family", "size", "popularity", "recency", "metadata", "language", "local", "origin")})
         with self.assertRaises(RankingError):
             score_record(record("a/b"), {"modality": "image"})
 
@@ -274,7 +277,9 @@ class DiscoverForTaskTests(unittest.TestCase):
 
     def test_online_then_offline_from_cache(self):
         report = discover_for_task(self.client(), self.profile, reference_time=NOW)
-        self.assertEqual(len(self.transport.calls), 4)
+        searches = [url for url in self.transport.calls if "/api/models?" in url]
+        self.assertEqual(len(searches), 5)
+        self.assertEqual(len(self.transport.calls), 9)  # and the four known models
         ids = [r.record.repo_id for r in report.ranking.ranked]
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(set(ids), {"google/vit-base", "acme/mobilenet-small", "other/mobilenet-v2",
@@ -285,7 +290,7 @@ class DiscoverForTaskTests(unittest.TestCase):
         self.assertIn("not competition permission", data["disclaimer"])
         self.assertEqual(data["phase"], "10.2")
         for url in self.transport.calls:
-            self.assertTrue(url.startswith("https://huggingface.co/api/models?"))
+            self.assertTrue(url.startswith("https://huggingface.co/api/models"))
 
         calls = len(self.transport.calls)
         offline = discover_for_task(self.client(online=False), self.profile, reference_time=NOW)

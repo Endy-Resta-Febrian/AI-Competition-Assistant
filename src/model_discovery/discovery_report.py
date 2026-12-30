@@ -79,8 +79,10 @@ def _overall(decision, fits):
     if status == POLICY_PROHIBITED:
         return "blocked", "do not use: " + decision.summary
     if status not in (POLICY_ALLOWED, POLICY_RESTRICTED):
+        rules = [c.rule for c in decision.checks if c.status not in (POLICY_ALLOWED, POLICY_RESTRICTED,
+                                                                     "NOT_APPLICABLE") and c.rule]
         return "not_cleared", ("clear the competition rules first (fill in and verify the policy file): "
-                               + decision.summary)
+                               + decision.summary + (f" (field: {', '.join(rules)})" if rules else ""))
     if fits and all(f.verdict == NO_FIT for f in fits):
         return "does_not_fit", "allowed by the policy but does not fit this hardware in any checked mode"
     if status == POLICY_RESTRICTED:
@@ -137,6 +139,8 @@ def compile_model_report(records=None, ranking=None, profile=None, policy=None, 
             "revision": record.revision,
             "url": record.url,
             "pipeline_tag": record.pipeline_tag,
+            "base_models": list(record.base_models),
+            "base_model_relation": record.base_model_relation,
             "architectures": list(record.architectures),
             "weights_available_locally": record.weights_available_locally,
             "local_path": record.local_path,

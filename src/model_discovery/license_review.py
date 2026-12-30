@@ -368,19 +368,15 @@ def review_records(records, client=None, max_base_lookups=10):
     known = {r.repo_id: r for r in records}
     warnings = []
     if client is not None:
-        lookups = 0
-        for record in records:
-            for base_id in record.base_models:
-                if base_id in known or str(base_id).lower() in {k.lower() for k in known}:
-                    continue
-                if lookups >= max_base_lookups:
-                    warnings.append(f"base model lookups stopped after {max_base_lookups}")
-                    break
-                lookups += 1
-                try:
-                    known[base_id] = client.get_model(base_id, files_metadata=False)
-                except Exception as error:  # offline, not found, invalid id, network
-                    warnings.append(f"base model {base_id}: {error}")
+        done = {k.lower() for k in known}
+        wanted = {str(b).lower(): b for r in records for b in r.base_models if str(b).lower() not in done}
+        if len(wanted) > max_base_lookups:
+            warnings.append(f"base model lookups stopped after {max_base_lookups}")
+        for base_id in list(wanted.values())[:max_base_lookups]:
+            try:
+                known[base_id] = client.get_model(base_id, files_metadata=False)
+            except Exception as error:  # offline, not found, invalid id, network
+                warnings.append(f"base model {base_id}: {error}")
     return [review_record(r, known) for r in records], warnings
 
 

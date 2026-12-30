@@ -99,6 +99,9 @@ reports/real_data/
 *.joblib
 *.cbm
 
+# jawaban Hugging Face Hub (metadata saja)
+cache/model_discovery/
+
 # task intelligence: jangan commit data, cache fitur, model, bundel
 artifacts/
 

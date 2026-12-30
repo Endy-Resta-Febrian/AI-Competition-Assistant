@@ -52,7 +52,7 @@ until the Phase 10.4 policy check is run, and UNKNOWN is never permission.
   anything reaches the network or the cache. No token and no user name
   are sent; the User-Agent is `ai-competition-assistant-model-discovery/10.1`.
 - **Bounded.** HTTPS only (http only for localhost mirrors), 20 s
-  timeout, 20 MB response limit, at most 30 requests per client.
+  timeout, 20 MB response limit, at most 60 requests per client.
 
 ### Record fields
 
@@ -60,6 +60,7 @@ until the Phase 10.4 policy check is run, and UNKNOWN is never permission.
 `requested_revision`, `url`, `author`, `pipeline_tag`, `modality`,
 `library_name`, `architectures`, `model_type`, `license` (text as
 published, not interpreted), `license_source`, `base_models`,
+`base_model_relation` (finetune / quantized / adapter / merge),
 `datasets`, `languages`, `tags`, `gated` (none / auto / manual /
 unknown), `private`, `disabled`, `downloads`, `likes`, `created_at`,
 `last_modified`, `files` (path, size, weight format), `weight_formats`,
@@ -88,6 +89,15 @@ change with `cache_dir`). Default lifetime 24 h. In offline mode an
 expired entry is still used, with a warning. When the Hub fails, an
 expired entry is used if one exists. `DiscoveryCache.clear()` only
 removes the cache's own `<sha256>.json` files.
+
+### Busy Hub
+
+The Hub allows 500 requests per five minutes for one IP address without a
+login. After HTTP 429 the client waits as long as the Hub says (`RateLimit`
+or `Retry-After` header), else 2, 5, 15 and 30 seconds; HTTP 500 to 504 are
+asked again in the same way. It gives up after about five minutes, and does
+not wait at all when an expired cache entry can answer. In `discover` and
+`report` one failed query becomes a warning, and the other results are kept.
 
 ### Local weights
 
@@ -174,13 +184,26 @@ Indonesian). Only pipeline tags and family names are sent; the language,
 counts, and class names are used for ranking only. Each query passes the
 Phase 10.1 privacy guard.
 
+Classification, regression, and NER replace the last layer of a model by a
+new one, so a general model is the right start and a classifier that was
+finished for other labels is not. For these tasks the plan also has a short
+list of general models that are looked up by name (`KNOWN_BACKBONES`,
+`LANGUAGE_BACKBONES`: DINOv2, SigLIP 2, IndoBERT, NusaBERT, AST, V-JEPA 2,
+...) and one search under the tag of general image or text models.
+
+The search asks for the parameter count. When it is missing, the file sizes
+of the first 10 models are looked up, so the hardware check has a number.
+
 ### Ranking
 
 Weighted mean of components (0..1), default weights in `DEFAULT_WEIGHTS`:
 task 0.35, family 0.15, size 0.15, popularity 0.10, recency 0.05,
 metadata 0.10, language 0.05 (text / multimodal only), local weights
-0.05. Every ranked model has its components, reasons, and flags
-(`gated`, `no license`, `size unknown`, `exceeds memory budget`,
+0.05, origin 0.30 (only for the tasks with a new last layer: 1.0 for the
+known general models, 0.8 to 0.9 for other general models, 0.2 for a
+finished classifier, 0.1 for a model fine-tuned from another one). Every ranked model has its components, reasons, and flags
+(`gated`, `no license`, `size unknown`,
+`trained for other labels: check the model card`, `exceeds memory budget`,
 `competition status UNKNOWN (not cleared)`). Disabled models and models
 of another modality are excluded with a reason (`strict_modality=False`
 keeps the other-modality ones). Ties: downloads, then repo id.
