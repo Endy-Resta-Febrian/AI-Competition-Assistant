@@ -20,7 +20,7 @@ code for that, and you call it through `kit`:
 
 from src.code_assistant import kit
 kit.load(name) -> DataFrame. {load_rule}
-kit.cross_validate(train, target, models=None, metric=None, folds=5, task=None, ignore=[], keep=[], group_column=None, time_column=None, selection=None, lags=None, horizon=None) -> result
+kit.cross_validate(train, target, models=None, metric=None, folds=5, task=None, ignore=[], keep=[], group_column=None, time_column=None, selection=None, lags=None, horizon=None, target_encoding=None) -> result
     Fills missing values, encodes text columns, compares the models with K-fold and prints the scores.
     It has no leakage: everything is learned inside each fold. ID columns are skipped automatically.
     Date columns become month, day, weekday and so on, and free text becomes TF-IDF numbers, both automatically: leave
@@ -42,6 +42,9 @@ kit.cross_validate(train, target, models=None, metric=None, folds=5, task=None, 
     selection: None, "stepwise", "forward", "backward", or a list of these. Use it only when the request asks for feature
       selection. It chooses features inside each fold, prints them, and compares every model with all features and with the
       chosen ones (the row "ridge+stepwise"). Never write feature selection yourself.
+    target_encoding: leave it out. Every model is then also tried with target encoding (the row "ridge+target_encoding")
+      when a category column has many values. True uses it for every category column, a list such as ["city"] names them,
+      and False switches it off. Never compute the mean of the target per category yourself: that leaks the answers.
 result.table (DataFrame of scores), result.best_model (name), result.score (number)
 result.improve(minutes=5) tunes the best models within the time limit, blends them, and keeps that only if the score is
     clearly better. It updates result, so result.fit() then trains the improved model. Use it when the request asks for a
