@@ -16,8 +16,9 @@ def _extract(a):
     from src.pretrained.extract import run_extract
     permission = require_permission(MODELS[a.model].repo, a.pretrained_policy, a.policy,
                                     a.accept_conditions, a.models_dir)
-    run_extract(a.images or a.videos, a.output, a.model, "images" if a.images else "videos",
-                a.labeled, a.classes, a.group_from_folder, a.frames, a.weights, a.batch_size,
+    media = "images" if a.images else "videos" if a.videos else "audio"
+    run_extract(a.images or a.videos or a.audio, a.output, a.model, media,
+                a.labeled, a.classes, a.group_from_folder, a.windows if a.audio else a.frames, a.weights, a.batch_size,
                 a.workers, a.device, loader=lambda name, weights: load(name, weights, a.models_dir))
     save_permission(a.output, permission)
 
@@ -67,17 +68,19 @@ def main(argv=None):
     r.add_argument("--policy", required=True)
     r.add_argument("--accept-conditions", action="store_true")
     r.set_defaults(call=_allowed)
-    e = steps.add_parser("extract", help="save one feature vector per image or video")
+    e = steps.add_parser("extract", help="save one feature vector per image, video or sound file")
     source = e.add_mutually_exclusive_group(required=True)
     source.add_argument("--images", help="folder with images")
     source.add_argument("--videos", help="folder with videos, or with one folder of frames per video")
+    source.add_argument("--audio", help="folder with sound files")
     e.add_argument("--model", required=True, choices=tuple(MODELS))
     e.add_argument("--output", required=True, help="new folder, or an interrupted run")
     e.add_argument("--labeled", action="store_true", help="the first folder level is the class (train)")
     e.add_argument("--classes", nargs="+", help="allowed class folders (default: all)")
     e.add_argument("--group-from-folder", action="store_true",
-                   help="videos: <class>/<group>/<video>; a group stays in one fold")
+                   help="videos and audio: <class>/<group>/<file>; a group stays in one fold")
     e.add_argument("--frames", type=int, default=16, help="frames per video")
+    e.add_argument("--windows", type=int, default=6, help="audio: most windows heard per file")
     e.add_argument("--weights", help="local model folder, used without internet")
     add_permission_arguments(e)
     e.add_argument("--batch-size", type=int)

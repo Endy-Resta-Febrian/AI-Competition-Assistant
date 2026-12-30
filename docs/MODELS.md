@@ -35,6 +35,9 @@ Optional: a command uses one only when you select it.
 | [google/siglip2-so400m-patch14-384](https://huggingface.co/google/siglip2-so400m-patch14-384) | Images without labels | [`src.vision.zero_shot_pairs`](vision/zero_shot_pairs.md), generated notebooks | Apache 2.0 |
 | [BiliSakura/Remote-CLIP-ViT-L-14](https://huggingface.co/BiliSakura/Remote-CLIP-ViT-L-14) | Aerial images without labels | [generated notebooks](vision/zero_shot_pairs.md) | Apache 2.0 |
 | [facebook/vjepa2-vitl-fpc64-256](https://huggingface.co/facebook/vjepa2-vitl-fpc64-256) | Video features | [`src.pretrained`](pretrained/README.md) | MIT |
+| [MIT/ast-finetuned-audioset-10-10-0.4593](https://huggingface.co/MIT/ast-finetuned-audioset-10-10-0.4593) | Audio features (sounds, music) | [`src.pretrained`](pretrained/README.md) | BSD 3-Clause |
+| [facebook/hubert-base-ls960](https://huggingface.co/facebook/hubert-base-ls960) | Audio features (voice) | [`src.pretrained`](pretrained/README.md) | Apache 2.0 |
+| [openai/whisper-small](https://huggingface.co/openai/whisper-small) | Audio features (speech in many languages) | [`src.pretrained`](pretrained/README.md) | Apache 2.0 |
 | [nvidia/segformer-b2-finetuned-ade-512-512](https://huggingface.co/nvidia/segformer-b2-finetuned-ade-512-512) | Panoptic segmentation | [`src.vision.panoptic_finetune`](vision/README.md) | NVIDIA license, **non-commercial use only** |
 | [openmmlab/upernet-convnext-small](https://huggingface.co/openmmlab/upernet-convnext-small) | Panoptic segmentation | [`src.vision.panoptic_finetune`](vision/README.md) | MIT |
 | [indobenchmark/indobert-base-p1](https://huggingface.co/indobenchmark/indobert-base-p1), [indobert-large-p1](https://huggingface.co/indobenchmark/indobert-large-p1) | Indonesian text | [`src.nlp.fold_finetune`](nlp/README.md) | MIT |

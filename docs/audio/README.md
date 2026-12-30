@@ -227,6 +227,11 @@ Options: `--sample-rate`, `--n-fft`, `--hop-length`, `--win-length`,
 - Summary statistics discard temporal order; sequence models come later.
 - Not wired into the orchestrator or agent tools.
 
+## Pretrained audio models
+
+`src.pretrained extract --audio` uses AST, HuBERT or Whisper as a frozen model; see
+[Frozen pretrained models](../pretrained/README.md#audio).
+
 ## Phase 7.4 - Classical Audio Baseline
 
 Module: `src/audio/audio_baseline.py`. scikit-learn (already required) and

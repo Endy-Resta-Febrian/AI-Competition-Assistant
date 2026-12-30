@@ -9,12 +9,14 @@ from src.vision.classification_baseline import HALF, IMAGENET
 @dataclass(frozen=True)
 class FeatureModel:
     repo: str
-    kind: str                       # image: one frame at a time, video: a whole clip
-    size: int
+    kind: str                       # image: one frame at a time, video: a whole clip, audio
+    size: int                       # pixels, or samples per second of sound
     mean: tuple = IMAGENET[0]
     std: tuple = IMAGENET[1]
     pooling: str = "tokens"         # tokens: class token + mean patch, pooled: the model's own, mean: all tokens
     license: str = ""
+    front: str = ""                 # audio input: ast or whisper spectrogram, wave: the sound itself
+    seconds: float = 0              # audio: length of one window
 
 
 MODELS = {
@@ -27,6 +29,12 @@ MODELS = {
                                  pooling="pooled", license="Apache 2.0"),
     "vjepa2-large": FeatureModel("facebook/vjepa2-vitl-fpc64-256", "video", 256,
                                  pooling="mean", license="MIT"),
+    "ast": FeatureModel("MIT/ast-finetuned-audioset-10-10-0.4593", "audio", 16000,
+                        license="BSD 3-Clause", front="ast", seconds=10.24),
+    "hubert-base": FeatureModel("facebook/hubert-base-ls960", "audio", 16000,
+                                license="Apache 2.0", front="wave", seconds=10),
+    "whisper-small": FeatureModel("openai/whisper-small", "audio", 16000,
+                                  license="Apache 2.0", front="whisper", seconds=30),
 }
 
 
@@ -58,6 +66,8 @@ def load(name, weights=None, models_dir=None):
     path, revision = locate(name, models_dir)
     network = AutoModel.from_pretrained(path, local_files_only=bool(weights) or path != name)
     revision = revision or getattr(network.config, "_commit_hash", None) or ""
+    if network.config.model_type == "whisper":
+        return network.encoder.eval(), revision         # the half that listens
     # An image-text model: only the image half is needed.
     return getattr(network, "vision_model", network).eval(), revision
 

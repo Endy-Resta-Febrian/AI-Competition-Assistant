@@ -171,7 +171,7 @@ def test_wrong_input_is_refused(images, run, capsys):
     assert main(["models"]) == 0
 
 
-@pytest.mark.parametrize("name", list(models.MODELS))
+@pytest.mark.parametrize("name", [n for n, m in models.MODELS.items() if m.kind != "audio"])
 def test_every_model_type_works_with_transformers(name, tmp_path):
     """The real architectures, tiny and with random weights, saved and loaded from disk."""
     tf = pytest.importorskip("transformers")

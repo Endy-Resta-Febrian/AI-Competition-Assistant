@@ -1,6 +1,6 @@
 # Frozen pretrained models (`src/pretrained`)
 
-A Hugging Face model turns every image or video into one vector; a logistic
+A Hugging Face model turns every image, video or sound file into one vector; a logistic
 regression learns the classes from those vectors. The large model is not
 trained, so this is quick and suits small datasets. Needs `transformers`; each
 model is downloaded once.
@@ -11,6 +11,9 @@ model is downloaded once.
 | `dinov3-small`, `dinov3-base` | images, video frames | `facebook/dinov3-vits16-pretrain-lvd1689m`, `...vitb16...` | DINOv3 license; request access first |
 | `siglip2-base` | images, video frames | `google/siglip2-base-patch16-224` | Apache 2.0 |
 | `vjepa2-large` | videos | `facebook/vjepa2-vitl-fpc64-256` | MIT |
+| `ast` | audio: sounds, music, machines, animals | `MIT/ast-finetuned-audioset-10-10-0.4593` | BSD 3-Clause |
+| `hubert-base` | audio: voice, emotion, speaker (English) | `facebook/hubert-base-ls960` | Apache 2.0 |
+| `whisper-small` | audio: speech in many languages, also Indonesian | `openai/whisper-small` | Apache 2.0 |
 
 Check the competition rules first; `extract` refuses to run without
 `--pretrained-policy allowed`.
@@ -35,10 +38,28 @@ are used (`--frames`). With `<class>/<group>/<video>` folders,
 the frames as a clip; the image models see each frame alone, and the vector is
 the mean and the spread over the frames.
 
+## Audio
+
+```powershell
+python -m src.pretrained extract --audio Train --labeled --model ast --output emb\train_ast --pretrained-policy allowed
+python -m src.pretrained extract --audio Train --labeled --model whisper-small --output emb\train_whisper --pretrained-policy allowed
+python -m src.pretrained compare --features emb\train_ast emb\train_whisper --output runs\audio
+python -m src.pretrained extract --audio Test --model ast --output emb\test_ast --pretrained-policy allowed
+python -m src.pretrained extract --audio Test --model whisper-small --output emb\test_whisper --pretrained-policy allowed
+python -m src.pretrained predict --run runs\audio --features emb\test_ast emb\test_whisper --sample sample_submission.csv --output submission.csv
+```
+
+Every file becomes one channel at 16,000 samples per second. WAV, FLAC, MP3, OGG, M4A and other formats that FFmpeg
+knows are read. A file longer than one window (10 seconds, `whisper-small` 30) is heard in up to 6 windows
+spread evenly over it (`--windows`), and the vector is the average over all windows.
+
+If one speaker or one recording is in several files, use `<class>/<speaker>/<file>` folders with
+`--group-from-folder`. Without it only equal files stay in one fold and the score can be too high.
+
 ## What `compare` does
 
-- All feature sets are scored on the same folds. Copies of one photo, or one
-  group of videos, stay in one fold.
+- All feature sets are scored on the same folds. Copies of one photo or sound
+  file, or one group of videos or sound files, stay in one fold.
 - With several feature sets, the mean of their probabilities is also a candidate.
 - The regularization is chosen for each fold on the other folds.
 - Less than 2,000 items: three repeats, and `+-` shows how much the score moves.
