@@ -35,7 +35,7 @@ SPACES = {
 CLASS_WEIGHTS = {"logistic_regression": ("class_weight", [None, "balanced"]),
                  "random_forest": ("class_weight", [None, "balanced"]),
                  "lightgbm": ("class_weight", [None, "balanced"]),
-                 "catboost": ("auto_class_weights", [None, "Balanced"])}
+                 "catboost": ("auto_class_weights", ["None", "Balanced"])}      # CatBoost refuses the value None
 
 
 @dataclass(eq=False)
