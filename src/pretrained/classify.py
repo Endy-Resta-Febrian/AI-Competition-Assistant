@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +22,7 @@ from src.vision.fold_finetune import submission_table, write_submission
 STRENGTHS = (0.0003, 0.003, 0.03, 0.3)
 METRICS = ("macro_f1", "accuracy", "f1")
 MEAN = "mean of all"
+MAX_WORKERS = 8                 # every worker holds a copy of the training rows
 
 
 def make_score(metric, classes, positive=None):
@@ -45,6 +48,16 @@ def _classifier(strength):
         C=strength, class_weight="balanced", max_iter=2000))
 
 
+def _one_thread():
+    """One thread inside the matrix library.
+
+    The matrices here are small: with several threads the cores mostly wait for
+    each other, which made one training up to 25 times slower.
+    """
+    from threadpoolctl import threadpool_limits
+    return threadpool_limits(1)
+
+
 def make_folds(y, groups, folds, seed):
     from sklearn.model_selection import StratifiedGroupKFold
     fold = np.full(len(y), -1)
@@ -61,10 +74,15 @@ def out_of_fold(X, y, fold, score):
     """(probabilities, strength chosen on all folds) for one feature set."""
     k, classes = fold.max() + 1, y.max() + 1
     table = np.zeros((len(STRENGTHS), len(y), classes))
-    for i, strength in enumerate(STRENGTHS):
-        for f in range(k):
-            held = fold == f
-            table[i, held] = _classifier(strength).fit(X[~held], y[~held]).predict_proba(X[held])
+
+    def train(job):
+        i, f = job
+        held = fold == f
+        table[i, held] = _classifier(STRENGTHS[i]).fit(X[~held], y[~held]).predict_proba(X[held])
+    jobs = [(i, f) for i in range(len(STRENGTHS)) for f in range(k)]
+    with _one_thread(), ThreadPoolExecutor(
+            min(MAX_WORKERS, os.cpu_count() or 1), initializer=_one_thread) as pool:  # OpenMP counts per thread
+        list(pool.map(train, jobs))
     predicted = table.argmax(2)
 
     def best(rows):
@@ -154,7 +172,8 @@ def run_compare(folders, output, metric="macro_f1", positive=None, folds=5, repe
     for name, table in zip(names, tables):
         if name in used:
             middle = sorted(strengths[name])[len(strengths[name]) // 2]
-            fitted[name] = _classifier(middle).fit(table, y)
+            with _one_thread():
+                fitted[name] = _classifier(middle).fit(table, y)
     keys = ("model", "repo", "revision", "weights", "media", "frames", "size", "width")
     report = {
         "metric": metric, "positive": positive, "classes": classes, "items": len(y),

@@ -43,6 +43,8 @@ the mean and the spread over the frames.
 - The regularization is chosen for each fold on the other folds.
 - Less than 2,000 items: three repeats, and `+-` shows how much the score moves.
   Differences smaller than that are not real differences.
+- The trainings run side by side with one thread each. More threads per training
+  make it slower, because the matrices are small.
 - `--metric` is `macro_f1`, `accuracy`, or `f1` with `--positive CLASS`.
 - The best candidate is kept. With several candidates its score is slightly
   optimistic.

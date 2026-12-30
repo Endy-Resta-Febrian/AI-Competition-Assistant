@@ -213,6 +213,27 @@ def test_strength_is_chosen_on_the_other_folds():
     np.testing.assert_allclose(probability.sum(1), 1)
 
 
+def test_trainings_side_by_side_give_the_same_answer(monkeypatch):
+    from threadpoolctl import threadpool_info
+    rng = np.random.default_rng(2)
+    y = np.arange(90) % 3
+    X = rng.normal(size=(90, 30)) + np.eye(3)[y] @ rng.normal(size=(3, 30))
+    fold = np.arange(90) // 3 % 3
+    real, threads = classify._classifier, set()
+
+    def watched(strength):
+        threads.update(lib["num_threads"] for lib in threadpool_info())
+        return real(strength)
+    monkeypatch.setattr(classify, "_classifier", watched)
+    monkeypatch.setattr(classify, "STRENGTHS", (0.03,))
+    probability, _ = classify.out_of_fold(X, y, fold, classify.make_score("macro_f1", ["a", "b", "c"]))
+    for f in range(3):
+        held = fold == f
+        np.testing.assert_allclose(probability[held], real(0.03).fit(X[~held], y[~held]).predict_proba(X[held]),
+                                   atol=1e-6)
+    assert threads == {1}
+
+
 def test_report_warns_when_a_fixed_answer_is_as_good(tmp_path):
     rng = np.random.default_rng(1)
     folder = tmp_path / "f"
