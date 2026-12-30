@@ -33,7 +33,7 @@ Opsi (ditulis sebelum permintaan):
 Contoh:
   /code --train train.csv --target harga Bandingkan semua model dengan metrik mae
   /code --train train.csv --test test.csv --sample-submission contoh.csv --target label Buat submission dengan macro_f1
-Hasil ada di artifacts\\code\\TANGGAL_NAMA: notebook.ipynb, script.py, output.txt, submission.csv. Data asli hanya dibaca."""
+Hasil ada di artifacts\\code\\TANGGAL_NAMA: notebook.ipynb, notebook_kaggle.ipynb, script.py, output.txt, submission.csv. Data asli hanya dibaca."""
 
 
 class CodeCommandError(ValueError):
@@ -164,6 +164,8 @@ def _report(result, sample_only, notebook=None, note=""):
         print(f"Skrip      : {folder / 'script.py'}")
         if notebook:
             print(f"Notebook   : {notebook}")
+        if notebook and (folder / "notebook_kaggle.ipynb").is_file():
+            print(f"Untuk Kaggle: {folder / 'notebook_kaggle.ipynb'}")
         if note:
             print(note)
         print("Skrip ditulis model kecil: baca dulu sebelum memakai hasilnya.")

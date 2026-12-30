@@ -290,6 +290,11 @@ class KitTests(Folder):
                     with self.subTest(name, params=params):
                         model.set_params(**params)
         self.assertNotIn("class_weight", improve.settings_for("lightgbm", "log_loss", 1, 0)[0])
+        numbers = np.random.default_rng(0).normal(size=(60, 2))
+        for name, (parameter, values) in improve.CLASS_WEIGHTS.items():     # CatBoost only checks the value in fit
+            for value in values:
+                with self.subTest(name, value=value):
+                    kit._models("classification", None, 2)[name].set_params(**{parameter: value}).fit(numbers, numbers[:, 0] > 0)
 
     def test_mistakes_are_explained(self):
         frame = table()

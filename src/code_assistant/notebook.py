@@ -5,6 +5,8 @@ submission. The data and result cells are run here once, so the charts are
 there when it is opened. The script is not trained a second time: its cell
 shows the output of the run that made the submission. "Run All" does run it
 again and writes to ``hasil_notebook``, never over the files of the folder.
+
+notebook_kaggle.ipynb is written next to it (see ``kaggle_notebook``).
 """
 
 import argparse
@@ -14,12 +16,35 @@ import os
 import sys
 from pathlib import Path
 
+from src.code_assistant import kaggle_notebook
 from src.run_log.errors import SECRET_NAME
 
 NAME = "notebook.ipynb"
 OUTPUT_FOLDER = "hasil_notebook"
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CELL_SECONDS = 120
+
+STYLE = '''BLUE, GRAY, INK, MUTED = "#257de0", "#c2c2c2", "#191919", "#666666"
+plt.rcParams.update({"figure.dpi": 110, "font.size": 10, "text.color": INK, "axes.edgecolor": GRAY, "axes.labelcolor": MUTED,
+                     "xtick.color": MUTED, "ytick.color": MUTED, "axes.spines.top": False, "axes.spines.right": False,
+                     "axes.titlelocation": "left"})
+
+
+def bars(values, title, texts, colors=BLUE, errors=None):
+    """Horizontal bars, the first value on top, each with its own number."""
+    names, values = [str(n)[:40] for n in values.index], values.to_numpy(dtype=float)
+    fig, ax = plt.subplots(figsize=(7, 0.8 + 0.34 * len(values)))
+    ax.barh(range(len(values)), values, color=colors, height=0.62, xerr=errors, error_kw={"ecolor": MUTED, "elinewidth": 1})
+    ends = np.maximum(values, 0) + (0 if errors is None else np.nan_to_num(errors))
+    for row, (end, text) in enumerate(zip(ends, texts)):
+        ax.annotate(text, (end, row), xytext=(5, 0), textcoords="offset points", va="center", color=INK)
+    ax.set_yticks(range(len(values)), names)
+    ax.invert_yaxis()
+    ax.margins(x=0.15)
+    ax.xaxis.set_visible(False)
+    ax.spines["bottom"].set_visible(False)
+    ax.set_title(title)
+    plt.show()'''
 
 SETUP = '''import json
 import sys
@@ -41,27 +66,7 @@ from src.code_assistant import kit
 HASIL = FOLDER / "hasil_notebook"      # hasil Run All ditulis di sini; file asli di folder ini tidak ditimpa
 kit.configure(json.loads((FOLDER / "run.json").read_text(encoding="utf-8")), HASIL)
 
-BLUE, GRAY, INK, MUTED = "#257de0", "#c2c2c2", "#191919", "#666666"
-plt.rcParams.update({"figure.dpi": 110, "font.size": 10, "text.color": INK, "axes.edgecolor": GRAY, "axes.labelcolor": MUTED,
-                     "xtick.color": MUTED, "ytick.color": MUTED, "axes.spines.top": False, "axes.spines.right": False,
-                     "axes.titlelocation": "left"})
-
-
-def bars(values, title, texts, colors=BLUE, errors=None):
-    """Horizontal bars, the first value on top, each with its own number."""
-    names, values = [str(n)[:40] for n in values.index], values.to_numpy(dtype=float)
-    fig, ax = plt.subplots(figsize=(7, 0.8 + 0.34 * len(values)))
-    ax.barh(range(len(values)), values, color=colors, height=0.62, xerr=errors, error_kw={"ecolor": MUTED, "elinewidth": 1})
-    ends = np.maximum(values, 0) + (0 if errors is None else np.nan_to_num(errors))
-    for row, (end, text) in enumerate(zip(ends, texts)):
-        ax.annotate(text, (end, row), xytext=(5, 0), textcoords="offset points", va="center", color=INK)
-    ax.set_yticks(range(len(values)), names)
-    ax.invert_yaxis()
-    ax.margins(x=0.15)
-    ax.xaxis.set_visible(False)
-    ax.spines["bottom"].set_visible(False)
-    ax.set_title(title)
-    plt.show()'''
+''' + STYLE
 
 OVERVIEW = '''data = kit.load("train")
 print(f"{len(data):,} baris, {data.shape[1]} kolom, {int(data.duplicated().sum()):,} baris kembar")
@@ -102,9 +107,12 @@ for pair in insights["repeated_information"][:5]:
 for note in insights["notes"]:
     print("[catatan]", note)'''
 
-STRONGEST = '''numbers = [c for c in strongest.index if pd.api.types.is_numeric_dtype(data[c]) and data[c].nunique() > 5][:3]
+STRONGEST = '''from inspect import signature
+
+numbers = [c for c in strongest.index if pd.api.types.is_numeric_dtype(data[c]) and data[c].nunique() > 5][:3]
 if numbers:
     shown = usable.sample(min(len(usable), 2000), random_state=42)
+    sideways = {"orientation": "horizontal"} if "orientation" in signature(plt.Axes.boxplot).parameters else {"vert": False}
     fig, axes = plt.subplots(1, len(numbers), figsize=(3.4 * len(numbers), 3), squeeze=False)
     for ax, column in zip(axes[0], numbers):
         if IS_REGRESSION:
@@ -112,10 +120,11 @@ if numbers:
             ax.set(xlabel=column, ylabel=TARGET)
         else:
             classes = answers.value_counts().index[:8]
-            ax.boxplot([shown.loc[shown[TARGET] == k, column].dropna() for k in classes], orientation="horizontal",
-                       tick_labels=[str(k)[:15] for k in classes], showfliers=False, patch_artist=True,
-                       boxprops={"facecolor": BLUE, "edgecolor": BLUE, "alpha": 0.55}, medianprops={"color": INK},
+            ax.boxplot([shown.loc[shown[TARGET] == k, column].dropna() for k in classes], **sideways,
+                       showfliers=False, patch_artist=True, medianprops={"color": INK},
+                       boxprops={"facecolor": BLUE, "edgecolor": BLUE, "alpha": 0.55},
                        whiskerprops={"color": MUTED}, capprops={"color": MUTED})
+            ax.set_yticks(range(1, len(classes) + 1), [str(k)[:15] for k in classes])
             ax.set(xlabel=column)
     fig.suptitle("Fitur angka yang paling berhubungan dengan target", x=0.01, ha="left")
     fig.tight_layout()
@@ -272,6 +281,12 @@ def fill(notebook, folder):
     return problem
 
 
+def write_kaggle(folder, notebook):
+    settings = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+    content = kaggle_notebook.convert(notebook, settings, SETUP, STYLE)
+    (folder / kaggle_notebook.NAME).write_text(json.dumps(content, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
 def write(folder, run=True):
     """Save notebook.ipynb first without charts, so there is one even when filling it fails. Returns the problem or None."""
     folder = Path(folder).resolve()
@@ -280,6 +295,7 @@ def write(folder, run=True):
     def save():
         path.write_text(json.dumps(notebook, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     save()
+    write_kaggle(folder, notebook)
     if not run:
         return None
     try:
@@ -301,6 +317,7 @@ def main(argv=None):
         return 2
     problem = write(options.folder, run=not options.no_charts)
     print(options.folder.resolve() / NAME)
+    print(options.folder.resolve() / kaggle_notebook.NAME)
     if problem:
         print(f"[catatan] Sebagian grafik belum terisi ({problem[:300]}). Buka notebook lalu pilih Run All.")
     return 0

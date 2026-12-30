@@ -45,6 +45,7 @@ Setiap permintaan mendapat folder baru `artifacts\code\TANGGAL_NAMA`:
 | File | Isi |
 |---|---|
 | `notebook.ipynb` | Notebook berisi data, grafik, skrip, skor tiap model, dan submission |
+| `notebook_kaggle.ipynb` | Notebook yang sama, bisa langsung dijalankan di Kaggle tanpa repo |
 | `script.py` | Skrip terakhir |
 | `output.txt` | Keluaran saat berhasil |
 | `submission.csv` | Submission, kalau diminta |
@@ -84,11 +85,27 @@ Untuk hasil lama yang belum punya notebook, atau setelah kamu mengubah `script.p
 .\.venv\Scripts\python.exe -m src.code_assistant.notebook artifacts\code\NAMA_FOLDER
 ```
 
-* Notebook membutuhkan repo ini dan file data di tempat aslinya. Kalau hanya file `.ipynb` yang dipindahkan, misalnya
-  ke Kaggle, notebook tidak bisa dijalankan ulang.
+* `notebook.ipynb` membutuhkan repo ini dan file data di tempat aslinya. Untuk Kaggle, pakai `notebook_kaggle.ipynb`.
 * Contoh nilai dari data ikut tersimpan di dalamnya. Cek aturan lomba sebelum membagikannya.
 * Notebook yang sudah ada akan ditimpa kalau dibuat lagi. Simpan dengan nama lain kalau sudah kamu ubah.
 * `--sample-only` tidak menghasilkan notebook.
+
+### Menjalankannya di Kaggle
+
+`notebook_kaggle.ipynb` dibuat bersama `notebook.ipynb`. Isinya sama, ditambah salinan modul repo yang dipakai skrip,
+jadi tidak membutuhkan repo atau internet.
+
+1. Di Kaggle, buat notebook baru, lalu pilih **File > Import Notebook** dan unggah `notebook_kaggle.ipynb`.
+2. Pilih **Add Input** dan tambahkan data lombanya.
+3. Pilih **Run All**. `submission.csv` ditulis ke `/kaggle/working`.
+
+* Data dicari di `/kaggle/input` dari **nama filenya** (`train.csv`, `test.csv`, dan seterusnya, juga dalam `.zip`).
+  Kalau namanya berbeda dengan yang di laptop, ubah `FILES` di sel Persiapan. Kalau nama yang sama ada di beberapa
+  folder, isi `FOLDER_DATA`.
+* Notebook ini belum berisi keluaran. Isi data, permintaanmu, dan lokasi file di laptop tidak ikut tersimpan.
+* Versi library di Kaggle bisa berbeda dengan di laptop, jadi skornya bisa sedikit berbeda. `result.improve` dibatasi
+  waktu, jadi hasilnya juga bergantung pada kecepatan komputer.
+* Skrip tetap tulisan model bahasa lokal. Cek aturan lomba soal kode buatan AI sebelum membagikan notebooknya.
 
 ## Fungsi yang dipakai skrip
 
