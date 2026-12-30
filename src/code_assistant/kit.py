@@ -22,7 +22,7 @@ from sklearn.model_selection import GroupKFold, KFold, StratifiedGroupKFold, Str
 
 from src.cleaning.classification_preprocessing import ClassificationPreprocessor
 from src.cleaning.preprocessing import RegressionPreprocessor
-from src.code_assistant import KIT_FUNCTIONS, columns, selection as feature_selection
+from src.code_assistant import KIT_FUNCTIONS, columns, lags as past, selection as feature_selection
 from src.code_assistant.improve import MAX_TRIALS, Run, clearly_better, improve
 from src.dataset.quality import DataQualityChecker
 from src.dataset.readiness_integration import create_readiness_certificate
@@ -154,6 +154,7 @@ class _Features:
                 self.notes.append(f"Kolom teks '{column}' menjadi angka dari kata-katanya (TF-IDF)")
             else:
                 getattr(self, kind).append(column)
+        self.past = None            # features from earlier target values, see add_past
         self.plain = self.numerical + self.categorical
         self.numerical = self.numerical + [part for date in self.dates for part in date.parts]
         self.numerical += [name for column in self.text for name, values in self._text_sizes(column, frame[column]).items()
@@ -164,6 +165,10 @@ class _Features:
     @property
     def columns(self):
         return self.numerical + self.categorical
+
+    def add_past(self, values):
+        self.past = values
+        self.numerical = self.numerical + values.names
 
     @staticmethod
     def _kind(profiler, column, values, suspicious, keep):
@@ -212,6 +217,8 @@ class _Features:
             made.update(date.numbers(frame[date.name]).items())
         for column in self.text:
             made.update(self._text_sizes(column, frame[column]))
+        if self.past:
+            made.update(self.past.numbers(frame).items())
         result = {}
         for column in self.numerical:
             result[column] = made[column] if column in made else pd.to_numeric(frame[column]).astype(float)
@@ -398,7 +405,7 @@ class FittedModel:
 
 
 class _Problem:
-    def __init__(self, train, target, task, ignore, keep, log=False):
+    def __init__(self, train, target, task, ignore, keep, log=False, past_values=None):
         if target not in train.columns:
             raise ValueError(f"Target '{target}' tidak ada di data. Kolom yang ada: {list(train.columns)}")
         self.target, self.log = target, log
@@ -428,12 +435,46 @@ class _Problem:
         self.train = train
         self.features = _Features(train, target, ignore, keep)
         self.notes += self.features.notes
+        if past_values is not None:
+            self._add_past(train, y, **past_values)
         self.X, self.y = self.features.apply(train), y
         self.texts = self.features.texts(train) if self.features.text else None
         self._words = {}
         self.selections = {}        # {method: [features of every fold..., features of all rows]}
+        self.without_past = [c for c in self.features.columns if not self.features.past or c not in self.features.past.names]
         self.frame = self.X.assign(**{target: y})
         self.certificate = self._certificate()
+
+    def _add_past(self, train, y, time_column, series, horizon, test, folds, optional):
+        """``optional``: nobody asked for these features, so data that does not suit them is only a note."""
+        try:
+            if self.task == "classification" and self.n_classes > 2:
+                raise ValueError("Fitur waktu sebelumnya hanya untuk target angka atau dua kelas.")
+            columns.time_order(train[time_column])          # no missing or unreadable times
+            if series is None:
+                skip = {self.target, _run["id_column"]}
+                if test is not None:
+                    skip |= set(train.columns) - set(test.columns)
+                series = past.find_series(train, time_column, skip)
+                if series is None:
+                    series = []
+                    self.notes.append(f"Ada beberapa baris per waktu tanpa kolom yang membedakan deretnya, jadi fitur waktu "
+                                      f"sebelumnya memakai rata-rata per waktu (lags=[...] untuk menentukan kolomnya)")
+            values = past.PastValues(train, y, time_column, series, horizon, test, folds)
+            if not values.names:
+                raise ValueError(f"Data latih terlalu pendek untuk menebak {values.horizon} {values.clock.name} ke depan "
+                                 "dari nilai sebelumnya.")
+        except ValueError as error:
+            if not optional:
+                raise
+            self.notes.append(f"Fitur waktu sebelumnya tidak dibuat: {error}")
+            return
+        self.features.add_past(values)
+        per = f" per {' + '.join(map(str, values.series))}" if values.series else ""
+        self.notes.append(f"Fitur waktu sebelumnya{per}: {', '.join(n.removeprefix('lalu__') for n in values.names)}. "
+                          f"Hanya memakai nilai yang umurnya minimal {values.horizon} {values.clock.name}"
+                          + (" (perkiraan dari ukuran fold; pakai horizon=N kalau jangkauan tebakannya berbeda)" if values.assumed
+                             else ", sejauh jangkauan tebakannya"))
 
     def _guess_task(self, values):
         if pd.api.types.is_bool_dtype(values) or not pd.api.types.is_numeric_dtype(values):
@@ -486,6 +527,8 @@ class _Problem:
 
     def chosen(self, name, fold=-1):
         """The features of the run "model+method" in a fold (or for all rows); None means all of them."""
+        if name.endswith(f"+{past.WITHOUT}"):
+            return self.without_past
         found = self.selections.get(name.rpartition("+")[2]) if "+" in name else None
         return found[fold] if found else None
 
@@ -610,8 +653,33 @@ def _future_test(train):
     return next((c for c in dates if c in test.columns and columns.comes_after(train[c], test[c])), None)
 
 
+def _past_options(train, lags, horizon, time_column, folds):
+    """The arguments of ``_Problem._add_past``, or None when no features from earlier target values are wanted."""
+    if horizon is not None and (isinstance(horizon, bool) or not isinstance(horizon, int) or horizon < 1):
+        raise ValueError("horizon harus bilangan bulat minimal 1: berapa langkah waktu ke depan yang ditebak.")
+    if lags is False or lags is None and time_column is None:
+        return None
+    if time_column is None:
+        raise ValueError("lags butuh time_column, yaitu kolom tanggal atau urutan waktunya.")
+    # The whole test table, also in the trial on a sample: its last date decides how far ahead the prediction reaches.
+    test = read_table(_run["tables"]["test"]) if "test" in _run["tables"] else None
+    if test is not None and time_column not in test.columns:
+        test = None
+    later = test is not None and columns.is_date(train[time_column]) and columns.comes_after(train[time_column], test[time_column])
+    if test is not None and not columns.is_date(train[time_column]):
+        later = pd.to_numeric(test[time_column], errors="coerce").min() >= train[time_column].max()
+    if lags is None and not later:
+        return None
+    series = None if lags in (None, True) else [lags] if isinstance(lags, str) else list(lags)
+    unknown = [c for c in series or [] if c not in train.columns]
+    if unknown:
+        raise ValueError(f"Kolom deret {unknown} tidak ada di data. Kolom yang ada: {list(train.columns)}")
+    return {"time_column": time_column, "series": series, "horizon": horizon, "test": test if later else None,
+            "folds": folds, "optional": lags is None}
+
+
 def cross_validate(train, target, models=None, metric=None, folds=5, task=None, ignore=(), keep=(), group_column=None,
-                   time_column=None, selection=None):
+                   time_column=None, selection=None, lags=None, horizon=None):
     """Compare models with cross-validation; preprocessing is learned inside each fold.
 
     With ``time_column`` every fold trains on the past and is tested on what follows. That is also
@@ -619,6 +687,11 @@ def cross_validate(train, target, models=None, metric=None, folds=5, task=None, 
 
     ``selection`` ("stepwise", "forward", "backward" or a list of them) also trains every model on
     chosen features only. They are chosen inside each fold, and the rows "model+method" show the result.
+
+    ``lags`` adds features from earlier target values: True, or the columns that name a series, such as
+    ["store", "item"]. They are made by default when the test table starts after the training table. Only values at
+    least ``horizon`` time steps old are used (default: the reach of the test table). The rows "model+tanpa_lag" show
+    every model without them.
     """
     ignore = [ignore] if isinstance(ignore, str) else list(ignore)
     keep = [keep] if isinstance(keep, str) else list(keep)
@@ -636,7 +709,8 @@ def cross_validate(train, target, models=None, metric=None, folds=5, task=None, 
     if time_column is not None and group_column is not None:
         raise ValueError("Pilih salah satu: group_column atau time_column.")
     log = metric in LOG_NAMES
-    problem = _Problem(train, target, task or ("regression" if log else None), ignore, keep, log)
+    wanted = _past_options(train, lags, horizon, time_column, folds)
+    problem = _Problem(train, target, task or ("regression" if log else None), ignore, keep, log, wanted)
     metric = _metric(metric, problem.task, problem.n_classes)
     candidates = _models(problem.task, models, problem.n_classes)
     problem.tunable = set() if isinstance(models, dict) else set(candidates)     # own models are only blended
@@ -658,7 +732,8 @@ def cross_validate(train, target, models=None, metric=None, folds=5, task=None, 
         print("[catatan] Angka TF-IDF dari kolom teks selalu dipakai, tidak ikut diseleksi")
 
     rows, runs, failed = [], {}, {}
-    plan = {**candidates, **{f"{name}+{method}": model for name, model in candidates.items() for method in methods}}
+    variants = [*methods, *([past.WITHOUT] if problem.features.past and problem.without_past else [])]
+    plan = {**candidates, **{f"{name}+{variant}": model for name, model in candidates.items() for variant in variants}}
     for name, model in plan.items():
         try:
             runs[name] = problem.run_folds(name, model)
@@ -675,15 +750,16 @@ def cross_validate(train, target, models=None, metric=None, folds=5, task=None, 
     print(f"Terbaik: {result.best_model}, {metric} = {result.score:.4f} (rata-rata {len(splits)} fold)")
     if methods:
         result.selected = {method: list(problem.selections[method][-1]) for method in methods}
-        _compare_selection(result)
+    if len(variants):
+        _compare_variants(result, variants)
     _write_summary(result)
     return result
 
 
-def _compare_selection(result):
-    """Say for every method whether its best model beats the same model with all features by more than luck."""
+def _compare_variants(result, variants):
+    """Say for every variant whether its best model beats the same model with all features by more than luck."""
     lower, runs = _lower_is_better(result.metric), result._runs
-    for method in result.selected:
+    for method in variants:
         name = next((n for n in result.table["model"] if n.endswith(f"+{method}")), None)
         base = name and name.removesuffix(f"+{method}")
         if name is None or base not in runs:
@@ -705,6 +781,8 @@ def _write_summary(result):
     summary["candidates"] = rows.to_dict("records")
     if result.selected:
         summary["selected_features"] = result.selected
+    if result._problem.features.past:
+        summary["past_values"] = result._problem.features.past.describe()
     if result._details:
         summary["blend"] = result._details
     text = json.dumps(summary, indent=2)
