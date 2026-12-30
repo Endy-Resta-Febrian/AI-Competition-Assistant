@@ -598,7 +598,7 @@ class TimeAndTextTests(Folder):
         train = self.reviews(300, 0).assign(kota=[f"kota {i % 90}" for i in range(300)])
         self.configure(tables={}, target="label")
         result = self.quiet(kit.cross_validate, train, "label", folds=2)
-        self.assertEqual(len(result.table), 4, self.printed.getvalue())
+        self.assertEqual(len(result.table), 8, self.printed.getvalue())     # four models, with and without target encoding
         self.assertEqual(len(result.fit().predict(train)), 300)
 
     def test_codes_and_long_category_names_are_not_text(self):

@@ -19,10 +19,12 @@ from scipy import sparse
 from sklearn.base import clone
 from sklearn.metrics import accuracy_score, f1_score
 from sklearn.model_selection import GroupKFold, KFold, StratifiedGroupKFold, StratifiedKFold
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
 
 from src.cleaning.classification_preprocessing import ClassificationPreprocessor
 from src.cleaning.preprocessing import RegressionPreprocessor
-from src.code_assistant import KIT_FUNCTIONS, columns, lags as past, selection as feature_selection, shift
+from src.code_assistant import KIT_FUNCTIONS, columns, encoding, lags as past, selection as feature_selection, shift
 from src.code_assistant.improve import MAX_TRIALS, Run, clearly_better, improve
 from src.dataset.quality import DataQualityChecker
 from src.dataset.readiness_integration import create_readiness_certificate
@@ -322,7 +324,7 @@ class CrossValidation:
             raise ValueError(f"Model '{name}' tidak ikut diuji. Pilihan: {list(self._recipes)}")
         problem = self._problem
         reader, words = problem.read_text(np.arange(len(problem.X)))
-        return FittedModel([(weight, _Trained(problem, run.model, problem.X, words, problem.y, problem.chosen(run.name)))
+        return FittedModel([(weight, _Trained(problem, run.model, problem.X, words, problem.y, run.name))
                             for weight, run in self._recipes[name]], problem, reader)
 
     def improve(self, minutes=5, top=3):
@@ -363,8 +365,9 @@ class CrossValidation:
 class _Trained:
     """The project's pipeline; the numbers from text columns are added just before the model."""
 
-    def __init__(self, problem, model, features, words, y, chosen=None):
-        self.problem, self.pipeline = problem, problem.pipeline(model, chosen)
+    def __init__(self, problem, model, features, words, y, name="", fold=-1):
+        self.problem = problem
+        self.pipeline = problem.pipeline(model, problem.chosen(name, fold), name.endswith(f"+{encoding.NAME}"))
         if words is None:
             self.pipeline.fit(features, y)
         else:
@@ -469,6 +472,7 @@ class _Problem:
         self.X, self.y = self.features.apply(train), y
         self.texts = self.features.texts(train) if self.features.text else None
         self._words = {}
+        self.encoded, self.groups = [], None        # see encoding.py
         self.selections = {}        # {method: [features of every fold..., features of all rows]}
         self.without_past = [c for c in self.features.columns if not self.features.past or c not in self.features.past.names]
         self.frame = self.X.assign(**{target: y})
@@ -545,13 +549,19 @@ class _Problem:
                               "jangan menilai dari accuracy saja")
         return certificate
 
-    def pipeline(self, model, chosen=None):
+    def pipeline(self, model, chosen=None, encode=False):
         builder = ClassificationPreprocessor() if self.task == "classification" else RegressionPreprocessor()
         pipeline = builder.build_pipeline(self.frame, self.target, clone(model), readiness_certificate=self.certificate)
         if chosen is not None:
             parts = pipeline.named_steps["preprocessor"]
             parts.transformers = [(name, step, [c for c in names if c in chosen]) for name, step, names in parts.transformers
                                   if any(c in chosen for c in names)]
+        if encode:
+            parts = pipeline.named_steps["preprocessor"]
+            others = [(name, step, [c for c in names if c not in self.encoded]) for name, step, names in parts.transformers]
+            encoder = encoding.TargetEncoder(self.n_classes, self.groups, SEED)
+            parts.transformers = [(name, step, names) for name, step, names in others if names] + [
+                ("target_encoded", Pipeline([("encoder", encoder), ("scaler", StandardScaler())]), self.encoded)]
         return pipeline
 
     def chosen(self, name, fold=-1):
@@ -654,8 +664,7 @@ class _Problem:
         for fold, (fitted_on, tested_on) in enumerate(self.folds):
             started = time.monotonic()
             words, tested_words = self.fold_words(fold)
-            trained = _Trained(self, model, self.X.iloc[fitted_on], words, self.y.iloc[fitted_on],
-                               self.chosen(name, fold))
+            trained = _Trained(self, model, self.X.iloc[fitted_on], words, self.y.iloc[fitted_on], name, fold)
             raw = trained.raw(self.X.iloc[tested_on], tested_words)
             run.raw.append(raw)
             run.measured.append(self.measure(fold, raw))
@@ -708,7 +717,7 @@ def _past_options(train, lags, horizon, time_column, folds):
 
 
 def cross_validate(train, target, models=None, metric=None, folds=5, task=None, ignore=(), keep=(), group_column=None,
-                   time_column=None, selection=None, lags=None, horizon=None):
+                   time_column=None, selection=None, lags=None, horizon=None, target_encoding=None):
     """Compare models with cross-validation; preprocessing is learned inside each fold.
 
     With ``time_column`` every fold trains on the past and is tested on what follows. That is also
@@ -721,6 +730,10 @@ def cross_validate(train, target, models=None, metric=None, folds=5, task=None, 
     ["store", "item"]. They are made by default when the test table starts after the training table. Only values at
     least ``horizon`` time steps old are used (default: the reach of the test table). The rows "model+tanpa_lag" show
     every model without them.
+
+    ``target_encoding`` replaces a category by the average answer of its rows, learned inside each fold. By default
+    every model is also tried with it, as "model+target_encoding", when a category column has many different values.
+    True takes every category column, a list names them, and False switches it off.
     """
     ignore = [ignore] if isinstance(ignore, str) else list(ignore)
     keep = [keep] if isinstance(keep, str) else list(keep)
@@ -744,8 +757,13 @@ def cross_validate(train, target, models=None, metric=None, folds=5, task=None, 
     candidates = _models(problem.task, models, problem.n_classes)
     problem.tunable = set() if isinstance(models, dict) else set(candidates)     # own models are only blended
     problem.folds = splits = problem.splits(folds, group_column, time_column)
+    problem.encoded = encoding.find_columns(target_encoding, problem.X, problem.features.categorical)
+    if group_column is not None:
+        problem.groups = pd.factorize(problem.train[group_column].astype("string").fillna("(kosong)"))[0]
     for note in problem.notes:
         print(f"[catatan] {note}")
+    if problem.encoded:
+        print(f"[catatan] Setiap model juga dicoba dengan target encoding untuk kolom {problem.encoded}")
     print(f"{problem.task}: {len(problem.X)} baris, {len(problem.features.columns)} fitur, {len(splits)} fold"
           + (f" menurut waktu '{time_column}'" if time_column is not None else ""))
 
@@ -761,7 +779,8 @@ def cross_validate(train, target, models=None, metric=None, folds=5, task=None, 
         print("[catatan] Angka TF-IDF dari kolom teks selalu dipakai, tidak ikut diseleksi")
 
     rows, runs, failed = [], {}, {}
-    variants = [*methods, *([past.WITHOUT] if problem.features.past and problem.without_past else [])]
+    variants = [*methods, *([past.WITHOUT] if problem.features.past and problem.without_past else []),
+                *([encoding.NAME] if problem.encoded else [])]
     plan = {**candidates, **{f"{name}+{variant}": model for name, model in candidates.items() for variant in variants}}
     for name, model in plan.items():
         try:
@@ -797,7 +816,8 @@ def _compare_variants(result, variants):
         verdict = ("lebih baik" if clearly_better(new, old, result.metric, lower) else
                    "lebih buruk" if clearly_better(old, new, result.metric, lower) else "bedanya terlalu kecil untuk disimpulkan")
         scores = [np.mean([fold[result.metric] for fold in measured]) for measured in (new, old)]
-        print(f"{method} dibanding semua fitur ({base}): {result.metric} {scores[0]:.4f} dan {scores[1]:.4f}, {verdict}")
+        other = "cara biasa" if method == encoding.NAME else "semua fitur"
+        print(f"{method} dibanding {other} ({base}): {result.metric} {scores[0]:.4f} dan {scores[1]:.4f}, {verdict}")
 
 
 def _write_summary(result):

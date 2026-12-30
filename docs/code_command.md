@@ -118,6 +118,7 @@ Semua ada di `src/code_assistant/kit.py`:
 | `selection=` | `src/code_assistant/selection.py`: memilih fitur selangkah demi selangkah |
 | `result.improve` | `src/code_assistant/improve.py`: menyetel dan menggabungkan model terbaik |
 | Tanggal, teks, urutan waktu | `src/code_assistant/columns.py` |
+| Target encoding | `src/code_assistant/encoding.py` |
 | Nilai dari waktu sebelumnya | `src/code_assistant/lags.py` |
 | `kit.save_submission`, `kit.save_table` | `src/submission`, ditambah pemeriksaan ID, jumlah baris, dan nilai kosong |
 
@@ -234,6 +235,30 @@ fitur keduanya dibandingkan otomatis, tanpa memakai jawaban:
 * Paling banyak 10.000 baris per tabel yang dipakai, jadi hanya butuh beberapa detik. Tabel di bawah 100 baris dan percobaan
   di sampel tidak diperiksa.
 * Angkanya juga disimpan di `validation_summary.json`, bagian `train_and_test`.
+
+## Kategori dengan banyak nilai (target encoding)
+
+Kolom seperti kota, merek, atau ID toko biasanya diubah menjadi satu kolom 0/1 per nilai. Kalau nilainya ratusan, setiap
+kolom hanya berisi sedikit baris dan model sulit belajar darinya. Target encoding menggantinya dengan satu angka: rata-rata
+jawaban untuk nilai itu, misalnya rata-rata harga rumah di kota tersebut.
+
+Ini dicoba otomatis kalau ada kolom kategori dengan lebih dari 20 nilai berbeda. Setiap model diuji dua kali, dengan cara
+biasa (`lightgbm`) dan dengan target encoding (`lightgbm+target_encoding`), dan yang skornya terbaik dipakai.
+
+* **Tanpa kebocoran.** Angkanya dipelajari di dalam setiap fold, dan sebuah baris latih tidak pernah ikut menghitung angkanya
+  sendiri. Dengan `group_column`, baris satu grup juga tidak saling memberi tahu.
+* Nilai yang barisnya sedikit ditarik ke rata-rata umum. Nilai baru di test mendapat rata-rata umum itu.
+* Pelatihannya kira-kira dua kali lebih lama. Minta "tanpa target encoding" (`target_encoding=False`) untuk mematikannya.
+* Minta "target encoding untuk kolom kota" (`target_encoding=["kota"]`) untuk memilih kolomnya sendiri.
+
+Skor 5 fold pada data penerbangan publik, dengan kolom tujuan (sekitar 100 nilai) dan nomor pesawat (ribuan nilai).
+Yang ditulis adalah model terbaik dari setiap cara:
+
+| Yang ditebak | Baris | Metrik | Cara biasa | Target encoding |
+|---|---:|---|---:|---:|
+| Lama terbang | 12.000 | RMSE (lebih kecil lebih baik) | 11,01 | 10,11 |
+| Maskapai, 5 kelas | 8.000 | Macro F1 | 0,894 | 0,973 |
+| Terlambat atau tidak | 12.000 | ROC AUC | 0,714 | 0,706 (tidak dipilih) |
 
 ## Kolom tanggal dan teks
 
