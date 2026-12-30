@@ -71,6 +71,33 @@ aggregated per id: row count, numeric mean/sum/max/min/std/last, number of
 distinct ids, counts of the 40 most frequent categories, first/last category.
 Category levels come from train and are reused for test.
 
+### SQL engine
+
+With `duckdb` installed (it is in `requirements.txt`) the child tables of
+`core-1` and `core-3` are summarised by SQL instead of pandas. The columns and
+values are the same up to floating-point rounding, so features saved earlier
+stay valid. Every aggregate line prints the engine that was used, and
+`build_report.json` records it.
+
+| 3,000,000 child rows, 400,000 ids, 11 columns | Time | Peak memory |
+|---|---|---|
+| DuckDB | 9 s | 1.4 GB |
+| pandas | 184 s | 1.8 GB |
+
+Measured on a Linux machine with 4 cores and synthetic data; DuckDB used 2
+cores. Lookup merges, encoders and training take the same time as before.
+
+* `--engine auto` (default) uses DuckDB when it is installed. A file that it
+  cannot read like pandas (for example text in a number column after the first
+  20,000 rows) is read with pandas, and a message says so.
+* `--engine pandas` forces the old way. `--engine duckdb` stops with an error
+  instead of falling back.
+* DuckDB uses half of the cores (one with `--pause`) and at most 4 GB, then
+  writes to a temporary folder that is deleted afterwards. The drive needs free
+  space of about the size of the largest child table.
+* `core-2` always uses pandas, because of its sequence features.
+* The generated notebook contains the same code and also works without DuckDB.
+
 ## Task understanding (model)
 
 Five steps, each a short prompt with only the relevant context sections

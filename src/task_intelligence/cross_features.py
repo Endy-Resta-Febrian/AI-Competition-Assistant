@@ -19,7 +19,7 @@ state alone, so ``predict`` needs no retraining.
 import numpy as np
 import pandas as pd
 
-from src.task_intelligence.pipeline_core import table_path   # the notebook drops this line (same name in its core cell)
+from src.task_intelligence.pipeline_core import duck_event_sums, table_path, use_duckdb   # the notebook drops this line (same name in its core cell)
 
 CROSS_VERSION = "cross-1"
 CHUNK_ROWS = 500000
@@ -71,6 +71,19 @@ def _safe(x):
 
 # ---------------------------------------------------------------- per-shipment scan pivot (gap and quality per event type)
 
+def _event_sums(path, key, keep, chunk_rows):
+    """Sums of gap and quality and the row count per (shipment, event type), read in chunks with pandas."""
+    parts = []
+    for chunk in pd.read_csv(path, usecols=[key, "event_type", "gap_hours", "scan_quality"], chunksize=chunk_rows):
+        chunk = chunk[chunk[key].isin(keep)]
+        if chunk.empty:
+            continue
+        chunk["event_type"] = chunk["event_type"].astype("string").fillna("NA")
+        g = chunk.groupby([key, "event_type"], sort=False)
+        parts.append(pd.DataFrame({"g": g["gap_hours"].sum(), "q": g["scan_quality"].sum(), "c": g.size()}))
+    return pd.concat(parts).groupby(level=[0, 1]).sum() if parts else pd.DataFrame(columns=["g", "q", "c"])
+
+
 def scan_pivot(cfg, split, ids, data_dir=None, levels=None, chunk_rows=CHUNK_ROWS, progress=None):
     """Mean gap and mean scan quality per shipment and event type, read from the scan table in chunks.
 
@@ -83,18 +96,17 @@ def scan_pivot(cfg, split, ids, data_dir=None, levels=None, chunk_rows=CHUNK_ROW
     need = {"event_type", "gap_hours", "scan_quality"}
     if not need <= set(head.columns):
         return pd.DataFrame(index=pd.Index(ids)), list(levels or [])
-    keep = set(ids)
-    parts = []
-    for chunk in pd.read_csv(path, usecols=[key, "event_type", "gap_hours", "scan_quality"], chunksize=chunk_rows):
-        chunk = chunk[chunk[key].isin(keep)]
-        if chunk.empty:
-            continue
-        chunk["event_type"] = chunk["event_type"].astype("string").fillna("NA")
-        g = chunk.groupby([key, "event_type"], sort=False)
-        parts.append(pd.DataFrame({"g": g["gap_hours"].sum(), "q": g["scan_quality"].sum(), "c": g.size()}))
-    if not parts:
+    tot = None
+    if use_duckdb():
+        try:
+            tot = duck_event_sums(path, key, ids, "event_type", {"g": "gap_hours", "q": "scan_quality"})
+        except Exception as err:                    # an unusual file: pandas reads it
+            if progress:
+                progress(f"  {table}: DuckDB could not be used ({str(err).splitlines()[0][:120]}); using pandas")
+    if tot is None:
+        tot = _event_sums(path, key, set(ids), chunk_rows)
+    if not len(tot):
         return pd.DataFrame(index=pd.Index(ids)), list(levels or [])
-    tot = pd.concat(parts).groupby(level=[0, 1]).sum()
     lv = list(levels) if levels else sorted(tot.index.get_level_values(1).unique())
     out = {}
     cnt = tot["c"].unstack("event_type").reindex(columns=lv)

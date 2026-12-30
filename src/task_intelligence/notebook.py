@@ -26,7 +26,7 @@ from src.task_intelligence import pipeline_core as core
 
 DEPENDENCIES = ("numpy", "pandas", "scikit-learn", "lightgbm", "joblib", "catboost")
 MODEL_NAMES = {"lightgbm": "LightGBM", "catboost": "CatBoost", "xgboost": "XGBoost"}
-CROSS_IMPORT = "from src.task_intelligence.pipeline_core import table_path"
+CROSS_IMPORT = "from src.task_intelligence.pipeline_core import duck_event_sums, table_path, use_duckdb"
 
 
 def _model_entries(meta):
@@ -77,6 +77,10 @@ def _versions(meta=None):
             out[name] = md.version(name)
         except md.PackageNotFoundError:
             out[name] = "?"
+    try:
+        out["duckdb"] = md.version("duckdb")        # optional: the notebook falls back to pandas
+    except md.PackageNotFoundError:
+        pass
     return out
 
 
@@ -115,7 +119,8 @@ def build_notebook(meta, spec, core_source, cross_source=None):
               f"Main table: `{cfg['main_table']}` (one row per `{cfg['id_column']}`). Lookup tables are merged with a "
               "left join (many-to-one, no rows added):", ""] + relations + ["",
               "Child tables (one-to-many) are aggregated per id (row count, numeric mean/sum/max/min/std/last, "
-              "category counts, first/last category):", ""] + children + ["",
+              "category counts, first/last category). With `duckdb` installed this runs as SQL, otherwise with pandas; "
+              "the results are the same:", ""] + children + ["",
               "## 2. Files and dependencies", "",
               "`RUN_DIR` must contain " + ", ".join(f"`{f}`" for f in _run_files(meta)) + " (models, encoding tables and "
               "category levels, metadata). `DATA_DIR` holds `train/`, `test/` and `sample_submission.csv`. "
