@@ -47,8 +47,9 @@ kit.cross_validate(train, target, models=None, metric=None, folds=5, task=None, 
       and False switches it off. Never compute the mean of the target per category yourself: that leaks the answers.
 result.table (DataFrame of scores), result.best_model (name), result.score (number)
 result.improve(minutes=5) tunes the best models within the time limit, blends them, and keeps that only if the score is
-    clearly better. It updates result, so result.fit() then trains the improved model. Use it when the request asks for a
-    submission or the best score, and use the minutes the user names. Do not write your own tuning or blending.
+    clearly better. The best model is then trained with 5 seeds and averaged (seeds=1 switches that off). It updates
+    result, so result.fit() then trains the improved model. Use it when the request asks for a submission or the best
+    score, and use the minutes the user names. Do not write your own tuning, blending or averaging of seeds.
 result.fit() -> model trained on all rows with the best model. result.fit("ridge") picks another one that was compared.
 {predict_rule}
 kit.save_table(df, "name") writes another table.
