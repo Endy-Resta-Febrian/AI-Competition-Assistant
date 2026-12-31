@@ -55,6 +55,7 @@ class Improved:
     measured: list              # metrics per fold, each chosen on the other folds
     trials: int
     seconds: float
+    raw: list = field(default_factory=list)     # the predictions behind ``measured``
 
 
 def model_of(name):
@@ -144,5 +145,7 @@ def improve(problem, runs, metric, lower_is_better, seconds, max_trials=MAX_TRIA
             kept[name].append(run)
             kept[name].sort(key=lambda r: chooser.value(r.measured, folds), reverse=True)
             del kept[name][KEPT_RUNS:]
-    measured = [chooser.measure(chooser.choose(kept, [f for f in folds if f != fold]), fold) for fold in folds]
-    return Improved(chooser.choose(kept, folds), measured, trials, time.monotonic() - started)
+    others = [chooser.choose(kept, [f for f in folds if f != fold]) for fold in folds]
+    measured = [chooser.measure(recipe, fold) for fold, recipe in enumerate(others)]
+    raw = [sum(weight * run.raw[fold] for weight, run in recipe) for fold, recipe in enumerate(others)]
+    return Improved(chooser.choose(kept, folds), measured, trials, time.monotonic() - started, raw)

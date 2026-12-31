@@ -28,7 +28,7 @@ kit.cross_validate(train, target, models=None, metric=None, folds=5, task=None, 
     task: None (guessed), "classification" or "regression".
     models: None (all), a list of names, or a dictionary {"my_name": sklearn_compatible_estimator}.
       classification names: "logistic_regression", "random_forest", "lightgbm", "catboost"
-      regression names: "linear_regression", "ridge", "random_forest", "extra_trees", "lightgbm"
+      regression names: "linear_regression", "ridge", "random_forest", "extra_trees", "lightgbm", "catboost"
     metric, two classes: "macro_f1", "f1", "accuracy", "roc_auc", "average_precision", "log_loss"
     metric, more classes: "macro_f1", "accuracy", "micro_f1", "weighted_f1", "log_loss"
     metric, regression: "rmse", "mae", "mse", "r2", "mape", "rmsle"

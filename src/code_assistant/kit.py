@@ -24,7 +24,7 @@ from sklearn.preprocessing import StandardScaler
 
 from src.cleaning.classification_preprocessing import ClassificationPreprocessor
 from src.cleaning.preprocessing import RegressionPreprocessor
-from src.code_assistant import KIT_FUNCTIONS, columns, encoding, lags as past, selection as feature_selection, shift, tables as extra
+from src.code_assistant import KIT_FUNCTIONS, columns, cutoff, encoding, lags as past, selection as feature_selection, shift, tables as extra
 from src.code_assistant.improve import MAX_TRIALS, Run, clearly_better, improve
 from src.dataset.quality import DataQualityChecker
 from src.dataset.readiness_integration import create_readiness_certificate
@@ -44,6 +44,7 @@ MIN_CLASS_ROWS = 3          # the readiness gate asks for three rows per class
 MAX_CLASSES_GUESS = 20      # an integer target with more values than this is a regression target
 BINARY = ("accuracy", "f1", "macro_f1", "roc_auc", "average_precision", "log_loss")
 MULTICLASS = ("accuracy", "macro_f1", "micro_f1", "weighted_f1", "log_loss")
+PROBABILITY = ("roc_auc", "average_precision", "log_loss")
 REGRESSION = ("rmse", "mae", "mse", "r2", "mape")
 LOG_METRIC = "rmsle"        # RMSE of the logarithm: the models learn log(1 + target)
 LOG_NAMES = (LOG_METRIC, "rmse_log", "log_rmse", "root_mean_squared_log_error")
@@ -254,10 +255,13 @@ class _Features:
 # ---------------------------------------------------------------- models and metrics
 def _models(task, names, n_classes):
     if task == "regression":
+        from catboost import CatBoostRegressor
         from lightgbm import LGBMRegressor
         known = RegressionTrainer(random_state=SEED)._build_models()
         known["lightgbm"] = LGBMRegressor(n_estimators=300, learning_rate=0.05, num_leaves=31, min_child_samples=20,
                                           random_state=SEED, n_jobs=2, verbosity=-1)
+        known["catboost"] = CatBoostRegressor(iterations=400, learning_rate=0.06, depth=6, random_seed=SEED, thread_count=2,
+                                              verbose=False, allow_writing_files=False)
     else:
         known = ClassificationTrainer(random_state=SEED)._build_models(n_classes)
     if names is None:
@@ -328,6 +332,7 @@ class CrossValidation:
         self._recipes = {name: [(1.0, run)] for name, run in runs.items()}
         self._measured = {name: run.measured for name, run in runs.items()}
         self._details = None
+        self._factors = {}      # {model name: factor per class}, see cutoff.py
         self.selected = {}      # {method: features chosen on all rows}
 
     @property
@@ -341,7 +346,30 @@ class CrossValidation:
         problem = self._problem
         reader, words = problem.read_text(np.arange(len(problem.X)))
         return FittedModel([(weight, _Trained(problem, run.model, problem.X, words, problem.y, run.name))
-                            for weight, run in self._recipes[name]], problem, reader)
+                            for weight, run in self._recipes[name]], problem, reader, self._factors.get(name))
+
+    def _move_cutoff(self, name, raw):
+        """Add "name+ambang" when other cuts between the classes clearly raise an F1 metric. Returns the better name."""
+        problem, metric = self._problem, self.metric
+        if metric not in cutoff.METRICS:
+            return name
+        answers = [problem.y.iloc[tested_on].to_numpy() for _, tested_on in problem.folds]
+        each, factors = cutoff.per_fold(answers, raw, metric)
+        measured = [problem.measure(fold, raw[fold], each[fold]) for fold in range(len(raw))]
+        if np.allclose(factors, factors[0]) or not clearly_better(measured, self._measured[name], metric, False):
+            return name
+        new = f"{name}+{cutoff.NAME}"
+        self._recipes[new], self._measured[new], self._factors[new] = self._recipes[name], measured, factors
+        row = _score_row(new, metric, measured)
+        table = pd.concat([self.table[self.table["model"] != new], pd.DataFrame([row])])
+        self.table = table.sort_values(metric, ascending=False, kind="stable").reset_index(drop=True)
+        if problem.n_classes == 2:
+            text = f"'{problem.labels[1]}' dipilih mulai peluang {cutoff.cut_of(factors):.2f}, bukan 0.50"
+        else:
+            text = "pengali peluang " + ", ".join(f"{label} {f:.2f}" for label, f in zip(problem.labels, factors))
+        before = np.mean([fold[metric] for fold in self._measured[name]])
+        print(f"Ambang keputusan {name}: {text}. {metric} {before:.4f} menjadi {row[metric]:.4f}")
+        return new
 
     def improve(self, minutes=5, top=3):
         """Tune the ``top`` best models for at most ``minutes`` and blend them; kept only when the gain is clear."""
@@ -362,15 +390,21 @@ class CrossValidation:
         row = _score_row("disetel", self.metric, found.measured)
         parts = [f"{weight:.0%} {run.name} {run.params or '(setelan awal)'}" for weight, run in found.recipe]
         print(f"Penyetelan: {found.trials} setelan dari {names} dicoba dalam {found.seconds:.0f} detik")
-        before = self.score
-        if not clearly_better(found.measured, self._measured[self.best_model], self.metric, lower):
-            print(f"Penyetelan tidak jelas lebih baik ({self.metric} {row[self.metric]:.4f}, sebelumnya {before:.4f}); "
+        before, best = self.score, self._measured[self.best_model]
+        kept = self.table, dict(self._recipes), dict(self._measured), dict(self._factors)
+        self._recipes["disetel"], self._measured["disetel"] = found.recipe, found.measured
+        name = self._move_cutoff("disetel", found.raw)
+        tuned, self.table = self.table[self.table["model"] == name], kept[0]
+        if not clearly_better(self._measured[name], best, self.metric, lower):
+            reached = np.mean([fold[self.metric] for fold in self._measured[name]])
+            self.table, self._recipes, self._measured, self._factors = kept
+            print(f"Penyetelan tidak jelas lebih baik ({self.metric} {reached:.4f}, sebelumnya {before:.4f}); "
                   f"tetap memakai {self.best_model}")
             return self
-        table = pd.concat([self.table[self.table["model"] != row["model"]], pd.DataFrame([row])])
+        old = self.table[~self.table["model"].isin(["disetel", f"disetel+{cutoff.NAME}"])]
+        table = pd.concat([old, pd.DataFrame([row]), *([tuned] if name != "disetel" else [])])
         self.table = table.sort_values(self.metric, ascending=lower).reset_index(drop=True)
-        self.best_model = row["model"]
-        self._recipes[self.best_model], self._measured[self.best_model] = found.recipe, found.measured
+        self.best_model = name
         self._details = [{"weight": weight, "model": run.name, "params": run.params} for weight, run in found.recipe]
         print("Hasil penyetelan: " + " + ".join(parts))
         print(f"Terbaik: {self.best_model}, {self.metric} = {self.score:.4f} (sebelumnya {before:.4f})")
@@ -426,8 +460,8 @@ def _compare_with_test(problem, features):
 
 
 class FittedModel:
-    def __init__(self, members, problem, reader):
-        self._members, self._problem, self._reader = members, problem, reader
+    def __init__(self, members, problem, reader, factors=None):
+        self._members, self._problem, self._reader, self._factors = members, problem, reader, factors
 
     def _raw(self, frame):
         problem = self._problem
@@ -442,6 +476,8 @@ class FittedModel:
         if self._problem.task == "regression":
             raw = self._problem.original_scale(raw)
             return pd.Series(raw, index=frame.index, name=self._problem.target)
+        if self._factors is not None:
+            raw = raw * self._factors
         labels = np.asarray(self._problem.labels, dtype=object)[raw.argmax(axis=1)]
         return pd.Series(labels, index=frame.index, name=self._problem.target).infer_objects()
 
@@ -667,7 +703,10 @@ class _Problem:
     def original_scale(self, values):
         return np.expm1(np.clip(values, 0, MAX_LOG)) if self.log else values
 
-    def measure(self, fold, raw):
+    def measure(self, fold, raw, factors=None):
+        if factors is not None:         # only what depends on the chosen class changes
+            plain, moved = self.measure(fold, raw), self.measure(fold, cutoff.scale(raw, factors))
+            return {name: plain[name] if name in PROBABILITY else moved[name] for name in plain}
         if self.log:
             y = self.y.iloc[self.folds[fold][1]].to_numpy()
             on_log = _measure(self.task, y, np.clip(raw, 0, MAX_LOG), 0)["rmse"]
@@ -816,6 +855,7 @@ def cross_validate(train, target, models=None, metric=None, folds=5, task=None, 
         result.selected = {method: list(problem.selections[method][-1]) for method in methods}
     if len(variants):
         _compare_variants(result, variants)
+    result.best_model = result._move_cutoff(result.best_model, runs[result.best_model].raw)
     _write_summary(result)
     return result
 
@@ -848,6 +888,9 @@ def _write_summary(result):
         summary["selected_features"] = result.selected
     if result._problem.features.past:
         summary["past_values"] = result._problem.features.past.describe()
+    if result.best_model in result._factors:
+        factors = result._factors[result.best_model]
+        summary["class_factors"] = {str(label): round(float(f), 4) for label, f in zip(result._problem.labels, factors)}
     if result._details:
         summary["blend"] = result._details
     text = json.dumps(summary, indent=2)
