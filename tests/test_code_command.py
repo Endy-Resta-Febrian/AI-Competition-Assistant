@@ -238,7 +238,8 @@ class KitTests(Folder):
         frame = table()
         result = self.train(frame, target="label", models="lightgbm")
         best, score = result.best_model, result.score
-        worse = improve.Improved([(1.0, result._runs["lightgbm"])], [{"macro_f1": 0.1}] * 3, 1, 1.0)
+        worse = improve.Improved([(1.0, result._runs["lightgbm"])], [{"macro_f1": 0.1}] * 3, 1, 1.0,
+                                 result._runs["lightgbm"].raw)
         with mock.patch.object(kit, "improve", return_value=worse):
             self.quiet(result.improve)
         self.assertEqual((result.best_model, result.score), (best, score))
@@ -257,7 +258,8 @@ class KitTests(Folder):
         for sample, deadline, seconds, trials in ((None, 100, 50, improve.MAX_TRIALS), (500, 1000, 20, 3)):
             kit._run.update(sample=sample, deadline=kit.time.monotonic() + deadline)
             with mock.patch.object(kit, "improve", wraps=improve.improve) as called:
-                called.side_effect = lambda *a, **k: improve.Improved([(1.0, a[1]["lightgbm"])], [{"macro_f1": 0}] * 3, 0, 0)
+                called.side_effect = lambda *a, **k: improve.Improved(
+                    [(1.0, a[1]["lightgbm"])], [{"macro_f1": 0}] * 3, 0, 0, a[1]["lightgbm"].raw)
                 self.quiet(result.improve, minutes=5)
             self.assertAlmostEqual(called.call_args.args[4], seconds, delta=1)
             self.assertEqual(called.call_args.args[5], trials)

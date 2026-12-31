@@ -120,6 +120,7 @@ Semua ada di `src/code_assistant/kit.py`:
 | `selection=` | `src/code_assistant/selection.py`: memilih fitur selangkah demi selangkah |
 | `result.improve` | `src/code_assistant/improve.py`: menyetel dan menggabungkan model terbaik |
 | Tanggal, teks, urutan waktu | `src/code_assistant/columns.py` |
+| Ambang keputusan | `src/code_assistant/cutoff.py` |
 | Tabel tambahan | `src/code_assistant/tables.py` |
 | Target encoding | `src/code_assistant/encoding.py` |
 | Nilai dari waktu sebelumnya | `src/code_assistant/lags.py` |
@@ -203,6 +204,30 @@ Setelan dan bobot akhir dicetak dan disimpan di `validation_summary.json`.
 * Di percobaan sampel hanya 3 setelan yang dicoba, untuk memastikan skripnya jalan.
 * Karena dibatasi waktu, laptop yang lebih cepat bisa mendapat setelan yang berbeda.
 * Model buatan sendiri (dictionary) ikut digabung, tetapi setelannya tidak dicari.
+
+## Ambang keputusan untuk F1
+
+Biasanya kelas dengan peluang tertinggi yang dipilih, jadi untuk dua kelas ambangnya 0,50. Untuk metrik `f1`, `macro_f1`, dan
+`weighted_f1` itu sering bukan yang terbaik, apalagi kalau satu kelas jarang. `/code` mencari ambang yang lebih baik secara
+otomatis untuk model terbaik, dan sekali lagi setelah penyetelan:
+
+```
+Ambang keputusan lightgbm: 'ya' dipilih mulai peluang 0.30, bukan 0.50. macro_f1 0.6706 menjadi 0.7031
+```
+
+* Di tabel skor namanya `lightgbm+ambang`. Dipakai hanya kalau rata-rata kenaikannya lebih besar dari galat bakunya antar fold.
+* Skor setiap fold memakai ambang yang dipelajari dari fold lain, jadi tidak dipercantik.
+* Untuk tiga kelas atau lebih, peluang setiap kelas dikalikan sebuah angka, lalu yang terbesar dipilih.
+* `predict_proba` tidak berubah. Metrik lain seperti accuracy dan ROC AUC tetap memakai cara biasa.
+* `result.fit("lightgbm")` melatih model yang sama tanpa ambang baru.
+
+Uji pada data buatan dengan 3.000 baris latih dan 6.000 baris baru yang tidak pernah dilihat, macro F1 rata-rata tiga data:
+
+| Data | Cara biasa | Dengan ambang |
+|---|---:|---:|
+| Dua kelas, tidak seimbang | 0,698 | 0,732 |
+| Empat kelas, tidak seimbang | 0,558 | 0,595 |
+| Dua kelas, seimbang | 0,864 | 0,864 (tidak dipakai) |
 
 ## Validasi menurut waktu
 
