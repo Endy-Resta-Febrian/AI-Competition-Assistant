@@ -15,6 +15,7 @@ import numpy as np
 
 from src.exam_cheating.videos import EXTENSIONS as VIDEO_SUFFIXES
 from src.pretrained import audio
+from src.pretrained.labels import apply_labels
 from src.pretrained.models import MODELS, features, load
 from src.vision.fold_finetune import IMAGE_SUFFIXES, _device, list_images
 
@@ -121,13 +122,16 @@ def describe(paths, root, labeled, classes=None, group_from_folder=False):
 
 def run_extract(root, output, model, media, labeled=False, classes=None, group_from_folder=False,
                 frames=FRAMES, weights=None, batch_size=None, workers=4, device="auto",
-                loader=load, chunk=None, log=print):
+                loader=load, chunk=None, log=print, labels=None):
+    """``labels``: {"file": CSV, and optionally "id_column", "label_columns", "group_column"} instead of class folders."""
     from torch.utils.data import DataLoader
 
     if model not in MODELS:
         raise ValueError(f"Unknown model {model}; choose from {', '.join(MODELS)}")
     if media not in CHUNK:
         raise ValueError(f"media must be one of {', '.join(CHUNK)}")
+    if labels and (labeled or group_from_folder):
+        raise ValueError("Use either --labels or class folders (--labeled, --group-from-folder), not both.")
     spec = MODELS[model]
     if spec.kind == "video" and media == "images":
         raise ValueError(f"{model} needs videos")
@@ -144,7 +148,10 @@ def run_extract(root, output, model, media, labeled=False, classes=None, group_f
     chunk = chunk or CHUNK[media]
     root, output, device = Path(root), Path(output), _device(device)
     paths = {"images": list_images, "videos": list_clips, "audio": audio.list_audio}[media](root)
-    rows = describe(paths, root, labeled, classes, group_from_folder)
+    if labels:
+        paths, rows = apply_labels(paths, root, classes=classes, log=log, **labels)
+    else:
+        rows = describe(paths, root, labeled, classes, group_from_folder)
     names = json.dumps([list(r.values()) for r in rows], ensure_ascii=False)
     settings = {"model": model, "repo": spec.repo, "weights": str(weights or ""), "media": media,
                 "frames": frames, "size": spec.size, "root": str(root.resolve()),

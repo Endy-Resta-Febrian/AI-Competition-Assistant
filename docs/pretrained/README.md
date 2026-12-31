@@ -29,6 +29,28 @@ python -m src.pretrained predict --run runs\frozen --features emb\test_siglip2 e
 
 `--labeled` takes the class from the first folder level.
 
+### Labels in a CSV file
+
+When all images lie in one folder and a CSV file holds the labels, use `--labels` instead of `--labeled`:
+
+```powershell
+python -m src.pretrained extract --images train_images --labels train.csv --model siglip2-base --output emb\train_siglip2 --pretrained-policy allowed
+```
+
+It works for images, videos and audio. The other commands stay the same.
+
+| CSV file | Extra options |
+|---|---|
+| `id,label` | None. The id may be `a1.jpg`, `a1` or `train_images/a1.jpg` |
+| More columns | `--label-column breed`, and `--id-column` when the wrong one is found |
+| One 0/1 column per class | None, or name them: `--label-column healthy rust scab` |
+| A person, patient or scene column | `--group-column patient_id`, so that one patient stays in one fold |
+
+- Items without a label are left out and counted. Rows without a file are counted too.
+- An item with two different labels, or a name that fits two files, stops the run.
+- With `--group-column`, copies of one photo are no longer searched; only the group counts.
+- Only one class per item is supported, no numbers to predict and no several labels at once.
+
 ## Videos
 
 Use `--videos` instead of `--images`. A video is a file, or a folder that

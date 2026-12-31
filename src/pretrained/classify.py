@@ -104,14 +104,14 @@ def _names(metas):
 
 def _groups(meta, rows, log):
     if any(r["group"] for r in rows):
-        return [r["group"] for r in rows], "folder"
+        return [r["group"] for r in rows], "given"
     if meta["media"] == "videos":
         log("WARNING: every video counts as independent. If the same person or scene is in several "
-            "videos, extract with --group-from-folder, otherwise the score is too high.")
+            "videos, extract with --group-from-folder or --group-column, otherwise the score is too high.")
         return list(range(len(rows))), "none"
     if meta["media"] == "audio":
         log("WARNING: every sound file counts as independent, only equal files stay together. If the same "
-            "speaker or recording is in several files, extract with --group-from-folder, otherwise the "
+            "speaker or recording is in several files, extract with --group-from-folder or --group-column, otherwise the "
             "score is too high.")
         return [hashlib.sha256((Path(meta["root"]) / r["item"]).read_bytes()).hexdigest() for r in rows], "copies"
     from src.vision.image_groups import group_images
@@ -136,7 +136,7 @@ def run_compare(folders, output, metric="macro_f1", positive=None, folds=5, repe
     usable = np.all([np.isfinite(t).all(1) for _, _, t in loaded], axis=0)
     rows = [r for r, ok in zip(loaded[0][1], usable) if ok]
     if not all(r["label"] for r in rows):
-        raise ValueError("These features have no labels; extract the train folder with --labeled.")
+        raise ValueError("These features have no labels; extract the train folder with --labeled or --labels.")
     tables = [t[usable] for _, _, t in loaded]
     classes = sorted({r["label"] for r in rows})
     if len(classes) < 2:
