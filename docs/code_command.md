@@ -19,6 +19,8 @@ Opsi ditulis **sebelum** permintaan. Path yang mengandung spasi diberi tanda kut
 | `--train FILE` | Data latih, wajib kecuali saat melanjutkan. Format: csv, tsv, xlsx, xls, parquet |
 | `--test FILE` | Data test. Wajib untuk submission; tanpa ini model hanya dibandingkan |
 | `--sample-submission FILE` | Contoh submission. Kolom, ID, dan urutannya diikuti |
+| `--table FILE` | Tabel tambahan, misalnya transaksi atau produk. Boleh diulang untuk beberapa file |
+| `--key TABEL=KOLOM` | Kolom kunci sebuah tabel tambahan, kalau tidak ketemu otomatis. Boleh diulang |
 | `--target KOLOM` | Kolom jawaban. Sebaiknya selalu diisi |
 | `--id KOLOM` | Kolom ID. Kalau kosong, dipakai kolom pertama contoh submission |
 | `--rounds N` | Batas perbaikan otomatis, 0 sampai 6 (bawaan 3) |
@@ -118,6 +120,7 @@ Semua ada di `src/code_assistant/kit.py`:
 | `selection=` | `src/code_assistant/selection.py`: memilih fitur selangkah demi selangkah |
 | `result.improve` | `src/code_assistant/improve.py`: menyetel dan menggabungkan model terbaik |
 | Tanggal, teks, urutan waktu | `src/code_assistant/columns.py` |
+| Tabel tambahan | `src/code_assistant/tables.py` |
 | Target encoding | `src/code_assistant/encoding.py` |
 | Nilai dari waktu sebelumnya | `src/code_assistant/lags.py` |
 | `kit.save_submission`, `kit.save_table` | `src/submission`, ditambah pemeriksaan ID, jumlah baris, dan nilai kosong |
@@ -141,6 +144,40 @@ Di akhir, skor lama dan baru dibandingkan di fold yang sama:
 * **Tidak setara**: baris atau pembagian validasinya berubah, jadi angkanya jangan dibandingkan.
 
 Percobaan yang gagal dilewati. Kalau hasil terakhir hanya dari `--sample-only`, skornya tidak dibandingkan.
+
+## Beberapa tabel sekaligus
+
+Kalau data lomba terbagi di beberapa file, tambahkan file lainnya dengan `--table`:
+
+```
+/code --train pelanggan_train.csv --test pelanggan_test.csv --table transaksi.csv --table produk.csv --target berhenti Buat submission dengan macro_f1
+```
+
+Kolom kuncinya dicari otomatis, dan hasilnya ditulis sebagai `[catatan]`:
+
+```
+[catatan] Tabel 'transaksi' disambungkan ke train/test lewat id_pelanggan (banyak baris per kunci, diringkas per kunci)
+[catatan] Tabel 'produk' disambungkan ke transaksi lewat id_produk (satu baris per kunci, kolomnya ditambahkan)
+```
+
+| Bentuk tabel | Yang ditambahkan ke train dan test |
+|---|---|
+| Satu baris per kunci, misalnya produk, toko, atau cuaca per tanggal | Kolomnya langsung, misalnya `toko__luas` |
+| Banyak baris per kunci, misalnya transaksi per pelanggan | Ringkasannya, misalnya `transaksi__baris` dan `transaksi__jumlah__rerata` |
+
+Ringkasannya untuk angka: rata-rata, jumlah, terkecil, terbesar, sebaran, dan nilai terakhir kalau ada tanggalnya. Untuk
+kategori: banyaknya nilai berbeda, nilai tersering, dan bagian dari lima nilai terbanyak. Untuk tanggal: hari pertama, hari
+terakhir, dan rentangnya.
+
+* **Baca catatannya.** Kalau kuncinya salah, sebutkan sendiri: `--key transaksi=id_pelanggan`, atau
+  `--key transaksi=id:id_pelanggan` kalau namanya berbeda (kolom di train, lalu kolom di tabel itu). Dua kolom kunci
+  ditulis `--key cuaca=toko,tanggal`.
+* **Pasangan train dan test.** `transaksi_train.csv` dan `transaksi_test.csv` dikenali sebagai satu tabel `transaksi`. Begitu
+  juga file bernama sama di folder `train` dan `test`.
+* **Hati-hati dengan masa depan.** Ringkasan memakai semua baris, juga yang tanggalnya sesudah baris train. Kalau
+  baris itu belum diketahui saat menebak, skornya terlalu bagus. Ini diingatkan di `[catatan]`, tetapi tidak dicegah.
+* Kolom yang namanya sama dengan target tidak ikut dari tabel tambahan.
+* Tabel tambahan dibaca utuh ke RAM. Untuk tabel puluhan juta baris, pakai `/task`, yang memakai SQL.
 
 ## Penyetelan dan penggabungan
 
@@ -318,7 +355,7 @@ seimbang tetap dipakai. Semuanya ditulis sebagai `[catatan]`, jadi baca bagian i
 
 ## Batasan
 
-* Hanya data tabel. Untuk banyak tabel yang saling terhubung pakai `/task`, untuk grafik pakai `/eda`.
+* Hanya data tabel. Untuk tabel yang sangat besar atau hubungan yang rumit pakai `/task`, untuk grafik pakai `/eda`.
 * "Berhasil" berarti skrip jalan tanpa error, bukan berarti isinya benar. Baca skripnya.
 * Tanpa penyetelan, model terbaik dipilih dari validasi silang yang sama, jadi skornya cenderung sedikit terlalu tinggi.
 * Pemeriksaan skrip mencegah kesalahan model. Ini bukan pengaman terhadap kode yang sengaja dibuat jahat.

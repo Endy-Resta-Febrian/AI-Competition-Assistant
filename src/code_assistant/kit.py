@@ -24,7 +24,7 @@ from sklearn.preprocessing import StandardScaler
 
 from src.cleaning.classification_preprocessing import ClassificationPreprocessor
 from src.cleaning.preprocessing import RegressionPreprocessor
-from src.code_assistant import KIT_FUNCTIONS, columns, encoding, lags as past, selection as feature_selection, shift
+from src.code_assistant import KIT_FUNCTIONS, columns, encoding, lags as past, selection as feature_selection, shift, tables as extra
 from src.code_assistant.improve import MAX_TRIALS, Run, clearly_better, improve
 from src.dataset.quality import DataQualityChecker
 from src.dataset.readiness_integration import create_readiness_certificate
@@ -50,7 +50,7 @@ LOG_NAMES = (LOG_METRIC, "rmse_log", "log_rmse", "root_mean_squared_log_error")
 MAX_LOG = 50.0              # a wild prediction of a linear model must stay a finite number
 
 _run = {"tables": {}, "target": None, "id_column": None, "output": None, "sample": None, "deadline": None, "answers": None,
-        "test_rows": None, "compared": False}
+        "test_rows": None, "compared": False, "keys": None, "links": None}
 SAMPLE_IMPROVE = (20, 3)    # seconds and trials of improve() on the sample: only to see that the script works
 SELECTION_SECONDS = 600     # for choosing features, over all folds and methods
 COMPARE_SECONDS = 60        # with less time left, the test table is not compared with the training table
@@ -61,7 +61,7 @@ def configure(settings, output, sample=None, seconds=None):
     _run.update(tables=dict(settings["tables"]), target=settings.get("target"),
                 id_column=settings.get("id_column"), output=Path(output), sample=sample,
                 deadline=time.monotonic() + seconds if seconds else None, answers=None,
-                test_rows=None, compared=False)
+                test_rows=None, compared=False, keys=settings.get("keys"), links=None)
 
 
 # ---------------------------------------------------------------- reading
@@ -89,11 +89,27 @@ def _sample_rows(frame, target, rows):
     return frame.loc[frame.index.isin(chosen)].reset_index(drop=True)
 
 
+def _links():
+    """How the extra tables connect to train and test, found once per run; None without extra tables."""
+    names = [name for name in _run["tables"] if name not in extra.MAIN]
+    if names and _run["links"] is None:
+        _run["links"] = extra.Links(lambda name: read_table(_run["tables"][name]), names, _run["target"], _run["keys"])
+        for note in _run["links"].notes:
+            print(f"[catatan] {note}")
+    return _run["links"]
+
+
 def load(name):
-    """Read "train", "test" or "sample_submission" as a DataFrame."""
+    """Read a table as a DataFrame. "train" and "test" come with the columns of the extra tables, see tables.py."""
+    return _load(name, joined=True)
+
+
+def _load(name, joined=False):
     if name not in _run["tables"]:
         raise ValueError(f"Tabel '{name}' tidak diberikan. Tabel yang ada: {sorted(_run['tables'])}")
     frame = read_table(_run["tables"][name])
+    if joined and name in ("train", "test") and _links():
+        frame = _links().attach(frame, name)
     if name == "train" and _run["target"] in frame.columns:
         _run["answers"] = frame[_run["target"]].copy()      # as they are in the file, before the script changes them
     if name == "test":
@@ -687,7 +703,7 @@ def _future_test(train):
     dates = [c for c in train.columns if c != _run["target"] and columns.is_date(train[c])]
     if not dates:
         return None
-    test = load("test")
+    test = _load("test")
     return next((c for c in dates if c in test.columns and columns.comes_after(train[c], test[c])), None)
 
 
@@ -873,7 +889,7 @@ def save_submission(predictions, id_column=None, prediction_column=None):
 
     With a sample_submission its columns, ids and row order are followed.
     """
-    test = load("test")
+    test = _load("test")
     if len(predictions) != len(test):
         raise ValueError(f"Jumlah prediksi {len(predictions)} tidak sama dengan jumlah baris test {len(test)}. "
                          "Jangan membuang baris dari test.")

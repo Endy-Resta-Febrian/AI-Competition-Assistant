@@ -86,7 +86,8 @@ def unzip(path, table):
 TABLES = find_data()
 for table, path in TABLES.items():
     print(f"{{table:<18}} {{path}}")
-kit.configure({{"tables": TABLES, "target": {target!r}, "id_column": {id_column!r}}}, HASIL)
+kit.configure({{"tables": TABLES, "target": {target!r}, "id_column": {id_column!r},
+               "keys": {keys!r}}}, HASIL)
 
 '''
 
@@ -158,7 +159,8 @@ def convert(notebook, settings, setup, style):
         source = cell["source"]
         if source == setup:
             source = SETUP.format(files=json.dumps(_file_names(settings["tables"]), ensure_ascii=False),
-                                  target=settings.get("target"), id_column=settings.get("id_column")) + style
+                                  target=settings.get("target"), id_column=settings.get("id_column"),
+                                  keys=settings.get("keys")) + style
         elif "\n\nKeluaran di bawah" in source:       # the outputs of the run stay out of this notebook
             source = source.partition("\n\n")[0]
         add(cell["cell_type"], source, dict(cell["metadata"]))
