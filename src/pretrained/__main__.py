@@ -12,6 +12,14 @@ from src.pretrained.store import (
 )
 
 
+def _labels(a):
+    if a.labels:
+        return {"file": a.labels, "id_column": a.id_column, "label_columns": a.label_column, "group_column": a.group_column}
+    if a.id_column or a.label_column or a.group_column:
+        raise ValueError("--id-column, --label-column and --group-column belong to --labels.")
+    return None
+
+
 def _extract(a):
     from src.pretrained.extract import run_extract
     permission = require_permission(MODELS[a.model].repo, a.pretrained_policy, a.policy,
@@ -19,7 +27,7 @@ def _extract(a):
     media = "images" if a.images else "videos" if a.videos else "audio"
     run_extract(a.images or a.videos or a.audio, a.output, a.model, media,
                 a.labeled, a.classes, a.group_from_folder, a.windows if a.audio else a.frames, a.weights, a.batch_size,
-                a.workers, a.device, loader=lambda name, weights: load(name, weights, a.models_dir))
+                a.workers, a.device, loader=lambda name, weights: load(name, weights, a.models_dir), labels=_labels(a))
     save_permission(a.output, permission)
 
 
@@ -76,7 +84,12 @@ def main(argv=None):
     e.add_argument("--model", required=True, choices=tuple(MODELS))
     e.add_argument("--output", required=True, help="new folder, or an interrupted run")
     e.add_argument("--labeled", action="store_true", help="the first folder level is the class (train)")
-    e.add_argument("--classes", nargs="+", help="allowed class folders (default: all)")
+    e.add_argument("--labels", help="CSV file with an id and a label per item, instead of class folders (train)")
+    e.add_argument("--id-column", help="--labels: column with the file names (default: found by itself)")
+    e.add_argument("--label-column", nargs="+",
+                   help="--labels: column with the class, or the 0/1 columns of all classes (default: the only other column)")
+    e.add_argument("--group-column", help="--labels: person, patient or scene; a group stays in one fold")
+    e.add_argument("--classes", nargs="+", help="allowed classes (default: all)")
     e.add_argument("--group-from-folder", action="store_true",
                    help="videos and audio: <class>/<group>/<file>; a group stays in one fold")
     e.add_argument("--frames", type=int, default=16, help="frames per video")
