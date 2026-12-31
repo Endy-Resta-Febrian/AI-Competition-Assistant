@@ -24,7 +24,8 @@ from sklearn.preprocessing import StandardScaler
 
 from src.cleaning.classification_preprocessing import ClassificationPreprocessor
 from src.cleaning.preprocessing import RegressionPreprocessor
-from src.code_assistant import KIT_FUNCTIONS, columns, cutoff, encoding, lags as past, selection as feature_selection, shift, tables as extra
+from src.code_assistant import (KIT_FUNCTIONS, columns, cutoff, encoding, lags as past, seeds as averaging,
+                                selection as feature_selection, shift, tables as extra)
 from src.code_assistant.improve import MAX_TRIALS, Run, clearly_better, improve
 from src.dataset.quality import DataQualityChecker
 from src.dataset.readiness_integration import create_readiness_certificate
@@ -333,6 +334,8 @@ class CrossValidation:
         self._measured = {name: run.measured for name, run in runs.items()}
         self._details = None
         self._factors = {}      # {model name: factor per class}, see cutoff.py
+        self._per_fold = {}     # {"disetel": the recipe that was measured on every fold}
+        self._seeds = 1
         self.selected = {}      # {method: features chosen on all rows}
 
     @property
@@ -359,57 +362,101 @@ class CrossValidation:
         if np.allclose(factors, factors[0]) or not clearly_better(measured, self._measured[name], metric, False):
             return name
         new = f"{name}+{cutoff.NAME}"
-        self._recipes[new], self._measured[new], self._factors[new] = self._recipes[name], measured, factors
-        row = _score_row(new, metric, measured)
-        table = pd.concat([self.table[self.table["model"] != new], pd.DataFrame([row])])
-        self.table = table.sort_values(metric, ascending=False, kind="stable").reset_index(drop=True)
+        self._factors[new] = factors
+        self._add(new, self._recipes[name], measured)
         if problem.n_classes == 2:
             text = f"'{problem.labels[1]}' dipilih mulai peluang {cutoff.cut_of(factors):.2f}, bukan 0.50"
         else:
             text = "pengali peluang " + ", ".join(f"{label} {f:.2f}" for label, f in zip(problem.labels, factors))
-        before = np.mean([fold[metric] for fold in self._measured[name]])
-        print(f"Ambang keputusan {name}: {text}. {metric} {before:.4f} menjadi {row[metric]:.4f}")
+        print(f"Ambang keputusan {name}: {text}. {metric} {self._mean(name):.4f} menjadi {self._mean(new):.4f}")
         return new
 
-    def improve(self, minutes=5, top=3):
-        """Tune the ``top`` best models for at most ``minutes`` and blend them; kept only when the gain is clear."""
+    def _mean(self, name):
+        return float(np.mean([fold[self.metric] for fold in self._measured[name]]))
+
+    def _add(self, name, recipe, measured):
+        self._recipes[name], self._measured[name] = recipe, measured
+        table = pd.concat([self.table[self.table["model"] != name], pd.DataFrame([_score_row(name, self.metric, measured)])])
+        self.table = table.sort_values(self.metric, ascending=_lower_is_better(self.metric), kind="stable").reset_index(drop=True)
+
+    def _state(self):
+        return {"table": self.table, **{name: dict(getattr(self, name)) for name in ("_recipes", "_measured", "_factors", "_per_fold")}}
+
+    def _average_seeds(self, count, deadline):
+        """Replace the best model by the average of trainings with different seeds, when that scores better."""
+        problem, best = self._problem, self.best_model
+        base = best.removesuffix(f"+{cutoff.NAME}")
+        if base.endswith(f"+{averaging.NAME}"):
+            return
+        recipe = self._recipes[base]
+        found = averaging.average(problem, self._per_fold.get(base) or [recipe] * len(problem.folds), recipe, count, deadline, SEED)
+        if found is None:
+            return
+        members, raw, done = found
+        if done == 1:
+            if count > 1:
+                print("[catatan] Rata-rata beberapa seed dilewati karena waktunya kurang (minutes=N untuk menambah)")
+            return
+        kept, new = self._state(), f"{base}+{averaging.NAME}"
+        self._add(new, members, [problem.measure(fold, values) for fold, values in enumerate(raw)])
+        name = self._move_cutoff(new, raw)
+        before, after = self._mean(best), self._mean(name)
+        # An average is better on new rows as a rule, so unlike tuning this needs no proof beyond the noise.
+        if not (after < before if _lower_is_better(self.metric) else after > before):
+            vars(self).update(kept)
+            print(f"Rata-rata {done} seed tidak lebih baik ({self.metric} {after:.4f}, sebelumnya {before:.4f}); tidak dipakai")
+            return
+        self.best_model, self._seeds = name, done
+        print(f"Rata-rata {done} seed: {self.metric} {before:.4f} menjadi {after:.4f}. Model terakhir juga dilatih {done} kali")
+
+    def improve(self, minutes=5, top=3, seeds=averaging.COUNT):
+        """Tune the ``top`` best models for at most ``minutes`` and blend them; kept only when the gain is clear.
+
+        The best model is then trained with several ``seeds`` and averaged, as far as the time allows.
+        """
         for name, value in (("minutes", minutes), ("top", top)):
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
                 raise ValueError(f"{name} harus angka lebih dari 0.")
-        seconds, trials = minutes * 60, MAX_TRIALS
+        if isinstance(seeds, bool) or not isinstance(seeds, int) or not 1 <= seeds <= 20:
+            raise ValueError("seeds harus bilangan bulat dari 1 sampai 20.")
+        started, seconds, trials = time.monotonic(), minutes * 60, MAX_TRIALS
         if _run["sample"]:
-            seconds, trials = min(seconds, SAMPLE_IMPROVE[0]), SAMPLE_IMPROVE[1]
+            seconds, trials, seeds = min(seconds, SAMPLE_IMPROVE[0]), SAMPLE_IMPROVE[1], min(seeds, 2)
         if _run["deadline"] is not None:        # the other half is for training on all rows and the submission
             available = max(0.0, (_run["deadline"] - time.monotonic()) / 2)
             if available < seconds:
                 print(f"[catatan] Penyetelan dibatasi {available / 60:.1f} menit supaya skrip selesai sebelum --timeout")
                 seconds = available
+        self._tune(top, seconds * (averaging.TUNING_SHARE if seeds > 1 else 1), trials)
+        self._average_seeds(seeds, started + seconds)
+        print(f"Terbaik: {self.best_model}, {self.metric} = {self.score:.4f}")
+        _write_summary(self)
+        return self
+
+    def _tune(self, top, seconds, trials):
         lower = _lower_is_better(self.metric)
         names = [n for n in self.table["model"] if n in self._runs][:max(1, min(int(top), 4))]
         found = improve(self._problem, {n: self._runs[n] for n in names}, self.metric, lower, seconds, trials, SEED)
-        row = _score_row("disetel", self.metric, found.measured)
         parts = [f"{weight:.0%} {run.name} {run.params or '(setelan awal)'}" for weight, run in found.recipe]
         print(f"Penyetelan: {found.trials} setelan dari {names} dicoba dalam {found.seconds:.0f} detik")
-        before, best = self.score, self._measured[self.best_model]
-        kept = self.table, dict(self._recipes), dict(self._measured), dict(self._factors)
-        self._recipes["disetel"], self._measured["disetel"] = found.recipe, found.measured
-        name = self._move_cutoff("disetel", found.raw)
-        tuned, self.table = self.table[self.table["model"] == name], kept[0]
+        before, best, kept = self.score, self._measured[self.best_model], self._state()
+        self.table = self.table[~self.table["model"].str.startswith("disetel")]         # of an earlier improve()
+        self._add("disetel", found.recipe, found.measured)
+        self._per_fold["disetel"] = found.per_fold
+        raw = [sum(weight * run.raw[fold] for weight, run in recipe) for fold, recipe in enumerate(found.per_fold)]
+        name = self._move_cutoff("disetel", raw)
         if not clearly_better(self._measured[name], best, self.metric, lower):
-            reached = np.mean([fold[self.metric] for fold in self._measured[name]])
-            self.table, self._recipes, self._measured, self._factors = kept
+            reached = self._mean(name)
+            vars(self).update(kept)
             print(f"Penyetelan tidak jelas lebih baik ({self.metric} {reached:.4f}, sebelumnya {before:.4f}); "
                   f"tetap memakai {self.best_model}")
-            return self
-        old = self.table[~self.table["model"].isin(["disetel", f"disetel+{cutoff.NAME}"])]
-        table = pd.concat([old, pd.DataFrame([row]), *([tuned] if name != "disetel" else [])])
-        self.table = table.sort_values(self.metric, ascending=lower).reset_index(drop=True)
-        self.best_model = name
+            return
+        for old in [n for n in self._recipes if n.startswith("disetel") and n not in set(self.table["model"])]:
+            del self._recipes[old]
+        self.best_model, self._seeds = name, 1
         self._details = [{"weight": weight, "model": run.name, "params": run.params} for weight, run in found.recipe]
         print("Hasil penyetelan: " + " + ".join(parts))
-        print(f"Terbaik: {self.best_model}, {self.metric} = {self.score:.4f} (sebelumnya {before:.4f})")
-        _write_summary(self)
-        return self
+        print(f"Penyetelan dipakai: {self.metric} {before:.4f} menjadi {self.score:.4f}")
 
 
 class _Trained:
@@ -713,14 +760,19 @@ class _Problem:
             return {LOG_METRIC: on_log, **_measure(self.task, np.expm1(y), self.original_scale(raw), 0)}
         return _measure(self.task, self.y.iloc[self.folds[fold][1]].to_numpy(), raw, self.n_classes)
 
+    def run_fold(self, name, model, fold):
+        """The predictions for one fold by a model that is trained on the other rows."""
+        fitted_on, tested_on = self.folds[fold]
+        words, tested_words = self.fold_words(fold)
+        trained = _Trained(self, model, self.X.iloc[fitted_on], words, self.y.iloc[fitted_on], name, fold)
+        return trained.raw(self.X.iloc[tested_on], tested_words)
+
     def run_folds(self, name, model, params=None, stop=None):
         """Train and measure on every fold. None when ``stop(run)`` gives up before the last fold."""
         run = Run(name, model, params or {})
-        for fold, (fitted_on, tested_on) in enumerate(self.folds):
+        for fold in range(len(self.folds)):
             started = time.monotonic()
-            words, tested_words = self.fold_words(fold)
-            trained = _Trained(self, model, self.X.iloc[fitted_on], words, self.y.iloc[fitted_on], name, fold)
-            raw = trained.raw(self.X.iloc[tested_on], tested_words)
+            raw = self.run_fold(name, model, fold)
             run.raw.append(raw)
             run.measured.append(self.measure(fold, raw))
             run.seconds = max(run.seconds, time.monotonic() - started)
@@ -878,7 +930,7 @@ def _compare_variants(result, variants):
 
 def _write_summary(result):
     """In the layout that src/run_log reads, so the score lands in the table of experiments."""
-    best = result.table.iloc[0]
+    best = result.table[result.table["model"] == result.best_model].iloc[0]
     metrics = {m: float(best[m]) for m in result.table.columns if m != "model" and pd.notna(best[m])}
     summary = {"metrics": metrics, "primary": {"name": result.metric}, "model": result.best_model,
                "split": result._problem.split_name(), "folds": result._measured[result.best_model]}
@@ -891,6 +943,8 @@ def _write_summary(result):
     if result.best_model in result._factors:
         factors = result._factors[result.best_model]
         summary["class_factors"] = {str(label): round(float(f), 4) for label, f in zip(result._problem.labels, factors)}
+    if result._seeds > 1:
+        summary["seeds"] = result._seeds
     if result._details:
         summary["blend"] = result._details
     text = json.dumps(summary, indent=2)

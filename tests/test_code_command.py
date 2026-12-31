@@ -239,9 +239,9 @@ class KitTests(Folder):
         result = self.train(frame, target="label", models="lightgbm")
         best, score = result.best_model, result.score
         worse = improve.Improved([(1.0, result._runs["lightgbm"])], [{"macro_f1": 0.1}] * 3, 1, 1.0,
-                                 result._runs["lightgbm"].raw)
+                                 [[(1.0, result._runs["lightgbm"])]] * 3)
         with mock.patch.object(kit, "improve", return_value=worse):
-            self.quiet(result.improve)
+            self.quiet(result.improve, seeds=1)
         self.assertEqual((result.best_model, result.score), (best, score))
         self.assertIn("tidak jelas lebih baik", self.printed.getvalue())
 
@@ -259,9 +259,9 @@ class KitTests(Folder):
             kit._run.update(sample=sample, deadline=kit.time.monotonic() + deadline)
             with mock.patch.object(kit, "improve", wraps=improve.improve) as called:
                 called.side_effect = lambda *a, **k: improve.Improved(
-                    [(1.0, a[1]["lightgbm"])], [{"macro_f1": 0}] * 3, 0, 0, a[1]["lightgbm"].raw)
+                    [(1.0, a[1]["lightgbm"])], [{"macro_f1": 0}] * 3, 0, 0, [[(1.0, a[1]["lightgbm"])]] * 3)
                 self.quiet(result.improve, minutes=5)
-            self.assertAlmostEqual(called.call_args.args[4], seconds, delta=1)
+            self.assertAlmostEqual(called.call_args.args[4], seconds * 0.75, delta=1)
             self.assertEqual(called.call_args.args[5], trials)
         for wrong in (0, -1, "5", True):
             with self.subTest(wrong), self.assertRaisesRegex(ValueError, "minutes"):

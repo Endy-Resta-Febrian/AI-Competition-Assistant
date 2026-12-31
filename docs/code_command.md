@@ -120,6 +120,7 @@ Semua ada di `src/code_assistant/kit.py`:
 | `selection=` | `src/code_assistant/selection.py`: memilih fitur selangkah demi selangkah |
 | `result.improve` | `src/code_assistant/improve.py`: menyetel dan menggabungkan model terbaik |
 | Tanggal, teks, urutan waktu | `src/code_assistant/columns.py` |
+| Rata-rata beberapa seed | `src/code_assistant/seeds.py` |
 | Ambang keputusan | `src/code_assistant/cutoff.py` |
 | Tabel tambahan | `src/code_assistant/tables.py` |
 | Target encoding | `src/code_assistant/encoding.py` |
@@ -198,6 +199,34 @@ Sebut waktunya di permintaan kalau mau lebih lama:
 Skor `disetel` dihitung dengan memilih setelan dan bobot dari fold lain, bukan dari fold
 yang sedang dinilai, supaya tidak terlihat lebih bagus daripada kenyataannya.
 Setelan dan bobot akhir dicetak dan disimpan di `validation_summary.json`.
+
+### Rata-rata beberapa seed
+
+Model seperti LightGBM, CatBoost, dan random forest memakai angka acak, jadi hasilnya sedikit bergantung pada keberuntungan.
+Setelah penyetelan, model terbaik dilatih lagi dengan seed lain sampai 5 kali dan prediksinya dirata-rata:
+
+```
+Rata-rata 5 seed: rmse 3.3484 menjadi 3.3237. Model terakhir juga dilatih 5 kali
+```
+
+* Di tabel skor namanya berakhiran `+seed`. Dipakai kalau skornya naik; kalau tidak, model satu seed tetap dipakai.
+* Seperempat waktu `minutes` disisihkan untuk ini. Kalau waktunya kurang, seed-nya lebih sedikit atau langkah ini dilewati.
+* Model tanpa angka acak, seperti ridge, tidak diulang.
+* `result.fit()` ikut melatih 5 kali, jadi lebih lama. Untuk mematikannya, sebutkan "tanpa rata-rata seed" di permintaan
+  (`seeds=1`).
+
+Kenaikannya kecil, tetapi selalu ada di uji pada data buatan. Nilai di 8.000 baris baru, rata-rata tiga data, 1 lalu 5 seed:
+
+| Baris latih | Model | RMSE | ROC AUC |
+|---:|---|---:|---:|
+| 600 | CatBoost | 3,348 lalu 3,324 | 0,860 lalu 0,863 |
+| 600 | LightGBM | 3,444 lalu 3,417 | 0,848 lalu 0,851 |
+| 600 | Random forest | 3,637 lalu 3,630 | 0,854 lalu 0,856 |
+| 4.000 | CatBoost | 3,079 lalu 3,067 | 0,874 lalu 0,876 |
+| 4.000 | LightGBM | 3,145 lalu 3,134 | 0,862 lalu 0,864 |
+| 4.000 | Random forest | 3,340 lalu 3,333 | 0,865 lalu 0,867 |
+
+### Batas waktu dan catatan
 
 * Waktunya paling banyak separuh sisa `--timeout`; sisanya untuk melatih di semua data.
   Pelatihan yang sedang berjalan diselesaikan dulu, jadi waktunya bisa lewat sedikit.

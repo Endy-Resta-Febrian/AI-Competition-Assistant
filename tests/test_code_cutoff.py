@@ -94,9 +94,9 @@ class InTheScript(Folder):
         self.train(rare(900, 3), models=["logistic_regression"], metric="f1", folds=3)
         run = self.result._runs["logistic_regression"]
         for value in (0.9, 0.2):
-            found = improve.Improved([(value, run)], [{"f1": value}] * 3, 1, 1.0, [np.full_like(raw, 0.5) for raw in run.raw])
+            found = improve.Improved([(value, run)], [{"f1": value}] * 3, 1, 1.0, [[(0.0, run)]] * 3)
             with mock.patch.object(kit, "improve", return_value=found):
-                self.quiet(self.result.improve)
+                self.quiet(self.result.improve, seeds=1)
         self.assertEqual((self.result.best_model, self.result.score), ("disetel", 0.9))
         self.assertEqual(self.result._recipes["disetel"], [(0.9, run)])
 
