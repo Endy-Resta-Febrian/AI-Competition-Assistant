@@ -21,6 +21,7 @@ Opsi ditulis **sebelum** permintaan. Path yang mengandung spasi diberi tanda kut
 | `--sample-submission FILE` | Contoh submission. Kolom, ID, dan urutannya diikuti |
 | `--table FILE` | Tabel tambahan, misalnya transaksi atau produk. Boleh diulang untuk beberapa file |
 | `--key TABEL=KOLOM` | Kolom kunci sebuah tabel tambahan, kalau tidak ketemu otomatis. Boleh diulang |
+| `--until TABEL=KOLOM` | Ringkas hanya baris yang tanggalnya sebelum kolom ini di train. `TABEL=semua` memakai semua baris |
 | `--target KOLOM` | Kolom jawaban. Sebaiknya selalu diisi |
 | `--id KOLOM` | Kolom ID. Kalau kosong, dipakai kolom pertama contoh submission |
 | `--rounds N` | Batas perbaikan otomatis, 0 sampai 6 (bawaan 3) |
@@ -122,7 +123,7 @@ Semua ada di `src/code_assistant/kit.py`:
 | Tanggal, teks, urutan waktu | `src/code_assistant/columns.py` |
 | Rata-rata beberapa seed | `src/code_assistant/seeds.py` |
 | Ambang keputusan | `src/code_assistant/cutoff.py` |
-| Tabel tambahan | `src/code_assistant/tables.py` |
+| Tabel tambahan | `src/code_assistant/tables.py`, dan `asof.py` untuk ringkasan sebelum suatu tanggal |
 | Target encoding | `src/code_assistant/encoding.py` |
 | Nilai dari waktu sebelumnya | `src/code_assistant/lags.py` |
 | `kit.save_submission`, `kit.save_table` | `src/submission`, ditambah pemeriksaan ID, jumlah baris, dan nilai kosong |
@@ -176,10 +177,45 @@ terakhir, dan rentangnya.
   ditulis `--key cuaca=toko,tanggal`.
 * **Pasangan train dan test.** `transaksi_train.csv` dan `transaksi_test.csv` dikenali sebagai satu tabel `transaksi`. Begitu
   juga file bernama sama di folder `train` dan `test`.
-* **Hati-hati dengan masa depan.** Ringkasan memakai semua baris, juga yang tanggalnya sesudah baris train. Kalau
-  baris itu belum diketahui saat menebak, skornya terlalu bagus. Ini diingatkan di `[catatan]`, tetapi tidak dicegah.
 * Kolom yang namanya sama dengan target tidak ikut dari tabel tambahan.
 * Tabel tambahan dibaca utuh ke RAM. Untuk tabel puluhan juta baris, pakai `/task`, yang memakai SQL.
+
+### Supaya masa depan tidak bocor
+
+Pelanggan yang berhenti di bulan Maret tidak boleh dijelaskan oleh transaksinya di bulan Mei. Kalau train punya kolom tanggal
+dan tabel tambahannya juga, `/code` meringkas **hanya baris yang tanggalnya sebelum tanggal di baris train itu**:
+
+```
+[catatan] Tabel 'transaksi' disambungkan ke train/test lewat id_pelanggan (banyak baris per kunci, diringkas dari baris yang 'waktu'-nya sebelum 'tanggal_pesan')
+[catatan] 50% baris 'transaksi' tanggalnya tidak sebelum 'tanggal_pesan' di train dan tidak dipakai, supaya masa depan tidak bocor ke skor (--until transaksi=semua untuk memakai semuanya)
+```
+
+| Keadaan data | Yang dilakukan |
+|---|---|
+| Ada baris sebelum dan sesudah tanggal train, dan di test baris sesudahnya jauh lebih sedikit atau tidak ada file test | Hanya baris sebelumnya |
+| Baris sesudahnya juga ada untuk data test | Semua baris, dengan catatan |
+| Hampir semua barisnya sesudah tanggal train, misalnya tanggal daftar | Semua baris, dengan catatan |
+| Tabel tersambung lewat tabel lain yang barisnya banyak per kunci | Semua baris, dengan peringatan |
+
+* **Pilih sendiri** kalau tebakannya salah: `--until transaksi=tanggal_pesan`, `--until transaksi=tanggal_pesan:waktu` (kolom di
+  train, lalu kolom di tabel itu), atau `--until transaksi=semua`. Kolomnya boleh tanggal atau angka yang urut.
+* Waktu yang sama tidak dihitung "sebelum". Kalau tabelnya hanya mencatat hari, transaksi di hari yang sama tidak dipakai.
+* Baris tanpa tanggal tidak dipakai. Baris train tanpa tanggal mendapat ringkasan kosong.
+* Tanggalnya menjadi jarak, misalnya `transaksi__waktu__hari_sejak_terakhir`.
+* Kolom yang diisi belakangan, misalnya status akhir sebuah pesanan, tetap bisa membocorkan jawaban. Cek artinya sendiri.
+
+Uji dengan data buatan: pelanggan yang pergi jarang membeli lagi sesudahnya, dan data test 30 hari setelah train. Nilainya ROC
+AUC, rata-rata lima data:
+
+| Ringkasan | Model | Skor validasi | Skor di test |
+|---|---|---:|---:|
+| Semua baris | Logistic regression | 0,662 | 0,609 |
+| Semua baris | LightGBM | 0,661 | 0,580 |
+| Hanya sebelumnya | Logistic regression | 0,621 | 0,665 |
+| Hanya sebelumnya | LightGBM | 0,598 | 0,612 |
+
+Skor validasinya turun, tetapi skor test-nya naik. Kalau baris sesudahnya tidak membocorkan jawaban, hasil di test bisa sama atau
+sedikit lebih rendah daripada memakai semua baris, jadi `--until TABEL=semua` layak dicoba sebagai pembanding.
 
 ## Penyetelan dan penggabungan
 
