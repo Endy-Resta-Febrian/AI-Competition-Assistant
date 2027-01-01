@@ -52,7 +52,7 @@ LOG_NAMES = (LOG_METRIC, "rmse_log", "log_rmse", "root_mean_squared_log_error")
 MAX_LOG = 50.0              # a wild prediction of a linear model must stay a finite number
 
 _run = {"tables": {}, "target": None, "id_column": None, "output": None, "sample": None, "deadline": None, "answers": None,
-        "test_rows": None, "compared": False, "keys": None, "links": None}
+        "test_rows": None, "compared": False, "keys": None, "until": None, "links": None}
 SAMPLE_IMPROVE = (20, 3)    # seconds and trials of improve() on the sample: only to see that the script works
 SELECTION_SECONDS = 600     # for choosing features, over all folds and methods
 COMPARE_SECONDS = 60        # with less time left, the test table is not compared with the training table
@@ -63,7 +63,8 @@ def configure(settings, output, sample=None, seconds=None):
     _run.update(tables=dict(settings["tables"]), target=settings.get("target"),
                 id_column=settings.get("id_column"), output=Path(output), sample=sample,
                 deadline=time.monotonic() + seconds if seconds else None, answers=None,
-                test_rows=None, compared=False, keys=settings.get("keys"), links=None)
+                test_rows=None, compared=False, keys=settings.get("keys"), until=settings.get("until"),
+                links=None)
 
 
 # ---------------------------------------------------------------- reading
@@ -95,7 +96,8 @@ def _links():
     """How the extra tables connect to train and test, found once per run; None without extra tables."""
     names = [name for name in _run["tables"] if name not in extra.MAIN]
     if names and _run["links"] is None:
-        _run["links"] = extra.Links(lambda name: read_table(_run["tables"][name]), names, _run["target"], _run["keys"])
+        _run["links"] = extra.Links(lambda name: read_table(_run["tables"][name]), names, _run["target"], _run["keys"],
+                                   _run["until"], "test" in _run["tables"])
         for note in _run["links"].notes:
             print(f"[catatan] {note}")
     return _run["links"]

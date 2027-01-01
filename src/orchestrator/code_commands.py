@@ -13,7 +13,7 @@ from src.router.factory import create_llm_client
 from src.run_log import tracker
 
 TABLE_OPTIONS = {"--train": "train", "--test": "test", "--sample-submission": "sample_submission"}
-MANY_OPTIONS = {"--table": "extra", "--key": "keys"}      # may be given more than once
+MANY_OPTIONS = {"--table": "extra", "--key": "keys", "--until": "until"}      # may be given more than once
 NUMBER_OPTIONS = {"--rounds": (0, 6), "--timeout": (1, 1440)}
 ANSWER_SECONDS = 900        # a 9B model that is partly on the CPU needs minutes for a script
 
@@ -26,6 +26,7 @@ Opsi (ditulis sebelum permintaan):
   --sample-submission FILE   Contoh format submission
   --table FILE               Tabel tambahan yang disambungkan ke train dan test, boleh diulang
   --key TABEL=KOLOM          Kolom kunci tabel tambahan, kalau tidak ketemu otomatis
+  --until TABEL=KOLOM        Ringkas hanya baris sebelum tanggal ini di train, atau TABEL=semua untuk semua baris
   --target KOLOM             Kolom jawaban
   --id KOLOM                 Kolom ID
   --rounds N                 Batas perbaikan otomatis (bawaan 3)
@@ -51,7 +52,7 @@ class CodeFailed(RuntimeError):
 def parse_code_arguments(arguments):
     """Return a dictionary of options and the request. Options come first."""
     options = {"tables": {}, "target": None, "id_column": None, "rounds": 3, "timeout": 30, "sample_only": False,
-               "continue": False, "from": None, "extra": [], "keys": []}
+               "continue": False, "from": None, "extra": [], "keys": [], "until": []}
     rest = (arguments or "").strip()
     seen = set()
     while rest.startswith("--"):
@@ -105,7 +106,7 @@ def continue_run(options, runs_dir):
     options["tables"] = {**earlier.settings["tables"], **options["tables"]}
     for key in ("target", "id_column"):
         options[key] = options[key] or earlier.settings.get(key)
-    options["old_keys"] = earlier.settings.get("keys") or {}
+    options["old_keys"], options["old_until"] = earlier.settings.get("keys") or {}, earlier.settings.get("until") or {}
     return earlier
 
 
@@ -118,6 +119,7 @@ def read_tables(options):
         given[tables.table_name(Path(text).expanduser().resolve(), given)] = text
     options["tables"].update(given)
     options["keys"] = {**options.get("old_keys", {}), **tables.parse_keys(options["keys"])}
+    options["until"] = {**options.get("old_until", {}), **tables.parse_until(options["until"])}
     frames = {}
     for name, text in options["tables"].items():
         path = Path(text).expanduser().resolve()
@@ -144,10 +146,11 @@ def join_tables(options, frames):
     from src.code_assistant import tables
     names = [name for name in frames if name not in tables.MAIN]
     if not names:
-        if options["keys"]:
-            raise CodeCommandError("--key hanya untuk tabel yang diberikan dengan --table.")
+        if options["keys"] or options["until"]:
+            raise CodeCommandError("--key dan --until hanya untuk tabel yang diberikan dengan --table.")
         return []
-    links = tables.Links(frames.__getitem__, names, options["target"], options["keys"])
+    links = tables.Links(frames.__getitem__, names, options["target"], options["keys"], options["until"],
+                         "test" in frames)
     for side in ("train", "test"):
         if side in frames:
             frames[side] = links.attach(frames[side], side)
@@ -246,8 +249,7 @@ def run_code(assistant, arguments, ask=None, runs_dir=None):
     try:
         ask = ask or _client(assistant).chat_messages
         saved = {key: options[key] for key in ("tables", "target", "id_column")}
-        if options["keys"]:
-            saved["keys"] = options["keys"]
+        saved.update({key: options[key] for key in ("keys", "until") if options[key]})
         if earlier:
             saved["continued_from"] = str(earlier.folder)
         folder = loop.create_folder(request, saved, runs_dir)

@@ -104,14 +104,16 @@ class Connect(unittest.TestCase):
             with self.subTest(keys), self.assertRaisesRegex(tables.LinkError, message):
                 link(frames, "berhenti", tables.parse_keys(keys))
 
-    def test_answers_do_not_come_in_and_the_future_is_mentioned(self):
+    def test_answers_do_not_come_in_and_the_future_stays_out(self):
         frames = {**self.frames, "jawaban": self.frames["train"][["id_pelanggan", "berhenti"]].assign(lain=1.0)}
         made = link(frames, "berhenti").attach(frames["train"], "train")
         self.assertFalse([c for c in made.columns if c.startswith("jawaban") and "berhenti" in c])
         self.assertFalse([n for n in link(self.frames).notes if "sesudah" in n])
         frames["train"] = frames["train"].assign(daftar="2024-02-01")
         frames["train"].loc[0, "daftar"] = "2024-03-01"
-        self.assertTrue([n for n in link(frames, "berhenti").notes if "sesudah 'daftar'" in n])
+        links = link(frames, "berhenti")
+        self.assertEqual(links.found["transaksi"].until, ["daftar", "tanggal"])
+        self.assertTrue([n for n in links.notes if "sebelum 'daftar'" in n])
 
     def test_names(self):
         self.assertEqual(tables.table_name(Path("/x/Data Beli.csv"), {}), "Data_Beli")
